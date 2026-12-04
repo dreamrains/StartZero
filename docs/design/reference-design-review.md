@@ -1,0 +1,45 @@
+# 参考项目对照与设计讨论
+
+**状态：讨论稿 · 2026-12-04**
+
+对照 FreeHand、Pi、Codex、Kimi Code 和 PandasAI 的公开源码及配置文档，分析 Data Agent 当前设计中影响实际分析、交付和迭代的缺口。对照的对象是新项目文档及注明的旧实现路径。参考项目的行为提供设计依据，各项收益仍由 Data Agent 的真实场景验证。
+
+| 优先级 | 当前设计的问题 | 参考项目做法及本项目建议 | 如何判定改动是否有效 |
+| --- | --- | --- | --- |
+| **先处理** | **LLM 客户端边界太粗。** 新模块只定义一组简略输入输出。旧客户端按模型名和审核用途拼参数，同步与流式对未提供结束字段的处理不一致。能连接 Provider 仍可能在真实工具调用、推理强度和断流上失败。 | Pi 提供通用接口和具体 API 的类型化能力。Kimi Code 与 Codex 分开描述模型、Provider、容量及链路设置。建议用已核模型资料、协议适配器和实际派发快照做第一版。 [旧客户端](../../../data-agent/src/data_agent/llm/client.py#L490) · [Pi AI](https://github.com/earendil-works/pi/blob/main/packages/ai/README.md#provider-specific-options-streamcomplete) · [Kimi Code](https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/configuration/config-files.md) · [Codex](https://learn.chatgpt.com/docs/config-file/config-reference) | 换模型后真实配置正确生效；部分工具 JSON 无派发；缺终止及断流不会被上报为完整终稿。见 [客户端技术讨论稿](llm-client-design.md)。 |
+| **先处理** | **三入口足够小，但有些关键能力藏得过深。** `inspect` 同时查来源、方法、结果和旧答，只有名字和页位。实发时若缺少简短明确的入口区分，模型可能多查目录、找不到固定方法，或改用自由计算交一个貌似正确的值。 | FreeHand 给模型少量操作及短反馈，长输出留原件；PandasAI 的执行和响应解析也有分工。建议来源、方法和结果的各分支给清楚的用途及错误反馈，方法首屏只给当前场景必需提示，详情按身份读。固定算法按现行合同从标准路径产出。 [FreeHand 运行源码](https://github.com/microsoft/FreeHand/blob/main/src/freehand/runtime/agent.py) · [PandasAI 执行与响应](https://github.com/sinaptik-ai/pandas-ai/blob/main/pandasai/agent/base.py) · [当前工具面](module-design.md#2-模型工具面) | 对同模型、同输入比较方法发现是否成功、选错次数、额外轮次和请求大小。多轮仍搜不到时，对照少数直接入口，按实测决定。 |
+| **先处理** | **普通分析预算、Provider 传输预算与审核输入可能一起膨胀。** 工具少仍可能把已展开大结果或方法手册发给每轮，审核能力也可能被限长。 | FreeHand 在模型 transcript 截短并保完整工具输出；Codex 分开设置模型上下文和压缩阈值。建议逐轮量实际工具定义、历史、预览和响应格式，审核记其独立材料与输出预留。候选、真正影响结论的依据和必要限制需完整送入审核。超容量给真实缺口及现有失败出口。 [FreeHand 工具输出源码](https://github.com/microsoft/FreeHand/blob/main/src/freehand/runtime/agent.py) · [Codex 配置参考](https://learn.chatgpt.com/docs/config-file/config-reference) · [本项目预算规则](../product/execution-and-control.md#排队停止和恢复) | 以原先尾部需恢复的结果、长工具回包后的最新修订为负例。找到并读取真实值，同时记录预览与完整审核的实际体积。 |
+| **先处理** | **工作视图的「按需历史」可能被实现成预筛主题。** 这会让切题、旧答回指、确认恢复和 Provider 协议所需的工具对相互干扰。 | Pi 在不同 Provider 间重建兼容消息；Codex App Server 用持久记录支持断线重读。建议规范历史保连续活动窗口、有效修订和完整调用对，模型视图可裁剪和按身份取更早材料。切换 Provider 时重建工作视图。 [Pi 跨 Provider 历史](https://github.com/earendil-works/pi/blob/main/packages/ai/README.md#cross-provider-handoffs) · [Codex App Server](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md) · [CTX-01—08](../product/context-and-sessions.md#上下文) | 原请求经过独立转题、窗口修订、压缩、换模型及冷读后，正确找回原结果。精确改写零重算。 |
+| **首条链内** | **业务提问需要区分题义、工具回复和待答身份。** 同卡重送、空题、已失效数据和普通消息必须可靠结算。 | 保同一工具入口。模型判断业务歧义，宿主校验结构和待答资格，工具响应及用户回答分别持有实际身份。[确认分工](module-design.md#24-必要确认的责任与恢复) | 首链回放单题、非法结构、失效卡和重送。真实模型的混合、无关审批与漏问另验。 |
+| **首条链内** | **把代码执行成功等同于答对会保留错误业务口径。** 错分母、同值跨源、把空白金额行排除在订单笔数外，均可能产生结构合法的结果。只验输出文件能打开无法发现。 | PandasAI 源码把代码生成、执行、输出类型解析及可选沙盒分开。本项目还应让证据记录实际代码、入参、版本和执行边界，以独立业务判据检查原问，固定方法逐项给复算反例。保留薄循环，错误回给分析轮处理。 [PandasAI 执行源码](https://github.com/sinaptik-ai/pandas-ai/blob/main/pandasai/agent/base.py) · [通用计算与固定方法](module-design.md#2-模型工具面) | 合成表与图上的四天计数、并列峰值、零和缺失均由独立期望核查，另测试统计方法只允许其真实适用范围。 |
+| **首条链内，时点已确认** | **首次真实模型反馈原先晚于完整发布。** 等 Web 和提交准备完毕才首次试自然选工具，会推迟发现分析调用和回包问题。 | FreeHand 对工具输出和运行参数提供直接观测。现已确认两个时点：分析工具和回包接通后立即用合成数据验真实分析；正式发布接通后再实测一次审核、提交和刷新。 [FreeHand 运行源码](https://github.com/microsoft/FreeHand/blob/main/src/freehand/runtime/agent.py) · [模块 §7](module-design.md#72-怎样真正使用模型) · [首链方案](first-runnable-chain.md#真实模型何时接入) | 早期核模型能否自然调用、遵守口径和正确用结果。冻结验收仍需独立业务期望与持久读回。 |
+
+## 已采纳的三项建议
+
+| 参考做法 | 应用到本项目的决定 | 首链之外 |
+| --- | --- | --- |
+| PandasAI 的列说明 | 采用用户可确认的列含义、单位和行粒度，并绑定精确源版及说明修订，通过已有读取按需供料。[PandasAI 模型](https://github.com/sinaptik-ai/pandas-ai/blob/main/pandasai/data_loader/semantic_layer_schema.py) · [来源 PRD](../product/data-sources-and-operations.md#随源版确认的来源说明) | 模型草稿、跨版带入和批量管理；表间关系与可执行表达式待具体需求。 |
+| FreeHand 的运行步骤展示 | 通过实际工具与运行事件显示简短步骤，先用固定映射，正式答复另按持久身份读取。[FreeHand 界面说明](https://github.com/microsoft/FreeHand/blob/main/docs/web-ui.md) · [步骤 PRD](../product/execution-and-control.md#步骤进度与恢复显示) | 可选模型工作说明依据体验复核，预计时间和完成提醒单列。 |
+| Codex 的简短提问、选项差异和自由回复 | 默认一题。模型负责业务题义，宿主负责绑定、形状和恢复。保现有 1—4 题合同，工具和客户端不新增入口。[Codex 提问工具](https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/handlers/request_user_input_spec.rs) · [请求 PRD](../product/requests-and-confirmation.md#确认的触发与恢复) | 真实模型多题准确率、更多界面组合，按专项观察误问、漏问和实际计算口径。 |
+
+## 其余参考建议的采纳与取舍
+
+| 附件项 | 采纳或专项落点 |
+| --- | --- |
+| 1、2 工作说明与运行中输入 | 固定步骤已进首链。可选工作说明沿真实工具事件，运行中补充使用明确动作，在工具完成后、模型下次派发前进入。普通发送继续排队，只有实际改口径才记修订。完成提醒独立评估。[进度与输入契约](../product/execution-and-control.md#运行中输入与收尾) · [Pi 循环源码](https://github.com/earendil-works/pi/blob/main/packages/agent/src/agent-loop.ts) |
+| 4 余量和重复调用 | 利用现有预算给短提示，执行仍守原硬上限。同输入无进展先观察再试提示；翻页、新参数或新结果分别处理。旧对照里 18 轮包含读取、4 轮过滤条件和 7 轮分页，分别从结果回包与调用行为改进。[预算反馈](module-design.md#56-运行中的输入与预算反馈) · [旧对照记录](../../../data-agent/docs/audit/2026-12-03-standards-and-ideal-flow-draft.md) |
+| 5 限长和错误回包 | 半截参数零执行，错误回原调用并保相关状态与原件。作者短稿重发作为预算内专项试验，审核限长按整体失败出口结算。配置独立审核模型留给实际证据。[截断恢复设计](llm-client-design.md#截断恢复与模型对照) |
+| 7 项目约定 | 有重复口径场景再验证显式选用一份有授权的本地材料，确保实际修订和引用可追。工作区自动注入与全局规则服务仍按原范围决定。[上下文 PRD](../product/context-and-sessions.md#冷读分支及失效) |
+| 8 方法和方案 | 用户可以点名登记方法，由同一入口定位版本。Python 组合登记方法先做两路径实测；只在共用方法注册、参数检查和留证时进入实现。用户主动索取方案可走普通对话，执行时沿原确认入口。[登记方法](module-design.md#22-标准方法) |
+| 9 压缩与计量 | 保按原身份读回，估算用于提前收敛。匹配 tokenizer 和模板已取得首发模型输入计数见证。摘要在基础回指对照完成后再试验，检验确切数值、有效修订和可访问引用。[计量与校准](llm-client-design.md#派发前计量与输出预留) |
+| 10 权限和图表 | Windows Python 使用应用用户权限。后续可设“禁用自由 Python”，应用渲染登记图，任意 HTML 预览另定隔离范围。[执行权限](../product/execution-and-control.md#本地执行权限与输出) · [FreeHand 安全说明](https://github.com/microsoft/FreeHand/blob/main/docs/security.md) |
+| 11 复现与界面增强 | 采纳按需导出授权可核的复现材料及实际用量展示，另行验收。分支、标题、视觉复核及多 Provider 仅留需求触发条件。[复现材料](../product/clients-and-artifacts.md#按需导出复现材料) |
+| 模型能力前提 | 首发先测 GLM 实际表现。可重复失败才同条件对照获准的更强模型，按实际失败阶段决定改模型、提示、工具返回还是方法供料。[模型对照](llm-client-design.md#截断恢复与模型对照) · [FreeHand 模型适用说明](https://github.com/microsoft/FreeHand#freehand) |
+
+附件第 3、6 项及第 1 项的首链部分已进入[三项建议](#已采纳的三项建议)。其他内容按[专项验收](first-runnable-chain.md#其他参考建议的承接)决定何时纳入实现。
+
+## 下一轮适合先决定的问题
+
+1. **按已确认的首发范围接入客户端。** 一个获准 Provider、一个默认真实模型。接入时填入其实际协议与可核的配置值，验证工具流、推理强度实发、容量和取消。适配库的取舍以协议用例为据。[首发客户端合同](llm-client-design.md#首发模型配置)
+2. **再定模型工具和上下文改善的实验。** 先保小工具面，给 `inspect` 分支及标准方法可辨的短提示，把长结果与方法资料按需读。对照工具可发现性、错误率、实发输入及是否丢数据范围。下一步再决定是否增加独立入口。
+3. **将发布的特殊责任落进产品验收。** 以真实结果验证数值，以一次审核保留有价值且受限的洞察和建议，以提交规则判定正式可见。完整覆盖看实际交付和独立期望。[可信发布 PRD](../product/trusted-publication.md#用户最终看到的内容) · [首条链验收](first-runnable-chain.md#证据与一次审核通过标准)

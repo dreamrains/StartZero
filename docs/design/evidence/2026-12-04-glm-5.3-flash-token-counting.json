@@ -1,0 +1,254 @@
+{
+  "model": "GLM-5.3-Flash",
+  "official_assets": {
+    "repo": "zai-org/GLM-5.3-Flash",
+    "revision": "46a050bec13002ad29ee795c16e61cf4fa3c4a9c",
+    "files": {
+      "chat_template.jinja": {
+        "size": 10830,
+        "sha256": "2614a3c896d53e265f564c23701173c0049f985dacfbae79fc4bcd9f5ba083f4"
+      },
+      "processor_config.json": {
+        "size": 909,
+        "sha256": "aae38374c94b08cc9b0547c6e64f05b951bd9735cea571c6988f5ed552bed3ed"
+      },
+      "tokenizer.json": {
+        "size": 20217442,
+        "sha256": "19e773648cb4e65de8660ea6365e10acca112d42a854923df93db4a6f333a82d"
+      },
+      "tokenizer_config.json": {
+        "size": 761,
+        "sha256": "98b1271574f41abf89427ae2dda030d94dc9478f0edc5a8bd240db213c6fd5fc"
+      }
+    }
+  },
+  "input_cutoff_for_simulation": 8192,
+  "request_max_output_tokens": 128,
+  "fixtures": "synthetic, no user files",
+  "holdout": "not used to compute margin",
+  "requests": [
+    {
+      "case": "A-short",
+      "purpose": "analysis",
+      "subset": "calibration",
+      "local_tokens": 488,
+      "wire_bytes": 1595,
+      "body_sha256": "38ff29e5e048b481a49e399157d076633c7ea30cc03be4fbb13d2ebf667211fd",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 488,
+        "completion_tokens": 128,
+        "total_tokens": 616
+      },
+      "finish_reason": "length",
+      "done": true,
+      "elapsed_s": 6.767
+    },
+    {
+      "case": "A-paired-tools",
+      "purpose": "analysis",
+      "subset": "calibration",
+      "local_tokens": 870,
+      "wire_bytes": 3142,
+      "body_sha256": "b65842f6e58ae49d677389526ea57642cf1dbb235981fbfab3ce00f8b0e18e65",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 870,
+        "completion_tokens": 23,
+        "total_tokens": 893
+      },
+      "finish_reason": "tool_calls",
+      "done": true,
+      "elapsed_s": 4.471
+    },
+    {
+      "case": "A-long",
+      "purpose": "analysis",
+      "subset": "calibration",
+      "local_tokens": 2582,
+      "wire_bytes": 8207,
+      "body_sha256": "52c2a838f3ddd811f5033c200cfd82f7c003df262d2c1814893be3642767ad4b",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 2582,
+        "completion_tokens": 128,
+        "total_tokens": 2710
+      },
+      "finish_reason": "length",
+      "done": true,
+      "elapsed_s": 6.779
+    },
+    {
+      "case": "R-short",
+      "purpose": "review",
+      "subset": "calibration",
+      "local_tokens": 263,
+      "wire_bytes": 1072,
+      "body_sha256": "54b786edf66fd77546a1bf3f64a920ed3f7fb3aa27317a5696472560f0e663cc",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 263,
+        "completion_tokens": 128,
+        "total_tokens": 391
+      },
+      "finish_reason": "length",
+      "done": true,
+      "elapsed_s": 2.888
+    },
+    {
+      "case": "R-long",
+      "purpose": "review",
+      "subset": "calibration",
+      "local_tokens": 2215,
+      "wire_bytes": 6848,
+      "body_sha256": "a089b491e48583fc0153653f105889e126b0d70068dfe09e42688cd8d37fe07a",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 2215,
+        "completion_tokens": 103,
+        "total_tokens": 2318
+      },
+      "finish_reason": "stop",
+      "done": true,
+      "elapsed_s": 2.997
+    },
+    {
+      "case": "A-edge-under",
+      "purpose": "analysis",
+      "subset": "holdout",
+      "local_tokens": 8191,
+      "wire_bytes": 24329,
+      "body_sha256": "7738c53eee71499129804aa634161b6676ebfeb796662acac9811d890a355ad0",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 8191,
+        "completion_tokens": 128,
+        "total_tokens": 8319
+      },
+      "finish_reason": "length",
+      "done": true,
+      "elapsed_s": 7.413
+    },
+    {
+      "case": "A-edge-at",
+      "purpose": "analysis",
+      "subset": "holdout",
+      "local_tokens": 8192,
+      "wire_bytes": 24331,
+      "body_sha256": "42fc0502e3799b8efcc0f755c32a0694539f2d9e486c11a477bf7d824afed1e6",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 8192,
+        "completion_tokens": 128,
+        "total_tokens": 8320
+      },
+      "finish_reason": "length",
+      "done": true,
+      "elapsed_s": 5.015
+    },
+    {
+      "case": "A-edge-over",
+      "purpose": "analysis",
+      "subset": "holdout",
+      "local_tokens": 8193,
+      "wire_bytes": 24333,
+      "body_sha256": "72777ec453e28dce534602f4332d67d8d86024f5b011469b56de836e53747b01",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 8193,
+        "completion_tokens": 128,
+        "total_tokens": 8321
+      },
+      "finish_reason": "length",
+      "done": true,
+      "elapsed_s": 6.98
+    },
+    {
+      "case": "R-edge-under",
+      "purpose": "review",
+      "subset": "holdout",
+      "local_tokens": 8191,
+      "wire_bytes": 23957,
+      "body_sha256": "a8bc1bc5e1c8e5efe36ae5aaa94aac99ac0924c38d60ed65e0df5894caeab5fc",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 8191,
+        "completion_tokens": 128,
+        "total_tokens": 8319
+      },
+      "finish_reason": "length",
+      "done": true,
+      "elapsed_s": 4.133
+    },
+    {
+      "case": "R-edge-at",
+      "purpose": "review",
+      "subset": "holdout",
+      "local_tokens": 8192,
+      "wire_bytes": 23959,
+      "body_sha256": "389401a8b9f4c80f5cedf142efb8f4282f75550bd1e0ba0221f8d691b001af17",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 8192,
+        "completion_tokens": 128,
+        "total_tokens": 8320
+      },
+      "finish_reason": "length",
+      "done": true,
+      "elapsed_s": 3.728
+    },
+    {
+      "case": "R-edge-over",
+      "purpose": "review",
+      "subset": "holdout",
+      "local_tokens": 8193,
+      "wire_bytes": 23961,
+      "body_sha256": "f93d330bc79a83f2fb6d1c4de638d5b6f92cc7a922aa7f5d9e8bc0ab8d893378",
+      "status": 200,
+      "returned_model": "glm-5.3-flash",
+      "usage": {
+        "prompt_tokens": 8193,
+        "completion_tokens": 128,
+        "total_tokens": 8321
+      },
+      "finish_reason": "length",
+      "done": true,
+      "elapsed_s": 3.476
+    }
+  ],
+  "environment": {
+    "tokenizers": "0.22.2",
+    "jinja2": "3.1.6"
+  },
+  "protocol": "streaming Chat Completions on authorized official endpoint",
+  "summary": {
+    "physical_requests": 11,
+    "purpose_counts": {
+      "analysis": 6,
+      "review": 5
+    },
+    "exact_matches": 11,
+    "underestimation_count": 0,
+    "max_underestimated_tokens": 0,
+    "max_absolute_error_tokens": 0,
+    "holdout_total": 6,
+    "holdout_false_allow": 0,
+    "holdout_false_deny": 0,
+    "finish_reasons": {
+      "length": 9,
+      "tool_calls": 1,
+      "stop": 1
+    },
+    "input_tokens_total": 55570
+  }
+}
