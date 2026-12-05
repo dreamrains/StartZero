@@ -185,7 +185,7 @@ def settings_status(config_dir: Path, legacy_env: Path | None = None) -> dict:
 
 def test_and_save(config_dir: Path, draft: dict, transport=None) -> tuple[bool, str, ResolvedConfig | None]:
     """用当前草稿发一次固定文本的最小请求；协议完整响应后才保存并切换生效版本。"""
-    from data_kratos.llm.api import ModelReply, ModelRequest, stream_request
+    from data_kratos.llm.api import ModelRequest, stream_request
 
     try:
         base_url = _check_url(draft.get("base_url", ""))

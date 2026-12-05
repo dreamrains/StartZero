@@ -24,10 +24,10 @@ from data_kratos.llm.api import count_input
 from data_kratos.read.api import request_answer, result_file, session_answers, session_sources
 from data_kratos.runtime import api as runtime
 from data_kratos.runtime._tools import tool_definitions
-from data_kratos.runtime.api import (answer_confirmation, cancel_attempt, open_session, replace_source_version,
+from data_kratos.runtime.api import (Budget, answer_confirmation, cancel_attempt, open_session, replace_source_version,
                                      request_state, revoke_source, submit_request, upload_source)
 from data_kratos.sources.read_api import read_version
-from data_kratos.storage.api import (list_model_calls, read_attempt, read_card, read_events, read_execution,
+from data_kratos.storage.api import (list_model_calls, read_card, read_events, read_execution,
                                      read_history, request_attempts)
 
 V1 = b"order_id,order_date,amount\n1,2026-01-05,10\n2,2026-01-06,20\n"
@@ -340,6 +340,67 @@ def test_mb03_cancel_first_then_commit_first_with_a_lost_notification(app, data_
         submit_request(reopened, other, "换个问法", request_id="req_commit")
     freeze("MB-03 取消", app, [session, other], cancelled=first["attempt_id"], committed_answer=view["answer_id"],
           cancel_events=len(cancelled_events), answer_rows=len(rows(app, "SELECT 1 FROM answers")))
+
+
+def test_a_revoked_source_hides_its_confirmation_text_in_later_views(app):
+    """卡上的题目与选项由模型据数据写成；来源撤权后，那条确认消息与相应答复不再进入后续模型视图。"""
+    session = open_session(app)
+    upload_source(app, session, "ledger.csv", b"item,value\namount,120\ncoupon,20\nchannel_fee,15\n")
+    question = {"id": "cost", "question": "净额要扣哪些成本？", "impact": "都扣得 85 元，仅扣券成本得 100 元",
+                "options": [{"id": "both", "label": "都扣，净额 85 元"}, {"id": "coupon", "label": "仅扣券成本，净额 100 元"}]}
+    app.transport.steps[:] = [lambda body: tool("a1", "ask_user", subjects=["source:ledger:v1"], questions=[question])]
+    waiting = submit_request(app, session, "算一下这笔的净额。")
+    net = ("ledger = data('ledger')\nvalues = dict(zip(ledger['item'], ledger['value']))\n"
+           "emit_value('net', int(values['amount'] - values['coupon'] - values['channel_fee']), unit='元', label='净额')\n")
+    app.transport.steps[:] = [run_python("c1", "ledger", "source:ledger:v1", net),
+                              lambda body: final("净额为 85 元。[[p1]]\n<!--claims:new-->"), lambda body: verdict("b1")]
+    answer_confirmation(app, session, waiting["card_id"], [{"id": "cost", "option_id": "both"}])
+    revoke_source(app, session, "source:ledger:v1")
+
+    seen = []
+    app.transport.steps[:] = [lambda body: seen.append(body) or final("来源已撤销读取。<!--claims:none-->")]
+    follow = submit_request(app, session, "刚才确认的口径是什么？")
+    assert follow["state"] == "committed"
+    text = json.dumps(seen[0]["messages"], ensure_ascii=False)
+    for leak in ("净额要扣哪些成本", "仅扣券成本", "85 元", "100 元", "净额为 85"):
+        assert leak not in text, f"后续模型视图不披露已撤权来源的确认文本与答复：{leak}"
+    assert "的提问与答复所涉来源已撤销读取，未提供。" in text
+    stored = json.dumps([row["message"] for row in read_history(app.store, session)], ensure_ascii=False)
+    assert "净额要扣哪些成本" in stored and "净额为 85" in stored, "持久记录原样保存"
+
+
+def test_capacity_and_recorded_count_cover_the_request_actually_sent(app):
+    """收尾提示追加在消息末尾：容量评估与记录的本地计数都必须针对带上提示的完整请求。"""
+    config = app.config()
+    session = open_session(app)
+    upload_source(app, session, "orders.csv", ORDERS.read_bytes())
+    app.budget = Budget(max_calls=4)  # 第一次计算后剩余 3 次，下一次派发带收尾提示
+    app.transport.steps[:] = analyse_orders()
+    result = submit_request(app, session, ORDERS_QUESTION)
+    assert (result["state"], result["calls"]) == ("committed", 3)
+    assert app.transport.sent[1]["body"]["messages"][-1]["content"].startswith("[系统提示] 剩余模型调用 3 次"), "确有带收尾提示的派发"
+    for index, call in enumerate(list_model_calls(app.store, session)):
+        body = app.transport.sent[index]["body"]
+        assert call["capacity"]["input_tokens"] == count_input(
+            config.profile.tokenizer, body["messages"], body.get("tools"), None), f"第 {index + 1} 次派发的记录对应实际请求"
+
+    def limit(window):  # noqa: E306
+        return window - window // 10 - config.output_limit("analysis")
+
+    counted = [count_input(config.profile.tokenizer, body["messages"], body.get("tools"), None) for body in (
+        app.transport.sent[0]["body"], app.transport.sent[1]["body"])]
+    window = next(size for size in range(1_000, 200_000) if limit(size) >= counted[0])
+    assert counted[0] <= limit(window) < counted[1], "上限落在首次派发与带提示的第二次派发之间"
+    app.config = lambda: replace(config, profile=replace(config.profile, context_tokens=window))
+    other = open_session(app)
+    upload_source(app, other, "orders.csv", ORDERS.read_bytes())
+    app.budget = Budget(max_calls=4)
+    app.transport.steps[:] = analyse_orders()
+    sent = len(app.transport.sent)
+    stopped = submit_request(app, other, ORDERS_QUESTION)
+    assert (stopped["stop_reason"], len(app.transport.sent) - sent) == ("over_capacity", 1), "提示使请求超限时在派发前拒绝"
+    assert len(list_model_calls(app.store, other)) == 1
+    freeze("带收尾提示的临界容量", app, [other], window=window, limit=limit(window), counted=counted)
 
 
 def test_critical_capacity_is_judged_at_the_normal_entry(app):

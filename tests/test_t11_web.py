@@ -7,7 +7,7 @@ import httpx
 import pytest
 from conftest import ORDERS, final, tool, verdict
 from data_kratos.clients.web import Web
-from data_kratos.read.api import request_answer, session_answers
+from data_kratos.read.api import request_answer
 from data_kratos.runtime.api import open_session, submit_request, upload_source
 from data_kratos.storage.api import append_event, list_model_calls
 

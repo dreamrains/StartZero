@@ -23,7 +23,7 @@ STORAGE_OPS = {
     "sources": SOURCE_OPS,
     "evidence": {"put_artifact", "get_artifact", "register_execution_result", "read_execution",
                  "read_result", "list_attempt_results", "read_answer", "read_request_answer",
-                 "list_session_answers"},
+                 "list_session_answers", "read_card"},
 }
 
 PUBLIC_ENTRIES = {

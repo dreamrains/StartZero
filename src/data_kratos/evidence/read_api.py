@@ -9,9 +9,9 @@ import re
 
 from data_kratos.contracts.citations import readable_blocks, with_refs
 from data_kratos.contracts.errors import Corrupt, Denied, Invalid, KratosError, Missing, Unavailable
-from data_kratos.sources.read_api import check_read_access, list_sources, read_version
+from data_kratos.sources.read_api import check_read_access, list_sources, read_version, resolve_source
 from data_kratos.storage.api import (get_artifact, list_attempt_results, list_session_answers, read_answer,
-                                     read_execution, read_request_answer, read_result)
+                                     read_card, read_execution, read_request_answer, read_result)
 
 __all__ = ["read_ref", "read_members", "availability", "attempt_results", "execution_receipt", "download",
            "answer_view", "request_answer_view", "session_answers", "source_summaries", "authorized_history"]
@@ -242,28 +242,39 @@ def _project(store, session_id: str, record: dict) -> dict:
 WITHHELD = "这部分内容依赖的数据已撤销读取或不可读，本轮未提供。"
 
 
-def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
-    """规范历史的授权投影：回包或正式答复依赖的来源版已撤销读取、结果已不可读时，相关内容不进入模型视图。
+RESUME_PREFIX = "[确认答复] 卡 "
 
-    持久记录不改写。被扣留的回包以说明闭合，发出它的那条工具调用消息一并扣留；独立内容原样保留。
+
+def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
+    """规范历史的授权投影：回包、正式答复或确认卡依赖的来源版已撤销读取、结果已不可读时，相关内容不进入模型视图。
+
+    持久记录不改写。被扣留的回包以说明闭合，发出它的那条工具调用消息一并扣留；其余内容原样保留。
     """
     cache: dict[str, bool] = {}
+
+    def readable(source_id: str) -> bool:
+        if source_id not in cache:
+            try:
+                check_read_access(store, session_id, source_id)
+                cache[source_id] = True
+            except KratosError:
+                cache[source_id] = False
+        return cache[source_id]
 
     def available(ref: str) -> bool:
         """来源版按当前授权，结果沿依赖与父结果判可用。"""
         if ref not in cache:
             try:
                 if ref.startswith("source:"):
-                    read_version(store, session_id, ref)
-                    cache[ref] = True
+                    cache[ref] = readable(resolve_source(store, session_id, ref)["source_id"])
                 else:
                     cache[ref] = read_ref(store, session_id, ref, load=False)["status"] == "available"
-            except (KratosError, KeyError):
+            except KratosError:
                 cache[ref] = False
         return cache[ref]
 
-    def problem(packet: dict) -> str | None:
-        """回包依赖的对象里第一个不可用的，可用时为 None。"""
+    def problem(packet: dict) -> bool:
+        """回包依赖的对象里有不可用的。"""
         refs = [item["ref"] for item in [*(packet.get("results") or []), *(packet.get("sources") or [])]
                 if isinstance(item, dict) and isinstance(item.get("ref"), str)]
         if isinstance(packet.get("ref"), str):
@@ -271,9 +282,12 @@ def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
         if isinstance(packet.get("answer_id"), str):
             record = read_answer(store, packet["answer_id"])
             refs += record["products"] if record else []
-        return next((ref for ref in refs if not available(ref)), None)
+        if isinstance(packet.get("card_id"), str):  # 提问的题目与选项是模型据数据写的
+            card = read_card(store, packet["card_id"])
+            refs += [binding["ref"] for binding in card["bindings"]] if card else []
+        return any(not available(ref) for ref in refs)
 
-    withheld: dict[object, str] = {}
+    withheld: set[object] = set()
     for row in rows:
         message = row["message"]
         if message.get("role") != "tool":
@@ -282,13 +296,12 @@ def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
             packet = json.loads(message.get("content") or "")
         except ValueError:
             continue
-        if isinstance(packet, dict):
-            reason = problem(packet)
-            if reason:
-                withheld[message.get("tool_call_id")] = reason
+        if isinstance(packet, dict) and problem(packet):
+            withheld.add(message.get("tool_call_id"))
     view = []
     for row in rows:
         message = row["message"]
+        content = str(message.get("content") or "")
         if message.get("role") == "tool" and message.get("tool_call_id") in withheld:
             message = {"role": "tool", "tool_call_id": message.get("tool_call_id"), "content": json.dumps(
                 {"error": "Denied", "withheld": True, "message": WITHHELD}, ensure_ascii=False)}
@@ -302,6 +315,10 @@ def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
             redacted = _redacted(store, session_id, row, available)
             if redacted is not None:
                 message = {**message, "content": redacted}
+        elif content.startswith(RESUME_PREFIX):  # 卡上的题目与选项是模型据数据写的
+            card = read_card(store, content[len(RESUME_PREFIX):].split(" ", 1)[0])
+            if card and not all(readable(binding["source_id"]) for binding in card["bindings"]):
+                message = {**message, "content": f"{RESUME_PREFIX}{card['card_id']} 的提问与答复所涉来源已撤销读取，未提供。"}
         view.append({**row, "message": message})
     return view
 

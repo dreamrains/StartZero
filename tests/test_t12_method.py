@@ -137,7 +137,6 @@ def test_python_contract_describes_the_real_executor():
 
 def test_python_example_runs_as_documented(tmp_path):
     """说明里的示例原样执行：表、图与派生值都实际登记。"""
-    from data_kratos.analysis import _python
     from data_kratos.analysis._worker import run, Task
 
     workdir = tmp_path / "example"

@@ -44,14 +44,14 @@ def run(app, attempt: dict) -> dict:
         if left <= 0 or remaining <= 0:
             return _close(app, attempt, "stopped", "budget_exhausted",
                           f"模型调用剩余 {left} 次，运行时间剩余 {remaining:.0f} 秒")
-        capacity = assess_capacity(config, messages, tools, effort, max_tokens)
+        if remaining < budget["reserve_time_s"]:
+            notices.append(f"剩余运行时间约 {remaining:.0f} 秒，请基于已有结果尽快成文。")
+        outgoing, notices = with_notices(messages, notices), []
+        capacity = assess_capacity(config, outgoing, tools, effort, max_tokens)  # 针对实际要发出的完整请求
         if capacity["decision"] != "ok":
             reason = "over_capacity" if capacity["decision"] == "over" else "capacity_unconfirmed"
             return _close(app, attempt, "stopped", reason, capacity.get("reason")
                           or f"拟发输入 {capacity['input_tokens']} token，可容纳上限 {capacity['limit']}")
-        if remaining < budget["reserve_time_s"]:
-            notices.append(f"剩余运行时间约 {remaining:.0f} 秒，请基于已有结果尽快成文。")
-        outgoing, notices = with_notices(messages, notices), []
         started = now()
         reply = stream_request(ModelRequest("analysis", max_tokens, outgoing, effort, tools), config, app.transport)
         call_id = new_id("call")
@@ -209,7 +209,5 @@ def _close(app, attempt: dict, state: str, reason: str | None, detail: str = "",
 
 
 def read_state(app, attempt_id: str) -> str | None:
-    from data_kratos.storage.api import read_attempt
-
     current = read_attempt(app.store, attempt_id)
     return current["state"] if current else None

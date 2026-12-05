@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from typing import Callable, Iterable
+from collections.abc import Iterable, Iterator
+from typing import Callable
 
 from data_kratos.llm._wire import TransportError
 

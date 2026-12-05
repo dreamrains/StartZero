@@ -12,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 

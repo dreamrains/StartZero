@@ -1,7 +1,6 @@
 """T02：干净目录首次接入、配置优先级、测试失败保旧、留空沿用 Key、记录无明文。"""
 
 import json
-from dataclasses import replace
 
 import pytest
 

@@ -77,7 +77,7 @@ def test_missing_and_corrupt_artifacts_are_not_readable(app):
 def test_revoked_source_withdraws_dependent_results_only(app):
     session = open_session(app)
     dependent = run(app, session)["results"][0]["ref"]
-    upload_source(app, session_id := session, "other.csv", b"x\n1\n2\n3\n")
+    upload_source(app, session, "other.csv", b"x\n1\n2\n3\n")
     free = execute(app, context(session, call="call_2"), {**DISTRIBUTE, "args": {"input": "other", "column": "x"}},
                    bound(app, session, "other"))["results"][0]["ref"]
     assert [item["status"] for item in attempt_results(app.store, session, "att_1")] == ["available", "available"]

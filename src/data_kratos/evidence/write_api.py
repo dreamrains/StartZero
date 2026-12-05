@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from data_kratos.contracts.codec import encode
 from data_kratos.contracts.ids import result_ref
 from data_kratos.storage.api import put_artifact, read_execution, read_result, register_execution_result
 
