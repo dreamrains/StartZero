@@ -25,7 +25,7 @@
 | 硬停后须说明哪些缺口 | 发布 PRD §7 的一般规则要求具体缺项，产品 PRD §10 还写“既有收尾额度”。12 月 4 日进一步裁定停止后零调用，首次制图前没有可靠证据时按覆盖未知处理，并退出旧 stop_chart 方案。 | 正常制图失败按原问具名。D12 只交付仍授权且可核内容，说明停止和有依据的缺项。对有依据的已审图逐项说明。已审核未提交的普通开放正文按止损专门裁决处理。 [产品 PRD §10](../../../data-agent/docs/product/data-agent-product-requirements.md#10-归并的补充边界与质量目标) · [D12](../../../data-agent/docs/product/trusted-answer-publication-requirements.md#7-故障与状态) · [12 月 4 日裁决](../../../data-agent/docs/superpowers/specs/2026-12-04-q17-prewrite-chart-decision.md) |
 | 原请求与“未完成义务” | 产品 PRD 会话表写“保存需求与未完成义务”，发布 PRD §3 与现行上下文声明退出宿主业务义务账本。旧 VP／IC 还含按意图分类、授权和范围登记的原预期。 | 保存原问、有效修订和真实交付／未交付记录。继续时用这些原件判断本轮范围。旧预期的业务目标沿统一验收的现行替代条款。 [产品 PRD §3—4](../../../data-agent/docs/product/data-agent-product-requirements.md#3-核心功能和保留边界) · [发布 PRD §3](../../../data-agent/docs/product/trusted-answer-publication-requirements.md#3-原问历史和完整性) |
 | 历史回退、工作台和导出 | 部分原 CP、P08 和旧设计同时要求事务回退、工作台及会话文档出口。后续裁决保留分支、证据和图／数据文件。 | 历史回退采用分支。数据加载、工具副作用与正式保存保真实事务和状态。旧界面上的独有见证迁到聊天、证据与保留文件。 [统一验收 G01—G07](../../../data-agent/docs/superpowers/validation/2026-09-30-trusted-answer-pipeline-acceptance.md#L61) · [产品范围](../../../data-agent/docs/product/data-agent-product-requirements.md#114-已批准外围范围) |
-| 产品承诺与旧仓库施工规格 | Q17 以原 AgentLoop、原回退及 SQLite 当前读写为交割起点，并写了现有类、字段和端点。 | 可靠提交、故障恢复、冷读和撤权是需要实现的功能。物理表、旧接口和仓库内迁移步骤提供历史证据。旧会话首发可访问入口与作者协议重议范围归 PRD §6。 [会话执行规格](../../../data-agent/docs/superpowers/specs/2026-12-04-q17-session-persistence-execution-design.md) |
+| 产品承诺与旧仓库施工规格 | Q17 以原 AgentLoop、原回退及 SQLite 当前读写为交割起点，并写了现有类、字段和端点。 | 可靠提交、故障恢复、冷读和撤权是需要实现的功能。物理表、旧接口和仓库内迁移步骤提供历史证据。 [会话执行规格](../../../data-agent/docs/superpowers/specs/2026-12-04-q17-session-persistence-execution-design.md) · [独立交付决定](../product/decisions.md#变更记录) |
 
 ## 2 一轮请求如何完成
 
@@ -72,7 +72,7 @@
 | 图、表、证据和显示 | 真实制图、选品与组合保原结果身份。必要说明就近呈现，详参按权限展开。四类显示更改保持事实和方法。 | 定义图、表、下载的稳定身份与可见表示。验原多图和多源、来源版本、真实文件、图中说明及同会话刷新。明确要图、撤回、图失败但数据可用分别有见证。 [发布 PRD §5](../product/clients-and-artifacts.md#界面与表达) |
 | 停止、部分交付和完成判断 | 按本轮已提交、已审未提交、仅有回执及无适格结果区分 D12。依最终组成保授权独立项、准确原因和已有证据支持的缺项。 | 定义停止后的唯一结算入口及三种身份边界。验两次收窄、部分撤权、丢选中／未选中图、答全后硬停及纯文本无适格交付。检查停止后的物理模型调用、工具派发和重算均为零。 [D12 实际范围](../product/trusted-publication.md#硬停止与故障) |
 | 正式保存、冷读与下载 | 正式引用和可见终态按一次提交生效。读取只从真实记录取得正式答复及文件，恢复时重新核权限和原件。 | 标注提交边界的前后硬退出、重复提交、通知丢失、缓存失效和撤权。验实际文件可打开、有权正文和文件是同一正式身份。 [存储现行产品要求](../product/trusted-publication.md#正式提交与读取) |
-| 客户端和模型配置 | Web、CLI、SDK 消费已决定的运行及正式结果，展示进度、确认和状态，Web 负责交互位置及可见性。用户配置的推理强度在真正派发时生效。 | 定义跨客户端的输入／事件／读回契约以及配置保存回读。验同一会话操作、过程展开折叠、确认卡可操作、无终稿草稿泄露、实际下载及实发配置。 [跨端读面与配置](../product/clients-and-artifacts.md) |
+| 客户端和模型配置 | 本机 Agent 在 Windows、Linux 和 macOS 启动后可用本机浏览器交互。Web、CLI 和 SDK 使用统一入口和正式读面。用户配置的推理强度在宿主实际派发时生效。 | 定义跨客户端的输入、事件、读回及配置保存。核本地启动、同一会话操作、过程折叠、确认卡、实际下载及实发配置。 [本地启动和交互](../product/clients-and-artifacts.md#本地启动与浏览器交互) |
 
 ## 4 架构阶段使用的参考项目
 

@@ -1,0 +1,96 @@
+"""授权读面：由当前授权和运行／正式记录生成客户端读面。各客户端共用同一内容。"""
+
+from __future__ import annotations
+
+from data_kratos.contracts.errors import Unavailable
+from data_kratos.evidence.read_api import (answer_view, download, read_members, request_answer_view,
+                                          session_answers as _session_answers)
+from data_kratos.sources.read_api import detail, list_sources, read_version
+from data_kratos.storage.api import read_attempt, read_card, read_events
+
+__all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
+           "read_answer", "request_answer", "session_answers", "pending_card"]
+
+STAGES = ("queued", "processing", "computing", "computed", "execution_failed", "awaiting_confirmation",
+          "reviewing", "review_failed", "committed", "stopped", "cancelled", "failed", "superseded")
+
+
+def session_sources(app, session_id: str) -> list[dict]:
+    return list_sources(app.store, session_id)
+
+
+def source_detail(app, session_id: str, ref: str, limit: int | None = None, offset: int = 0) -> dict:
+    return detail(read_version(app.store, session_id, ref), limit, offset)
+
+
+def result_file(app, session_id: str, ref: str, fmt: str) -> dict:
+    """实际文件只经这一处授权读面取得；旧链接或文件引用只负责定位。"""
+    return download(app.store, session_id, ref, fmt)
+
+
+def result_view(app, session_id: str, ref: str, offset: int = 0, limit: int | None = None) -> dict:
+    return read_members(app.store, session_id, ref, offset, limit)
+
+
+def read_run(app, attempt_id: str) -> dict:
+    """固定步骤进度：由持久状态与已登记事实投影，通知只负责刷新。"""
+    attempt = read_attempt(app.store, attempt_id)
+    if attempt is None:
+        raise Unavailable(f"尝试不存在：{attempt_id}")
+    facts = attempt["facts"]
+    review = facts.get("review") or {}
+    return {"attempt_id": attempt_id, "request_id": attempt["request_id"], "session_id": attempt["session_id"],
+            "state": attempt["state"], "stage": stage_of(attempt), "stop_reason": attempt["stop_reason"],
+            "executions": facts["executions"], "dispatches": len(facts["dispatches"]),
+            "answer_id": facts.get("answer_id"), "delivery": facts.get("delivery"),
+            "card_id": facts.get("card_id"), "review": review.get("state"), "budget": attempt["budget"]}
+
+
+def stage_of(attempt: dict) -> str:
+    state, facts = attempt["state"], attempt["facts"]
+    if state in ("queued", "awaiting_confirmation", "committed", "cancelled", "failed", "stopped",
+                 "superseded"):
+        return state
+    if facts.get("computing"):
+        return "computing"
+    review = facts.get("review") or {}
+    if review.get("state") == "running":
+        return "reviewing"
+    if review.get("state") in ("failed", "unavailable"):
+        return "review_failed"
+    last = facts.get("last_execution")
+    if last == "completed":
+        return "computed"
+    if last:
+        return "execution_failed"
+    return "processing"
+
+
+def read_answer(app, session_id: str, answer_id: str) -> dict:
+    return answer_view(app.store, session_id, answer_id)
+
+
+def request_answer(app, session_id: str, request_id: str) -> dict | None:
+    return request_answer_view(app.store, session_id, request_id)
+
+
+def session_answers(app, session_id: str) -> list[dict]:
+    return _session_answers(app.store, session_id)
+
+
+def pending_card(app, attempt_id: str) -> dict | None:
+    """仍待答的卡的公开内容：题目、选项与绑定的来源版；没有待答卡时为 None。"""
+    attempt = read_attempt(app.store, attempt_id)
+    if attempt is None:
+        raise Unavailable(f"尝试不存在：{attempt_id}")
+    card_id = attempt["facts"].get("card_id")
+    card = read_card(app.store, card_id) if card_id else None
+    if card is None or card["state"] != "pending":
+        return None
+    return {"card_id": card["card_id"], "attempt_id": card["attempt_id"], "request_id": card["request_id"],
+            "questions": card["questions"], "subjects": [item["ref"] for item in card["bindings"]],
+            "created_at": card["created_at"]}
+
+
+def session_events(app, session_id: str, after_seq: int = 0) -> list[dict]:
+    return read_events(app.store, session_id, after_seq)

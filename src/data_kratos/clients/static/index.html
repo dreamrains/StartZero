@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>data_kratos</title>
+<style>
+  :root { color-scheme: light; --line: #d9dee5; --muted: #5b6472; --accent: #1f5fbf; --bg: #f6f7f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.6 system-ui, "Microsoft YaHei", sans-serif; color: #1b1f24; background: var(--bg); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: #fff; border-bottom: 1px solid var(--line); }
+  header .spacer { flex: 1; }
+  .chip { padding: 2px 10px; border-radius: 999px; background: #eef2f7; color: var(--muted); font-size: 13px; }
+  .chip.warn { background: #fff3e0; color: #8a4b00; }
+  button { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: #a4262c; }
+  button:disabled { opacity: .55; cursor: default; }
+  main { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; max-width: 1240px; margin: 0 auto; padding: 20px; }
+  aside, section { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  ul.sources { list-style: none; margin: 0 0 12px; padding: 0; }
+  ul.sources li { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+  ul.sources li:hover, ul.sources li.active { background: #eef2f7; }
+  ul.sources .meta { color: var(--muted); font-size: 13px; }
+  #banner { margin: 0 0 12px; padding: 10px 14px; border-radius: 8px; background: #fff3e0; color: #8a4b00; }
+  article.turn { padding: 14px 0; border-bottom: 1px solid var(--line); }
+  article.turn:last-child { border-bottom: 0; }
+  .question { font-weight: 600; margin-bottom: 8px; }
+  .question::before { content: "问"; color: var(--muted); font-weight: 400; margin-right: 8px; }
+  .answer::before { content: "答"; color: var(--muted); margin-right: 8px; }
+  .progress { color: var(--muted); }
+  .stages { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; vertical-align: middle; }
+  .stage { padding: 1px 8px; border-radius: 999px; background: #eef2f7; font-size: 13px; }
+  .stage.current { background: var(--accent); color: #fff; }
+  .stage.bad { background: #fde7e9; color: #a4262c; }
+  .body { margin-top: 6px; overflow-x: auto; }
+  .body table { border-collapse: collapse; margin: 8px 0; }
+  .body th, .body td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
+  .body pre { background: #f1f3f6; padding: 10px; border-radius: 6px; overflow-x: auto; }
+  .body code { background: #f1f3f6; padding: 0 4px; border-radius: 4px; }
+  sup.cite { color: var(--accent); margin-left: 2px; }
+  .meta { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .product { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .product .title { font-weight: 600; margin-right: 4px; }
+  .product iframe { width: 100%; height: 440px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  .preview { width: 100%; overflow-x: auto; }
+  .error { color: #a4262c; }
+  .confirmation { margin-top: 8px; padding: 12px 14px; border: 1px solid #f0c36d; border-radius: 8px; background: #fffaf0; }
+  .confirmation .card-question { font-weight: 600; margin-top: 6px; }
+  .confirmation button.option { margin: 4px 6px 0 0; }
+  .confirmation button.option.selected { border-color: var(--accent); background: #e8f0fd; }
+  .confirmation input.free { display: block; width: min(520px, 100%); margin: 8px 0 10px; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  .confirmation .error { margin-top: 6px; }
+  .note { color: var(--muted); font-size: 13px; }
+  #composer { display: flex; gap: 8px; margin-top: 12px; align-items: flex-end; }
+  #question { flex: 1; min-height: 44px; max-height: 200px; resize: vertical; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+  #detail table { border-collapse: collapse; margin: 6px 0 10px; font-size: 13px; }
+  #detail th, #detail td { border: 1px solid var(--line); padding: 2px 8px; text-align: left; }
+  #detail input[type=text] { width: 100%; font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; }
+  #detail .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  dialog { border: 1px solid var(--line); border-radius: 10px; padding: 20px; width: min(460px, 92vw); }
+  dialog label { display: block; margin: 10px 0 4px; font-size: 14px; color: var(--muted); }
+  dialog input, dialog select { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  dialog .actions { margin-top: 16px; display: flex; gap: 8px; justify-content: flex-end; }
+</style>
+</head>
+<body>
+<header>
+  <strong>data_kratos</strong>
+  <span class="chip" id="model">模型配置读取中</span>
+  <span class="chip" id="session-id"></span>
+  <span class="spacer"></span>
+  <button id="open-settings">模型设置</button>
+  <button id="new-session">新会话</button>
+</header>
+<main>
+  <aside>
+    <h2>数据源</h2>
+    <input type="file" id="upload" accept=".csv,.tsv,.txt">
+    <p class="note">上传 CSV 或 TSV。同名再上传请在来源详情里换新版本。</p>
+    <ul class="sources" id="sources"></ul>
+    <div id="detail"></div>
+  </aside>
+  <section>
+    <div id="banner" hidden></div>
+    <div id="turns"></div>
+    <div id="composer">
+      <textarea id="question" placeholder="例如：每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"></textarea>
+      <button class="primary" id="send">发送</button>
+      <button id="cancel" hidden>取消</button>
+    </div>
+  </section>
+</main>
+<dialog id="settings">
+  <form id="settings-form" method="dialog">
+    <h2>模型设置</h2>
+    <p class="note">保存前会发送一条固定文本“连接测试，请只回复 OK”，协议完整回复后才切换生效版本。Key 只保存在本机配置目录。</p>
+    <label>连接地址（OpenAI 兼容 Chat Completions）<input id="f-base-url" type="text" required></label>
+    <label>模型 ID<input id="f-model" type="text" required></label>
+    <label>API Key（留空则沿用已保存的 Key）<input id="f-key" type="password" autocomplete="off"></label>
+    <label>分析推理档位<select id="f-effort"></select></label>
+    <div class="error" id="settings-message"></div>
+    <div class="actions">
+      <button type="button" id="close-settings">关闭</button>
+      <button type="submit" class="primary" id="save-settings">测试并保存</button>
+    </div>
+  </form>
+</dialog>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const KEY = { session: "kratos.session", cursor: "kratos.cursor", current: "kratos.current", cards: "kratos.cards" };
+const TERMINAL = ["committed", "stopped", "cancelled", "failed", "superseded"];
+const STAGES = { queued: "排队中", processing: "处理中", computing: "计算中", computed: "计算完成",
+  execution_failed: "计算出错", awaiting_confirmation: "待确认", reviewing: "审核中", review_failed: "审核未完成",
+  committed: "已提交", stopped: "已停止", cancelled: "已取消", failed: "失败" };
+const STATES = { committed: "已提交", stopped: "已停止", cancelled: "已取消", failed: "失败", superseded: "已按新来源版本另开尝试接续" };
+const REASONS = { budget_exhausted: "整轮额度或时间用尽", over_capacity: "拟发请求超过模型容量上限",
+  capacity_unconfirmed: "无法确认容量", empty_draft: "模型没有给出答复正文", review_unavailable: "审核未完成",
+  commit_failed: "正式保存失败", cancelled: "用户取消", draft_truncated: "终稿被截断" };
+const DELIVERY = { full: "完整交付", partial: "部分交付", none: "未交付" };
+const STATUS = { stopped: "运行已停止", review_incomplete: "审核未完成", draft_empty: "模型未给出正文" };
+const state = { session: localStorage.getItem(KEY.session) || "", cursor: Number(localStorage.getItem(KEY.cursor) || 0),
+  current: null, timer: null, ticking: false, terminal: false, shown: new Set(), settings: null, cards: {} };
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function inline(text, citations) {
+  return esc(text)
+    .replace(/\[\[(p\d+)\]\]/g, (match, key) => citations && citations[key] ? `<sup class="cite" title="${esc(citations[key])}">${key}</sup>` : "")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+function markdown(text, citations) {  // 只支持模型实际会用的几种子集；全部先转义
+  const lines = String(text || "").split("\n");
+  const out = [];
+  let paragraph = [], index = 0;
+  const flush = () => { if (paragraph.length) { out.push(`<p>${inline(paragraph.join(" "), citations)}</p>`); paragraph = []; } };
+  const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+  while (index < lines.length) {
+    const line = lines[index];
+    if (line.trim().startsWith("```")) {
+      flush(); const code = []; index += 1;
+      while (index < lines.length && !lines[index].trim().startsWith("```")) code.push(lines[index++]);
+      index += 1; out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`); continue;
+    }
+    if (/^\s*\|/.test(line) && index + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[index + 1])) {
+      flush(); const head = cells(line); index += 2; const rows = [];
+      while (index < lines.length && /^\s*\|/.test(lines[index])) rows.push(cells(lines[index++]));
+      out.push(`<table><thead><tr>${head.map((cell) => `<th>${inline(cell, citations)}</th>`).join("")}</tr></thead><tbody>` +
+        rows.map((row) => `<tr>${row.map((cell) => `<td>${inline(cell, citations)}</td>`).join("")}</tr>`).join("") + "</tbody></table>");
+      continue;
+    }
+    const heading = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (heading) { flush(); out.push(`<h${heading[1].length}>${inline(heading[2], citations)}</h${heading[1].length}>`); index += 1; continue; }
+    if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
+      flush(); const items = [];
+      while (index < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[index])) items.push(lines[index++].replace(/^\s*([-*]|\d+\.)\s+/, ""));
+      out.push(`<ul>${items.map((item) => `<li>${inline(item, citations)}</li>`).join("")}</ul>`); continue;
+    }
+    if (!line.trim()) { flush(); index += 1; continue; }
+    paragraph.push(line.trim()); index += 1;
+  }
+  flush();
+  return out.join("");
+}
+
+async function api(method, path, body) {
+  const response = await fetch(path, { method, body });
+  const type = response.headers.get("content-type") || "";
+  const payload = type.includes("json") ? await response.json() : await response.text();
+  if (!response.ok) {
+    const error = new Error((payload && payload.detail) || payload || `HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+const path = (ref) => encodeURIComponent(ref);
+const base = () => `/api/sessions/${state.session}`;
+
+function notice(text) {
+  const banner = $("banner");
+  banner.textContent = text;
+  banner.hidden = false;
+  clearTimeout(notice.timer);
+  notice.timer = setTimeout(() => { banner.hidden = true; }, 6000);
+}
+
+function fail(error) { notice(error.message || String(error)); }
+
+async function ensureSession() {
+  if (!state.session) {
+    state.session = (await api("POST", "/api/sessions")).session_id;
+    localStorage.setItem(KEY.session, state.session);
+  }
+  $("session-id").textContent = `会话 ${state.session}`;
+}
+
+async function loadSettings() {
+  const settings = await api("GET", "/api/settings");
+  state.settings = settings;
+  $("model").textContent = settings.configured
+    ? `${settings.display_name} · ${settings.source === "explicit" ? "开发联调来源" : "已保存配置"}` : "未配置模型";
+  $("model").classList.toggle("warn", !settings.configured);
+  $("send").disabled = !settings.configured;
+  const banner = $("banner");
+  if (!settings.configured) notice("尚未配置模型。先在「模型设置」里测试并保存连接。");
+  else if (banner.textContent.startsWith("尚未配置模型")) banner.hidden = true;
+  return settings;
+}
+
+function openSettings() {
+  const settings = state.settings || {};
+  const preset = settings.preset || settings;
+  $("f-base-url").value = settings.base_url || preset.base_url || "";
+  $("f-model").value = settings.model || preset.model || "";
+  $("f-key").value = "";
+  const levels = settings.reasoning_levels || (settings.preset || {}).reasoning_levels || [];
+  $("f-effort").replaceChildren(new Option("默认（不发送）", ""), ...levels.map((level) => new Option(level, level)));
+  $("f-effort").value = settings.reasoning_effort || "";
+  $("settings-message").textContent = "";
+  $("settings").showModal();
+}
+
+async function saveSettings(event) {
+  event.preventDefault();
+  $("save-settings").disabled = true;
+  try {
+    const result = await api("POST", "/api/settings/test-and-save", JSON.stringify({
+      base_url: $("f-base-url").value.trim(), model: $("f-model").value.trim(),
+      api_key: $("f-key").value.trim(), reasoning_effort: $("f-effort").value }));
+    $("settings-message").textContent = result.message;
+    $("settings-message").classList.toggle("error", !result.ok);
+    if (result.ok) { $("settings").close(); await loadSettings(); $("banner").hidden = true; }
+  } catch (error) { $("settings-message").textContent = error.message; }
+  $("save-settings").disabled = false;
+}
+
+async function loadSources() {
+  const list = await api("GET", `${base()}/sources`);
+  const items = list.map((item) => {
+    const row = el("li", item.readable ? "" : "revoked");
+    row.append(el("div", "", `${item.name} v${item.version}`),
+      el("div", "meta", `${item.row_count} 行 · ${item.columns.length} 列${item.readable ? "" : " · 已撤销读取"}`));
+    row.onclick = () => showSource(item.ref, row);
+    return row;
+  });
+  $("sources").replaceChildren(...(items.length ? items : [el("li", "meta", "尚无数据源")]));
+  state.sources = list;
+}
+
+async function showSource(ref, row) {
+  [...$("sources").children].forEach((item) => item.classList.remove("active"));
+  if (row) row.classList.add("active");
+  const detail = await api("GET", `${base()}/sources/${path(ref)}?limit=10`);
+  const panel = $("detail");
+  panel.replaceChildren(el("h2", "", `${detail.name} v${detail.version}`),
+    el("p", "note", `${detail.filename} · ${detail.row_count} 行 · ${detail.ref}${detail.description ? ` · 已确认说明第 ${detail.description.revision} 版` : " · 未提供来源说明"}`));
+  const columns = el("table");
+  columns.innerHTML = "<thead><tr><th>列</th><th>类型</th><th>说明</th></tr></thead>";
+  const body = el("tbody");
+  for (const column of detail.dtypes || []) {
+    const meaning = detail.description && detail.description.columns ? detail.description.columns[column.name] : null;
+    body.insertAdjacentHTML("beforeend", `<tr><td>${esc(column.name)}</td><td>${esc(column.dtype || "")}</td><td>${esc(meaning ? [meaning.meaning, meaning.unit].filter(Boolean).join("，") : "")}</td></tr>`);
+  }
+  columns.append(body);
+  panel.append(columns);
+  panel.append(preview(detail));
+  panel.append(descriptionForm(detail));
+  const actions = el("div", "actions");
+  const replace = el("input");
+  replace.type = "file"; replace.accept = ".csv,.tsv,.txt";
+  replace.onchange = async () => {
+    const file = replace.files[0]; if (!file) return;
+    try {
+      const ticket = await api("POST", `${base()}/sources/${path(detail.name)}/replace?filename=${encodeURIComponent(file.name)}`, file);
+      await Promise.all([loadSources(), showSource(ticket.ref || detail.ref)]);
+    } catch (error) { fail(error); }
+  };
+  const revoke = el("button", "danger", "撤销读取", {});
+  revoke.onclick = async () => {
+    if (!confirm(`撤销后，依赖 ${detail.name} v${detail.version} 的结果和答复将不再显示。确定？`)) return;
+    try { await api("POST", `${base()}/sources/${path(detail.ref)}/revoke`); await Promise.all([loadSources(), showSource(detail.ref)]); }
+    catch (error) { fail(error); }
+  };
+  actions.append(replace, revoke);
+  panel.append(actions);
+}
+
+function preview(detail) {
+  const block = el("div");
+  block.append(el("p", "note", `前 ${detail.rows.length} 行预览`));
+  const table = el("table", "preview");
+  table.innerHTML = `<thead><tr>${detail.columns.map((name) => `<th>${esc(name)}</th>`).join("")}</tr></thead>`;
+  const body = el("tbody");
+  for (const row of detail.rows || []) body.insertAdjacentHTML("beforeend", `<tr>${row.map((cell) => `<td>${esc(cell === null ? "" : cell)}</td>`).join("")}</tr>`);
+  table.append(body);
+  block.append(table);
+  return block;
+}
+
+function descriptionForm(detail) {  // 保存失败时保留用户未提交的输入供核对
+  const description = detail.description;
+  const form = el("form");
+  form.append(el("p", "note", "来源说明：行粒度与列含义由用户确认后生效，新请求按新说明取数。"));
+  const grain = el("input");
+  grain.type = "text"; grain.placeholder = "每行一笔订单"; grain.value = description ? description.grain || "" : "";
+  form.append(el("label", "note", "行粒度"), grain);
+  const columns = {};
+  for (const column of detail.dtypes || []) {
+    const known = description && description.columns ? description.columns[column.name] || {} : {};
+    const meaning = el("input"), unit = el("input");
+    meaning.type = unit.type = "text"; meaning.placeholder = "含义"; unit.placeholder = "单位";
+    meaning.value = known.meaning || ""; unit.value = known.unit || "";
+    columns[column.name] = { meaning, unit };
+    form.append(el("label", "note", `${column.name}：含义 / 单位`), meaning, unit);
+  }
+  const message = el("div", "error");
+  const submit = el("button", "primary", "确认来源说明");
+  submit.type = "button";
+  submit.onclick = async () => {
+    submit.disabled = true;
+    const entries = {};
+    for (const [name, input] of Object.entries(columns)) {
+      if (input.meaning.value.trim() || input.unit.value.trim()) entries[name] = { meaning: input.meaning.value.trim(), unit: input.unit.value.trim() };
+    }
+    try {
+      const saved = await api("POST", `${base()}/sources/${path(detail.ref)}/description`, JSON.stringify({
+        expected_revision: description ? description.revision : 0, grain: grain.value.trim(), columns: entries }));
+      await Promise.all([loadSources(), showSource(detail.ref)]);  // 面板重绘后提示留在横幅
+      notice(`已保存为第 ${saved.revision} 版说明。`);
+    } catch (error) { message.textContent = `${error.message}（输入已保留，请核对后重试；换版后需打开当前版本重新确认）`; }
+    submit.disabled = false;
+  };
+  form.append(message, submit);
+  return form;
+}
+
+function addTurn(question, pending) {
+  const article = el("article", "turn");
+  const answer = el("div", "answer");
+  article.append(el("div", "question", question), answer);
+  $("turns").append(article);
+  const card = { article, answer, stages: el("span", "stages"), progress: el("div", "progress"), body: el("div", "body"),
+    meta: el("div", "meta"), products: el("div", "products") };
+  if (pending) { card.progress.append(el("span", "", "进行中："), card.stages); answer.append(card.progress); }
+  article.scrollIntoView({ block: "end" });
+  return card;
+}
+
+function showStage(card, stage) {
+  if (!card.progress.isConnected) return;
+  [...card.stages.children].forEach((node) => node.classList.remove("current"));
+  let chip = [...card.stages.children].find((node) => node.dataset.stage === stage);
+  if (!chip) { chip = el("span", "stage" + (stage.endsWith("failed") ? " bad" : ""), STAGES[stage] || stage); chip.dataset.stage = stage; card.stages.append(chip); }
+  chip.classList.add("current");
+}
+
+function link(text, href, download = false) {
+  const anchor = el("a", "", text);
+  anchor.href = href;
+  if (download) anchor.download = "";  // 同源文件：留在当前页，由浏览器保存为文件
+  else { anchor.target = "_blank"; anchor.rel = "noopener"; }
+  return anchor;
+}
+
+function renderProducts(container, answer) {
+  for (const view of answer.product_views || []) {
+    const meta = view.meta || {};
+    const product = el("div", "product");
+    const files = `${base()}/results/${path(view.ref)}/files`;
+    const title = meta.title || meta.label || view.ref;
+    if (view.kind === "table") {
+      product.append(el("span", "title", `表：${title}`), link("下载 CSV", `${files}/csv`, true));
+      const toggle = el("button", "", "查看数据");
+      toggle.onclick = async () => {
+        const open = product.querySelector(".preview");
+        if (open) { open.remove(); toggle.textContent = "查看数据"; return; }
+        const page = await api("GET", `${base()}/results/${path(view.ref)}?limit=100`);
+        const table = el("table", "preview");
+        table.innerHTML = `<thead><tr>${page.columns.map((name) => `<th>${esc(name)}</th>`).join("")}</tr></thead>`;
+        const body = el("tbody");
+        for (const row of page.rows || []) body.insertAdjacentHTML("beforeend", `<tr>${row.map((cell) => `<td>${esc(cell === null ? "" : cell)}</td>`).join("")}</tr>`);
+        table.append(body); product.append(table); toggle.textContent = "收起数据";
+      };
+      product.append(toggle, el("span", "note", `${meta.row_count} 行${meta.scope ? " · " + meta.scope : ""}`));
+    } else if (view.kind === "chart") {
+      product.append(el("span", "title", `图：${title}`), link("打开图", `${files}/html?inline=1`));
+      const toggle = el("button", "", "展开图");
+      toggle.onclick = () => {
+        const open = product.querySelector("iframe");
+        if (open) { open.remove(); toggle.textContent = "展开图"; return; }
+        const frame = el("iframe");
+        frame.src = `${files}/html?inline=1`; frame.loading = "lazy";
+        product.append(frame); toggle.textContent = "收起图";
+      };
+      product.append(toggle);
+    } else if (view.kind === "value") {
+      product.append(el("span", "title", `${meta.label || title}：${meta.value}${meta.unit ? " " + meta.unit : ""}`),
+        el("span", "note", meta.scope || "已登记派生值"));
+    } else {
+      product.append(el("span", "title", `${title}（已登记摘要）`), el("span", "note", meta.scope || ""));
+    }
+    container.append(product);
+  }
+}
+
+function renderAnswer(card, answer) {
+  card.progress.remove();
+  card.body.innerHTML = markdown(answer.body, answer.citations);
+  card.meta.append(el("span", "chip", DELIVERY[answer.delivery] || answer.delivery));
+  if (STATUS[answer.status]) card.meta.append(el("span", "chip warn", STATUS[answer.status]));
+  const review = answer.review || {};
+  card.meta.append(el("span", "chip", review.state === "passed" ? "已审核" : ["failed", "unavailable", "not_dispatched"].includes(review.state) ? "审核未完成" : "直接作答"));
+  if (answer.redacted) card.meta.append(el("span", "chip warn", "部分内容因当前权限未显示"));
+  card.meta.append(el("span", "note", `答复 ${answer.answer_id}`));
+  card.answer.append(card.body, card.meta, card.products);
+  renderProducts(card.products, answer);
+  articleDone(card);
+}
+
+function renderStopped(card, request) {
+  card.progress.remove();
+  const reason = REASONS[request.stop_reason] || request.stop_reason || "";
+  card.answer.append(el("p", "note", `${STATES[request.state] || request.state}${reason ? "：" + reason : ""}。本轮没有正式答复。`));
+  articleDone(card);
+}
+
+function articleDone(card) { card.article.scrollIntoView({ block: "end" }); }
+
+async function tick() {
+  if (state.ticking || !state.current) return;
+  state.ticking = true;
+  try {
+    const current = state.current;
+    const events = await api("GET", `${base()}/events?after=${state.cursor}`);
+    for (const event of events) {
+      state.cursor = Math.max(state.cursor, event.seq);
+      if (event.attempt_id !== current.attempt_id || state.terminal || !event.payload.stage) continue;  // 其他尝试或迟到的旧阶段不应用
+      showStage(current.card, event.payload.stage);
+    }
+    localStorage.setItem(KEY.cursor, state.cursor);
+    const request = await api("GET", `/api/requests/${current.request_id}`);
+    if (request.state === "awaiting_confirmation" && request.card) {
+      pauseForCard(current, request.card);  // 等待确认：停下轮询并显示卡，独立的新请求照常受理
+      return;
+    }
+    if (!TERMINAL.includes(request.state)) return;
+    state.terminal = true; stopTicker();
+    const { answer } = await api("GET", `/api/requests/${current.request_id}/answer?session_id=${state.session}`);
+    if (answer) renderAnswer(current.card, answer); else renderStopped(current.card, request);  // 正式答复从持久记录读取出现
+    state.current = null; localStorage.removeItem(KEY.current);
+    setBusy(false);
+  } catch (error) { fail(error); } finally { state.ticking = false; }
+}
+
+function startTicker() { stopTicker(); state.timer = setInterval(tick, 500); }
+function stopTicker() { if (state.timer) clearInterval(state.timer); state.timer = null; }
+function setBusy(busy) { $("cancel").hidden = !busy; $("send").disabled = busy || !(state.settings || {}).configured; }
+
+async function resume() {  // 刷新或断线后：一并读取运行和答复状态，按真实阶段恢复
+  const saved = JSON.parse(localStorage.getItem(KEY.current) || "null");
+  if (!saved) return;
+  const request = await api("GET", `/api/requests/${saved.request_id}`).catch(() => null);
+  if (request && request.state === "awaiting_confirmation" && request.card) {
+    const record = rememberCard({ ...saved, card: request.card });
+    renderCard(addTurn(saved.question, false), record);
+    localStorage.removeItem(KEY.current);
+    return;
+  }
+  if (!request || TERMINAL.includes(request.state)) {  // 已提交的答复由会话列表按身份读回；其余终态如实显示
+    if (request && request.state !== "committed" && !state.shown.has(saved.request_id)) renderStopped(addTurn(saved.question, false), request);
+    localStorage.removeItem(KEY.current);
+    return;
+  }
+  state.current = { ...saved, card: addTurn(saved.question, true) };
+  state.terminal = false; setBusy(true);
+  const run = await api("GET", `/api/runs/${saved.attempt_id}`).catch(() => null);
+  if (run && run.stage !== "queued") showStage(state.current.card, run.stage);
+  await tick(); startTicker();
+}
+
+async function loadConversation() {
+  const list = await api("GET", `${base()}/answers`);
+  state.shown = new Set();
+  for (const item of [...list].reverse()) {  // 列表最新在前
+    const view = await api("GET", `${base()}/answers/${path(item.answer_id)}`);
+    renderAnswer(addTurn(item.question, false), view);
+    state.shown.add(item.request_id);
+  }
+}
+
+async function send() {
+  const question = $("question").value.trim();
+  if (!question || state.current) return;
+  $("question").value = "";
+  try {
+    const started = await api("POST", `${base()}/requests`, JSON.stringify({ question }));
+    begin(started.request_id, started.attempt_id, question, addTurn(question, true));
+  } catch (error) { fail(error); }
+}
+
+function begin(requestId, attemptId, question, turn) {  // 提交或确认之后：跟踪同一请求与尝试直到终态或下一次待答
+  turn.answer.querySelectorAll(".confirmation, .body, .meta, .products").forEach((node) => node.remove());
+  if (!turn.progress.isConnected) {
+    turn.progress = el("div", "progress"); turn.stages = el("span", "stages");
+    turn.progress.append(el("span", "", "进行中："), turn.stages); turn.answer.append(turn.progress);
+  }
+  state.current = { request_id: requestId, attempt_id: attemptId, question, card: turn };
+  state.terminal = false;
+  localStorage.setItem(KEY.current, JSON.stringify({ request_id: requestId, attempt_id: attemptId, question }));
+  showStage(turn, "queued"); setBusy(true); startTicker();
+}
+
+function pauseForCard(current, confirmation) {
+  stopTicker();
+  renderCard(current.card, rememberCard({ request_id: current.request_id, attempt_id: current.attempt_id,
+    question: current.question, card: confirmation }));
+  state.current = null; localStorage.removeItem(KEY.current); setBusy(false);
+}
+
+function rememberCard(record) {
+  state.cards[record.request_id] = record;
+  localStorage.setItem(KEY.cards, JSON.stringify(state.cards));
+  return record;
+}
+
+function forgetCard(requestId) {
+  delete state.cards[requestId];
+  localStorage.setItem(KEY.cards, JSON.stringify(state.cards));
+}
+
+function renderCard(turn, record) {  // 卡上的选项与自由回复只经卡入口提交；答复后沿同一请求继续
+  turn.progress.remove();
+  turn.answer.querySelector(".confirmation")?.remove();
+  const confirmation = record.card;
+  const box = el("div", "confirmation");
+  const chosen = {}, inputs = [], message = el("div", "error");
+  box.append(el("p", "note", "需要你确认口径后本轮才会继续；也可以先在下方提别的问题。"));
+  for (const question of confirmation.questions) {
+    box.append(el("div", "card-question", question.question), el("div", "note", question.impact));
+    for (const option of question.options) {
+      const button = el("button", "option", option.label);
+      button.dataset.question = question.id; button.dataset.option = option.id;
+      button.onclick = () => {
+        if (chosen[question.id] === option.id) delete chosen[question.id]; else chosen[question.id] = option.id;
+        for (const node of box.querySelectorAll(`[data-question="${question.id}"]`)) node.classList.toggle("selected", node.dataset.option === chosen[question.id]);
+      };
+      box.append(button);
+    }
+    const input = el("input", "free");
+    input.type = "text"; input.placeholder = "或用自己的话回答这一题";
+    inputs.push([question, input]); box.append(input);
+  }
+  const adopt = el("button", "", "按当前来源版本继续");
+  adopt.hidden = true;
+  const submit = el("button", "primary", "提交答复");
+  const sendReply = async (isAdopt) => {
+    const answers = inputs.map(([question, input]) => input.value.trim()
+      ? { id: question.id, text: input.value.trim() }
+      : chosen[question.id] ? { id: question.id, option_id: chosen[question.id] } : null);
+    if (answers.some((item) => item === null)) { message.textContent = "每题都请选择一个选项，或填写自己的回答。"; return; }
+    submit.disabled = adopt.disabled = true;
+    try {
+      const started = await api("POST", `${base()}/cards/${confirmation.card_id}/answer`,
+        JSON.stringify({ answers, adopt_current: isAdopt }));
+      forgetCard(record.request_id);
+      begin(record.request_id, started.attempt_id, record.question, turn);
+    } catch (error) {
+      message.textContent = error.message;  // 可纠正的问题留在卡上，输入不丢
+      adopt.hidden = !(error.status === 403 && /新版本/.test(error.message));
+    }
+    submit.disabled = adopt.disabled = false;
+  };
+  submit.onclick = () => sendReply(false);
+  adopt.onclick = () => sendReply(true);
+  box.append(message, submit, adopt);
+  turn.answer.append(box);
+  articleDone(turn);
+}
+
+async function restoreCards() {  // 刷新或断线后：仍在待答的卡从持久记录恢复
+  state.cards = JSON.parse(localStorage.getItem(KEY.cards) || "{}");
+  for (const record of Object.values(state.cards)) {
+    const request = await api("GET", `/api/requests/${record.request_id}`).catch(() => null);
+    if (request && request.state === "awaiting_confirmation" && request.card) {
+      renderCard(addTurn(record.question, false), { ...record, card: request.card });
+    } else {
+      delete state.cards[record.request_id];
+    }
+  }
+  localStorage.setItem(KEY.cards, JSON.stringify(state.cards));
+}
+
+async function cancel() {
+  if (!state.current) return;
+  try {
+    const result = await api("POST", `/api/attempts/${state.current.attempt_id}/cancel`);
+    if (result.applied) showStage(state.current.card, "cancelled");
+    await tick();
+  } catch (error) { fail(error); }
+}
+
+$("send").onclick = send;
+$("question").onkeydown = (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); } };
+$("cancel").onclick = cancel;
+$("open-settings").onclick = openSettings;
+$("close-settings").onclick = () => $("settings").close();
+$("settings-form").onsubmit = saveSettings;
+$("new-session").onclick = () => { if (confirm("开始新会话？当前会话的记录仍保存在本机数据目录。")) {
+  Object.values(KEY).forEach((key) => localStorage.removeItem(key)); location.reload(); } };
+$("upload").onchange = async () => {
+  const file = $("upload").files[0]; if (!file) return;
+  try { await api("POST", `${base()}/sources?filename=${encodeURIComponent(file.name)}`, file); await loadSources(); }
+  catch (error) { fail(new Error(error.status === 409 ? "同名来源已存在。打开该来源详情可上传新版本。" : error.message)); }
+  $("upload").value = "";
+};
+
+async function init() {
+  try {
+    await ensureSession();
+    await loadSettings();
+    await Promise.all([loadSources(), loadConversation(), restoreCards()]);
+    await resume();
+  } catch (error) {
+    if (state.session && [400, 404].includes(error.status)) {  // 记住的会话已不在当前数据目录
+      localStorage.removeItem(KEY.session); location.reload(); return;
+    }
+    fail(error);
+  }
+}
+init();
+</script>
+</body>
+</html>

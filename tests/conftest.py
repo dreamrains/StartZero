@@ -1,0 +1,88 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+TESTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TESTS))
+
+FIXTURES = TESTS / "fixtures"
+KEY = "sk-test-key-0000000000000000"
+ORDERS = FIXTURES / "orders.csv"
+
+
+@pytest.fixture
+def data_dir(tmp_path):
+    return tmp_path / "data"
+
+
+@pytest.fixture
+def config_dir(tmp_path):
+    return tmp_path / "config"
+
+
+@pytest.fixture
+def app(data_dir, config_dir):
+    """离线应用：干净数据目录、已保存的模型连接，以及可回放的传输。"""
+    from data_kratos.app import create_app
+    from data_kratos.llm.api import PRESET, ScriptedTransport, sse
+    from data_kratos.llm._config import test_and_save
+
+    transport = ScriptedTransport([lambda body: sse(text="OK")])
+    application = create_app(data_dir, config_dir, transport=transport)
+    ok, message, _ = test_and_save(config_dir, {**PRESET, "reasoning_effort": "", "api_key": KEY}, transport)
+    assert ok, message
+    transport.steps.clear()
+    transport.sent.clear()
+    return application
+
+
+@pytest.fixture
+def orders_csv():
+    return ORDERS
+
+
+def tool(call_id, name, **arguments):
+    """一段事件流：一个完整的工具调用。"""
+    import json
+
+    from data_kratos.llm.api import sse
+
+    return sse(calls=[(call_id, name, json.dumps(arguments, ensure_ascii=False))], finish="tool_calls")
+
+
+def final(text, **kwargs):
+    from data_kratos.llm.api import sse
+
+    return sse(text=text, **kwargs)
+
+
+def verdict(*ids, action="keep", text="", missing=()):
+    """一段审核回包：对列出的候选块给同一裁决。"""
+    import json
+
+    from data_kratos.llm.api import sse
+
+    body = {"verdicts": [{"id": block, "action": action, "reason": "回放裁决", "text": text} for block in ids],
+            "missing": list(missing)}
+    return sse(text=json.dumps(body, ensure_ascii=False))
+
+
+def packet(sent, index, call_id):
+    """第 ``index`` 次派发里发给 ``call_id`` 的工具回包。"""
+    import json
+
+    message = [m for m in sent[index]["body"]["messages"] if m.get("tool_call_id") == call_id]
+    assert message, f"派发 {index} 没有携带 {call_id} 的回包"
+    return json.loads(message[-1]["content"])
+
+
+def last_packet(sent, call_id):
+    """最近一次携带 ``call_id`` 回包的派发里的回包；同一回放里多次请求时按调用身份取。"""
+    import json
+
+    for dispatch in reversed(sent):
+        message = [m for m in dispatch["body"]["messages"] if m.get("tool_call_id") == call_id]
+        if message:
+            return json.loads(message[-1]["content"])
+    raise AssertionError(f"没有携带 {call_id} 回包的派发")

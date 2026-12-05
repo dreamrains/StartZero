@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.runtime/
+.env
+.env.*
+!.env.example
+/_doc_excerpt.txt
+/_real_revoke.py
+*.db
+*.db-wal
+*.db-shm

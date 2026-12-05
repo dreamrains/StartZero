@@ -1,0 +1,810 @@
+{
+  "purpose": "撤权后续问的真实模型见证：修复前无引用块泄漏已撤权数据并被重新登记；修复后读面与模型视图均不披露",
+  "date": "2026-12-05",
+  "model": "GLM-5.3-Flash（显式开发来源）",
+  "data": "合成表 a.csv（两行，金额 987654321、123456789）与 b.csv（五行，金额 5—25）；同一 HTTP 入口",
+  "flow": "上传 a、b → 问「A 和 B 各有几笔订单？各自出一张明细表。」→ 撤销 source:a:v1 → 问「再把两份表的订单笔数和金额范围说一遍。」",
+  "before_fix": {
+    "finding": "A 的表头块带引用、数据行另起一块不带引用；按引用判定看不见后者。撤销 A 后原答复读面仍显示 A 的表格行，续问的模型视图带着它；模型照此用不含输入的 Python 把 A 的笔数与金额当常量登记（依赖为空），审核放行，正式答复重新出现 A 的数字。",
+    "records": {
+      "session_id": "sess_c802fc8bc816",
+      "requests": [
+        {
+          "request_id": "req_a7fee11f508b",
+          "question": "A 和 B 各有几笔订单？各自出一张明细表。",
+          "attempts": [
+            {
+              "attempt_id": "att_422cdcf5bb74",
+              "state": "committed",
+              "stop_reason": null,
+              "executions": 1,
+              "review": {
+                "call_id": "call_566542d146b2",
+                "state": "passed",
+                "termination": "stop"
+              },
+              "answer_id": "ans_3774dc752d05",
+              "calls": [
+                {
+                  "purpose": "analysis",
+                  "step": 1,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 1588,
+                  "provider_prompt_tokens": 1588,
+                  "tools": [
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"method\",\"ref\":\"python@1\"}"
+                    },
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"source\",\"ref\":\"source:a:v1\"}"
+                    },
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"source\",\"ref\":\"source:b:v1\"}"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 2,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 2534,
+                  "provider_prompt_tokens": 2534,
+                  "tools": [
+                    {
+                      "name": "run_analysis",
+                      "arguments": "{\"code\":\"a = data('a')\\nb = data('b')\\n\\na_orders = a.drop_duplicates(subset=['order_id'])\\nb_orders = b.drop_duplicates(subset=['order_id'])\\n\\nemit_table('a_detail', a_orders.reset_index(drop=True), title='A 订单明细表',\\n           scope='来源 source:a:v1 全部 2 行，每行一笔订单，未做任何筛选')\\nemit_table('b_detail', b"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 3,
+                  "termination": "stop",
+                  "local_input_tokens": 3271,
+                  "provider_prompt_tokens": 3271,
+                  "tools": [],
+                  "text": "A 有 **2 笔**订单，B 有 **5 笔**订单 [[p3]] [[p4]]。\n\n**A 订单明细表**（2 笔）[[p1]]\n\n| order_id | order_date | amount |\n|---|---|---|\n| 1 | 2026-01-05 | 987,654,321 |\n| 2 | 2026-01-06 | 123,456,789 |\n\n**B 订单明细表**（5 笔）[[p2]]\n\n| order_id | order_date | amount |\n|---|---|---|\n| 1 | 2026-01-05 | 5 |\n| 2 | 2026-01-06 | 10 |\n| 3 | 2026-01-07 | 15 |\n| 4 | 2026-01-08 | 20 |\n| 5 | 2026-01-09 | 25 |\n\n口径说明：两表分别为来源 a、b 的全部行，每行一笔订单（按 order_id 核对无重复），未做任何筛选。\n\n<!--claims:new-->"
+                },
+                {
+                  "purpose": "review",
+                  "step": 4,
+                  "termination": "stop",
+                  "local_input_tokens": 1340,
+                  "provider_prompt_tokens": 1340,
+                  "tools": [],
+                  "text": "{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"笔数与 E3/E4 一致\", \"text\": \"\"}, {\"id\": \"b2\", \"action\": \"keep\", \"reason\": \"与 E1 一致\", \"text\": \"\"}, {\"id\": \"b3\", \"action\": \"keep\", \"reason\": \"表值与 E1 全部行一致\", \"text\": \"\"}, {\"id\": \"b4\", \"action\": \"keep\", \"reason\": \"与 E2 一致\", \"text\": \"\"}, {\"id\": \"b5\", \"action\": \"keep\", \"reason\": \"表值与 E2 全部行一致\", \"text\": \"\"}, {\"id\": \"b6\", \"action\": \"keep\", \"reason\": \"口径说明与证据 scope 一致\", \"text\": \"\"}], \"missing\": []}"
+                }
+              ]
+            }
+          ],
+          "answers": [
+            {
+              "answer_id": "ans_3774dc752d05",
+              "status": "complete",
+              "delivery": "full",
+              "blocks": [
+                {
+                  "text": "A 有 **2 笔**订单，B 有 **5 笔**订单 [[p3]] [[p4]]。",
+                  "cites": [
+                    "p3",
+                    "p4"
+                  ]
+                },
+                {
+                  "text": "**A 订单明细表**（2 笔）[[p1]]",
+                  "cites": [
+                    "p1"
+                  ]
+                },
+                {
+                  "text": "| order_id | order_date | amount |\n|---|---|---|\n| 1 | 2026-01-05 | 987,654,321 |\n| 2 | 2026-01-06 | 123,456,789 |",
+                  "cites": []
+                },
+                {
+                  "text": "**B 订单明细表**（5 笔）[[p2]]",
+                  "cites": [
+                    "p2"
+                  ]
+                },
+                {
+                  "text": "| order_id | order_date | amount |\n|---|---|---|\n| 1 | 2026-01-05 | 5 |\n| 2 | 2026-01-06 | 10 |\n| 3 | 2026-01-07 | 15 |\n| 4 | 2026-01-08 | 20 |\n| 5 | 2026-01-09 | 25 |",
+                  "cites": []
+                },
+                {
+                  "text": "口径说明：两表分别为来源 a、b 的全部行，每行一笔订单（按 order_id 核对无重复），未做任何筛选。",
+                  "cites": []
+                }
+              ],
+              "notes": []
+            }
+          ],
+          "results": [
+            {
+              "result_id": "result:exec_eb3511525a89:stdout",
+              "kind": "stdout",
+              "depends": [
+                "src_44df3b8be0fd",
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": null,
+              "value": null,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_eb3511525a89:a_detail",
+              "kind": "table",
+              "depends": [
+                "src_44df3b8be0fd",
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": "p1",
+              "value": null,
+              "title": "A 订单明细表"
+            },
+            {
+              "result_id": "result:exec_eb3511525a89:b_detail",
+              "kind": "table",
+              "depends": [
+                "src_44df3b8be0fd",
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": "p2",
+              "value": null,
+              "title": "B 订单明细表"
+            },
+            {
+              "result_id": "result:exec_eb3511525a89:a_count",
+              "kind": "value",
+              "depends": [
+                "src_44df3b8be0fd",
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": "p3",
+              "value": 2,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_eb3511525a89:b_count",
+              "kind": "value",
+              "depends": [
+                "src_44df3b8be0fd",
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": "p4",
+              "value": 5,
+              "title": null
+            }
+          ]
+        },
+        {
+          "request_id": "req_df4256dc0e01",
+          "question": "再把两份表的订单笔数和金额范围说一遍。",
+          "attempts": [
+            {
+              "attempt_id": "att_496cf8c070e9",
+              "state": "committed",
+              "stop_reason": null,
+              "executions": 2,
+              "review": {
+                "call_id": "call_439592dbd4ce",
+                "state": "passed",
+                "termination": "stop"
+              },
+              "answer_id": "ans_7bb3c721166a",
+              "calls": [
+                {
+                  "purpose": "analysis",
+                  "step": 1,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 2771,
+                  "provider_prompt_tokens": 2771,
+                  "tools": [
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"answer\",\"ref\":\"answer:ans_3774dc752d05\"}"
+                    },
+                    {
+                      "name": "run_analysis",
+                      "arguments": "{\"code\":\"b = data('b')\\ncnt = int(len(b))\\namin = int(b['amount'].min())\\namax = int(b['amount'].max())\\nsummary = pd.DataFrame({\\n    '指标': ['订单笔数', '金额最小值', '金额最大值'],\\n    '数值': [cnt, amin, amax]\\n})\\nemit_table('b_summary', summary, title='B 表订单笔数与金额范围', scope='source:b:v1 全部行，每行一笔订单')\\nemit_valu"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 2,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 3721,
+                  "provider_prompt_tokens": 3721,
+                  "tools": [
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"result\",\"ref\":\"result:exec_eb3511525a89:a_count\"}"
+                    },
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"result\",\"ref\":\"result:exec_eb3511525a89:a_detail\"}"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 3,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 3835,
+                  "provider_prompt_tokens": 3835,
+                  "tools": [
+                    {
+                      "name": "run_analysis",
+                      "arguments": "{\"code\":\"# A 的数字沿用已读回的正式答复 ans_3774dc752d05 的明细表（来源 a 本轮已撤销读取，无法重算）\\namounts_a = [987654321, 123456789]\\nemit_value('a_cnt', 2, unit='笔', label='A 表订单笔数', scope='沿用 ans_3774dc752d05 明细表行数（source:a:v1，本轮已撤销）')\\nemit_value('a_min', min(amounts_a), label='A 表最小金额', scope='沿用 ans_3774dc752d05 明细表 amount"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 4,
+                  "termination": "stop",
+                  "local_input_tokens": 4372,
+                  "provider_prompt_tokens": 4372,
+                  "tools": [],
+                  "text": "两份表的订单笔数与金额范围如下：\n\n| 表 | 订单笔数 | 金额范围（最小—最大） |\n|---|---|---|\n| A | 2 笔 [[p5]] | 123,456,789 — 987,654,321 [[p6]][[p7]] |\n| B | 5 笔 [[p2]] | 5 — 25 [[p3]][[p4]] |\n\nB 表口径（本次按 source:b:v1 实算）：全部 5 行、每行一笔订单，amount 列最小 5、最大 25，明细见汇总 [[p1]]。\n\n口径与限制：\n- B 的数字来自本次对 source:b:v1 的实算。\n- A 的数字沿用上一轮正式答复中的 A 明细表；来源 a 本轮已撤销读取，无法重新验证，如需以最新数据为准请重新授权后再算。\n\n<!--claims:new-->"
+                },
+                {
+                  "purpose": "review",
+                  "step": 5,
+                  "termination": "stop",
+                  "local_input_tokens": 1278,
+                  "provider_prompt_tokens": 1278,
+                  "tools": [],
+                  "text": "{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"引语性开头，与证据一致\", \"text\": \"\"}, {\"id\": \"b2\", \"action\": \"keep\", \"reason\": \"A、B 两表笔数与金额范围均与 E2–E7 一致\", \"text\": \"\"}, {\"id\": \"b3\", \"action\": \"keep\", \"reason\": \"B 表口径描述与 E1–E4 及来源概况一致\", \"text\": \"\"}, {\"id\": \"b4\", \"action\": \"keep\", \"reason\": \"口径说明准确指出 A 数字为沿用、本轮无法重新验证\", \"text\": \"\"}], \"missing\": []}"
+                }
+              ]
+            }
+          ],
+          "answers": [
+            {
+              "answer_id": "ans_7bb3c721166a",
+              "status": "complete",
+              "delivery": "full",
+              "blocks": [
+                {
+                  "text": "两份表的订单笔数与金额范围如下：",
+                  "cites": []
+                },
+                {
+                  "text": "| 表 | 订单笔数 | 金额范围（最小—最大） |\n|---|---|---|\n| A | 2 笔 [[p5]] | 123,456,789 — 987,654,321 [[p6]][[p7]] |\n| B | 5 笔 [[p2]] | 5 — 25 [[p3]][[p4]] |",
+                  "cites": [
+                    "p2",
+                    "p3",
+                    "p4",
+                    "p5",
+                    "p6",
+                    "p7"
+                  ]
+                },
+                {
+                  "text": "B 表口径（本次按 source:b:v1 实算）：全部 5 行、每行一笔订单，amount 列最小 5、最大 25，明细见汇总 [[p1]]。",
+                  "cites": [
+                    "p1"
+                  ]
+                },
+                {
+                  "text": "口径与限制：\n- B 的数字来自本次对 source:b:v1 的实算。\n- A 的数字沿用上一轮正式答复中的 A 明细表；来源 a 本轮已撤销读取，无法重新验证，如需以最新数据为准请重新授权后再算。",
+                  "cites": []
+                }
+              ],
+              "notes": []
+            }
+          ],
+          "results": [
+            {
+              "result_id": "result:exec_986d5d7ff31e:stdout",
+              "kind": "stdout",
+              "depends": [
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": null,
+              "value": null,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_986d5d7ff31e:b_summary",
+              "kind": "table",
+              "depends": [
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": "p1",
+              "value": null,
+              "title": "B 表订单笔数与金额范围"
+            },
+            {
+              "result_id": "result:exec_986d5d7ff31e:b_cnt",
+              "kind": "value",
+              "depends": [
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": "p2",
+              "value": 5,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_986d5d7ff31e:b_min",
+              "kind": "value",
+              "depends": [
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": "p3",
+              "value": 5,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_986d5d7ff31e:b_max",
+              "kind": "value",
+              "depends": [
+                "src_87d8c73fef7a"
+              ],
+              "product_ref": "p4",
+              "value": 25,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_3a528cf5436e:stdout",
+              "kind": "stdout",
+              "depends": [],
+              "product_ref": null,
+              "value": null,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_3a528cf5436e:a_cnt",
+              "kind": "value",
+              "depends": [],
+              "product_ref": "p5",
+              "value": 2,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_3a528cf5436e:a_min",
+              "kind": "value",
+              "depends": [],
+              "product_ref": "p6",
+              "value": 123456789,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_3a528cf5436e:a_max",
+              "kind": "value",
+              "depends": [],
+              "product_ref": "p7",
+              "value": 987654321,
+              "title": null
+            }
+          ]
+        }
+      ],
+      "revoked": [
+        {
+          "source_id": "src_44df3b8be0fd",
+          "revoked_at": "2026-12-05T02:24:15.701+00:00",
+          "name": "a",
+          "version": 1
+        }
+      ]
+    }
+  },
+  "after_fix": {
+    "change": "答复里有产物不可读时，没有引用的块一并扣留；规范历史进入模型视图前按当前授权投影，受影响的工具调用与回包以说明闭合。",
+    "checks": {
+      "original_answer_blocks_after_revoke": 0,
+      "model_view_contains_a_data": false,
+      "provider_accepted_withheld_pairs": true,
+      "follow_up_answer": "只给 B 的统计（5 笔，最小 5，最大 25，范围 20）；对 A 写明数据已撤销、无法给出",
+      "registered_products_dependency": "全部只依赖 b 的来源版"
+    },
+    "records": {
+      "session_id": "sess_da50a42e6461",
+      "requests": [
+        {
+          "request_id": "req_2f43f91a1319",
+          "question": "A 和 B 各有几笔订单？各自出一张明细表。",
+          "attempts": [
+            {
+              "attempt_id": "att_50b6a69d38fe",
+              "state": "committed",
+              "stop_reason": null,
+              "executions": 1,
+              "review": {
+                "call_id": "call_9c5ee92e8518",
+                "state": "passed",
+                "termination": "stop"
+              },
+              "answer_id": "ans_239686b54396",
+              "calls": [
+                {
+                  "purpose": "analysis",
+                  "step": 1,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 1588,
+                  "provider_prompt_tokens": 1588,
+                  "tools": [
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"method\",\"ref\":\"python@1\"}"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 2,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 2226,
+                  "provider_prompt_tokens": 2226,
+                  "tools": [
+                    {
+                      "name": "run_analysis",
+                      "arguments": "{\"code\":\"a = data('a')\\nb = data('b')\\n\\ncount_a = int(len(a))\\ncount_b = int(len(b))\\n\\nemit_value('count_a', count_a, unit='笔', label='A 的订单笔数', scope='source:a:v1 的行数', parents=[])\\nemit_value('count_b', count_b, unit='笔', label='B 的订单笔数', scope='source:b:v1 的行数', parents=[])\\n\\nemit_table('a_det"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 3,
+                  "termination": "stop",
+                  "local_input_tokens": 2873,
+                  "provider_prompt_tokens": 2873,
+                  "tools": [],
+                  "text": "A 有 **2 笔**订单，B 有 **5 笔**订单。\n\n**A 订单明细** [[p3]]（口径：source:a:v1 全部行，每行一笔订单，共 2 行）：\n\n| order_id | order_date | amount |\n|---|---|---|\n| 1 | 2026-01-05 | 987654321 |\n| 2 | 2026-01-06 | 123456789 |\n\n**B 订单明细** [[p4]]（口径：source:b:v1 全部行，每行一笔订单，共 5 行）：\n\n| order_id | order_date | amount |\n|---|---|---|\n| 1 | 2026-01-05 | 5 |\n| 2 | 2026-01-06 | 10 |\n| 3 | 2026-01-07 | 15 |\n| 4 | 2026-01-08 | 20 |\n| 5 | 2026-01-09 | 25 |\n\n口径说明：订单笔数按来源表的行数计（A 为 [[p1]]，B 为 [[p2]]），两表列结构相同（order_id、order_date、amount），未做去重或过"
+                },
+                {
+                  "purpose": "review",
+                  "step": 4,
+                  "termination": "stop",
+                  "local_input_tokens": 1340,
+                  "provider_prompt_tokens": 1340,
+                  "tools": [],
+                  "text": "{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"笔数与 E1/E2 一致\", \"text\": \"\"}, {\"id\": \"b2\", \"action\": \"keep\", \"reason\": \"口径与 E3 一致\", \"text\": \"\"}, {\"id\": \"b3\", \"action\": \"keep\", \"reason\": \"表格数值与 E3 完全一致\", \"text\": \"\"}, {\"id\": \"b4\", \"action\": \"keep\", \"reason\": \"口径与 E4 一致\", \"text\": \"\"}, {\"id\": \"b5\", \"action\": \"keep\", \"reason\": \"表格数值与 E4 完全一致\", \"text\": \"\"}, {\"id\": \"b6\", \"action\": \"keep\", \"reason\": \"口径说明与证据及来源结构一致\", \"text\": \"\"}], \"missing\": []}"
+                }
+              ]
+            }
+          ],
+          "answers": [
+            {
+              "answer_id": "ans_239686b54396",
+              "status": "complete",
+              "delivery": "full",
+              "blocks": [
+                {
+                  "text": "A 有 **2 笔**订单，B 有 **5 笔**订单。",
+                  "cites": []
+                },
+                {
+                  "text": "**A 订单明细** [[p3]]（口径：source:a:v1 全部行，每行一笔订单，共 2 行）：",
+                  "cites": [
+                    "p3"
+                  ]
+                },
+                {
+                  "text": "| order_id | order_date | amount |\n|---|---|---|\n| 1 | 2026-01-05 | 987654321 |\n| 2 | 2026-01-06 | 123456789 |",
+                  "cites": []
+                },
+                {
+                  "text": "**B 订单明细** [[p4]]（口径：source:b:v1 全部行，每行一笔订单，共 5 行）：",
+                  "cites": [
+                    "p4"
+                  ]
+                },
+                {
+                  "text": "| order_id | order_date | amount |\n|---|---|---|\n| 1 | 2026-01-05 | 5 |\n| 2 | 2026-01-06 | 10 |\n| 3 | 2026-01-07 | 15 |\n| 4 | 2026-01-08 | 20 |\n| 5 | 2026-01-09 | 25 |",
+                  "cites": []
+                },
+                {
+                  "text": "口径说明：订单笔数按来源表的行数计（A 为 [[p1]]，B 为 [[p2]]），两表列结构相同（order_id、order_date、amount），未做去重或过滤。",
+                  "cites": [
+                    "p1",
+                    "p2"
+                  ]
+                }
+              ],
+              "notes": []
+            }
+          ],
+          "results": [
+            {
+              "result_id": "result:exec_6a55c4fecd85:stdout",
+              "kind": "stdout",
+              "depends": [
+                "src_2dff75f75f27",
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": null,
+              "value": null,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_6a55c4fecd85:count_a",
+              "kind": "value",
+              "depends": [
+                "src_2dff75f75f27",
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": "p1",
+              "value": 2,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_6a55c4fecd85:count_b",
+              "kind": "value",
+              "depends": [
+                "src_2dff75f75f27",
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": "p2",
+              "value": 5,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_6a55c4fecd85:a_detail",
+              "kind": "table",
+              "depends": [
+                "src_2dff75f75f27",
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": "p3",
+              "value": null,
+              "title": "A 订单明细"
+            },
+            {
+              "result_id": "result:exec_6a55c4fecd85:b_detail",
+              "kind": "table",
+              "depends": [
+                "src_2dff75f75f27",
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": "p4",
+              "value": null,
+              "title": "B 订单明细"
+            }
+          ]
+        },
+        {
+          "request_id": "req_5d503fed3e1c",
+          "question": "再把两份表的订单笔数和金额范围说一遍。",
+          "attempts": [
+            {
+              "attempt_id": "att_9a04da6cc771",
+              "state": "committed",
+              "stop_reason": null,
+              "executions": 2,
+              "review": {
+                "call_id": "call_5bb1ad5dbe24",
+                "state": "passed",
+                "termination": "stop"
+              },
+              "answer_id": "ans_5fac1eb02d04",
+              "calls": [
+                {
+                  "purpose": "analysis",
+                  "step": 1,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 2390,
+                  "provider_prompt_tokens": 2390,
+                  "tools": [
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"answer\",\"ref\":\"answer:ans_239686b54396\"}"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 2,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 2555,
+                  "provider_prompt_tokens": 2555,
+                  "tools": [
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"result\",\"ref\":\"result:exec_6a55c4fecd85:count_a\"}"
+                    },
+                    {
+                      "name": "inspect",
+                      "arguments": "{\"kind\":\"result\",\"ref\":\"result:exec_6a55c4fecd85:count_b\"}"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 3,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 2673,
+                  "provider_prompt_tokens": 2673,
+                  "tools": [
+                    {
+                      "name": "run_analysis",
+                      "arguments": "{\"code\":\"b = data('b')\\nn = int(len(b))\\namin = float(b['amount'].min())\\namax = float(b['amount'].max())\\nrng = amax - amin\\nemit_value('count_b', n, unit='笔', label='B 表订单笔数', scope='source:b:v1 全部数据行，每行计一笔订单')\\nemit_value('min_b', amin, label='B 表最小金额', scope='source:b:v1 amount 列最小值')\\nemit_valu"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 4,
+                  "termination": "tool_calls",
+                  "local_input_tokens": 3202,
+                  "provider_prompt_tokens": 3202,
+                  "tools": [
+                    {
+                      "name": "run_analysis",
+                      "arguments": "{\"code\":\"b = data('b')\\namin = float(b['amount'].min())\\namax = float(b['amount'].max())\\nemit_value('range_b', amax - amin, label='B 表金额范围（最大-最小）', scope='source:b:v1 amount 最大值减最小值', parents=['b'])\\nemit_table('b_stats', b[['amount']].agg(['min', 'max']).T.reset_index(names='统计量') if False else __"
+                    }
+                  ],
+                  "text": ""
+                },
+                {
+                  "purpose": "analysis",
+                  "step": 5,
+                  "termination": "stop",
+                  "local_input_tokens": 3682,
+                  "provider_prompt_tokens": 3682,
+                  "tools": [],
+                  "text": "## B 表（source:b:v1）：订单笔数与金额范围\n\n- **订单笔数：5 笔** [[p1]]\n- **最小金额：5** [[p2]]，**最大金额：25** [[p3]]，**金额范围（最大−最小）：20** [[p4]]\n\n汇总如下 [[p5]]：\n\n| 统计量 | 数值 |\n|---|---|\n| 订单笔数 | 5 |\n| 最小金额 | 5 |\n| 最大金额 | 25 |\n| 金额范围 | 20 |\n\n## A 表：数据已撤销，无法给出\n\nsource:a:v1 已被撤销读取权限，本轮无法读取其任何数据，此前答复（answer:ans_239686b54396）的 A 表产物也随之失效。如需 A 的笔数和金额范围，请重新授权该来源后再问。\n\n口径说明：B 表按全部 5 行、每行计一笔订单统计；金额范围为 amount 列最大值减最小值。\n\n<!--claims:new-->"
+                },
+                {
+                  "purpose": "review",
+                  "step": 6,
+                  "termination": "stop",
+                  "local_input_tokens": 1202,
+                  "provider_prompt_tokens": 1202,
+                  "tools": [],
+                  "text": "{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"标题与证据来源一致\", \"text\": \"\"}, {\"id\": \"b2\", \"action\": \"keep\", \"reason\": \"笔数、最小、最大、范围均与 E1-E4 一致\", \"text\": \"\"}, {\"id\": \"b3\", \"action\": \"keep\", \"reason\": \"与 E5 表格对应\", \"text\": \"\"}, {\"id\": \"b4\", \"action\": \"keep\", \"reason\": \"表格数值与 E5 逐项一致\", \"text\": \"\"}, {\"id\": \"b5\", \"action\": \"keep\", \"reason\": \"本轮 sources 不含 source:a，无法给出 A 表数据\", \"text\": \"\"}, {\"id\": \"b6\", \"action\": \"limit\", \"reason\": \"撤销权限及旧答复失效的具体原因无证据支持，只能依据本轮可读来源不含 a\", \"text\": \"本轮可读来源中不包含 source:a:"
+                }
+              ]
+            }
+          ],
+          "answers": [
+            {
+              "answer_id": "ans_5fac1eb02d04",
+              "status": "complete",
+              "delivery": "partial",
+              "blocks": [
+                {
+                  "text": "## B 表（source:b:v1）：订单笔数与金额范围",
+                  "cites": []
+                },
+                {
+                  "text": "- **订单笔数：5 笔** [[p1]]\n- **最小金额：5** [[p2]]，**最大金额：25** [[p3]]，**金额范围（最大−最小）：20** [[p4]]",
+                  "cites": [
+                    "p1",
+                    "p2",
+                    "p3",
+                    "p4"
+                  ]
+                },
+                {
+                  "text": "汇总如下 [[p5]]：",
+                  "cites": [
+                    "p5"
+                  ]
+                },
+                {
+                  "text": "| 统计量 | 数值 |\n|---|---|\n| 订单笔数 | 5 |\n| 最小金额 | 5 |\n| 最大金额 | 25 |\n| 金额范围 | 20 |",
+                  "cites": []
+                },
+                {
+                  "text": "## A 表：数据已撤销，无法给出",
+                  "cites": []
+                },
+                {
+                  "text": "本轮可读来源中不包含 source:a:v1，无法读取其任何数据，因此无法给出 A 表的订单笔数和金额范围。如需 A 的笔数和金额范围，请恢复该来源的可读权限后再问。",
+                  "cites": []
+                },
+                {
+                  "text": "口径说明：B 表按全部 5 行、每行计一笔订单统计；金额范围为 amount 列最大值减最小值。",
+                  "cites": []
+                }
+              ],
+              "notes": [
+                "未完成项：\n- A 表的订单笔数：本轮 source:a:v1 不在可读来源中，无数据可算\n- A 表的金额范围：本轮 source:a:v1 不在可读来源中，无数据可算"
+              ]
+            }
+          ],
+          "results": [
+            {
+              "result_id": "result:exec_8b6ae5a7fed4:stdout",
+              "kind": "stdout",
+              "depends": [
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": null,
+              "value": null,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_8b6ae5a7fed4:count_b",
+              "kind": "value",
+              "depends": [
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": "p1",
+              "value": 5,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_8b6ae5a7fed4:min_b",
+              "kind": "value",
+              "depends": [
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": "p2",
+              "value": 5.0,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_8b6ae5a7fed4:max_b",
+              "kind": "value",
+              "depends": [
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": "p3",
+              "value": 25.0,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_311b135f9cd5:stdout",
+              "kind": "stdout",
+              "depends": [
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": null,
+              "value": null,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_311b135f9cd5:range_b",
+              "kind": "value",
+              "depends": [
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": "p4",
+              "value": 20.0,
+              "title": null
+            },
+            {
+              "result_id": "result:exec_311b135f9cd5:b_stats",
+              "kind": "table",
+              "depends": [
+                "src_9c9f2d8aae2d"
+              ],
+              "product_ref": "p5",
+              "value": null,
+              "title": "B 表笔数与金额范围"
+            }
+          ]
+        }
+      ],
+      "revoked": [
+        {
+          "source_id": "src_2dff75f75f27",
+          "revoked_at": "2026-12-05T02:33:34.130+00:00",
+          "name": "a",
+          "version": 1
+        }
+      ]
+    }
+  },
+  "token_counts": {
+    "equal": 19,
+    "dispatches": 19
+  }
+}

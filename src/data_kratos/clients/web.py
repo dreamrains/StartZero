@@ -1,0 +1,213 @@
+"""最薄 Web：HTTP 适配与操作转发，全部调用应用接口，不持有业务状态。"""
+
+from __future__ import annotations
+
+import json
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+from data_kratos.contracts.errors import Conflict, Denied, Invalid, KratosError, Unavailable
+from data_kratos.read.api import (pending_card, read_answer, read_run, request_answer, result_file, result_view,
+                                  session_answers, session_events, session_sources, source_detail)
+from data_kratos.runtime.api import (cancel_attempt, confirm_source_description, get_settings_status, open_session,
+                                      replace_source_version, request_state, resume_confirmation, revoke_source,
+                                      start_request, test_and_save_settings, upload_source)
+
+STATIC = Path(__file__).resolve().parent / "static"
+_ERROR_STATUS = {Conflict: 409, Denied: 403, Invalid: 400, Unavailable: 404}
+
+__all__ = ["Web", "serve"]
+
+
+def json_body(body: bytes) -> dict:
+    value = json.loads(body.decode("utf-8")) if body else {}
+    if not isinstance(value, dict):
+        raise Invalid("请求体须为 JSON 对象")
+    return value
+
+
+def _one(query: dict, name: str, default=None):
+    return query[name][0] if name in query else default
+
+
+class Web:
+    def __init__(self, app):
+        self.app = app
+        self.routes: list[tuple[str, re.Pattern, object]] = []
+        self._on("GET", "/api/health", lambda m, q, b: {"ok": True})
+        self._on("GET", "/api/settings", lambda m, q, b: get_settings_status(app))
+        self._on("POST", "/api/settings/test-and-save", lambda m, q, b: _settings_save(app, b))
+        self._on("POST", "/api/sessions", lambda m, q, b: {"session_id": open_session(app)})
+        self._on("POST", "/api/sessions/{session_id}/sources",
+                 lambda m, q, b: upload_source(app, m["session_id"], _one(q, "filename", "upload.csv"), b))
+        self._on("GET", "/api/sessions/{session_id}/sources", lambda m, q, b: session_sources(app, m["session_id"]))
+        self._on("GET", "/api/sessions/{session_id}/sources/{ref}",
+                 lambda m, q, b: source_detail(app, m["session_id"], m["ref"], _limit(q)))
+        self._on("POST", "/api/sessions/{session_id}/sources/{ref}/description",
+                 lambda m, q, b: confirm_source_description(app, m["session_id"], m["ref"],
+                                                            json_body(b).get("expected_revision", 0), json_body(b)))
+        self._on("POST", "/api/sessions/{session_id}/sources/{ref}/revoke",
+                 lambda m, q, b: revoke_source(app, m["session_id"], m["ref"]))
+        self._on("POST", "/api/sessions/{session_id}/sources/{name}/replace",
+                 lambda m, q, b: replace_source_version(app, m["session_id"], m["name"],
+                                                        _one(q, "filename", m["name"] + ".csv"), b))
+        self._on("GET", "/api/sessions/{session_id}/results/{ref}/files/{fmt}",
+                 lambda m, q, b: _attachment(result_file(app, m["session_id"], m["ref"], m["fmt"]),
+                                             _one(q, "inline") == "1"))
+        self._on("GET", "/api/sessions/{session_id}/results/{ref}",
+                 lambda m, q, b: result_view(app, m["session_id"], m["ref"], _after(q), _limit(q)))
+        self._on("POST", "/api/sessions/{session_id}/requests", lambda m, q, b: _ask(app, m["session_id"], b))
+        self._on("GET", "/api/requests/{request_id}", lambda m, q, b: _state(app, m["request_id"]))
+        self._on("POST", "/api/sessions/{session_id}/cards/{card_id}/answer",
+                 lambda m, q, b: _card_answer(app, m, b))
+        self._on("GET", "/api/requests/{request_id}/answer", lambda m, q, b: _answer(app, q, m["request_id"]))
+        self._on("GET", "/api/runs/{attempt_id}", lambda m, q, b: read_run(app, m["attempt_id"]))
+        self._on("POST", "/api/attempts/{attempt_id}/cancel", lambda m, q, b: cancel_attempt(app, m["attempt_id"]))
+        self._on("GET", "/api/sessions/{session_id}/answers",
+                 lambda m, q, b: session_answers(app, m["session_id"]))
+        self._on("GET", "/api/sessions/{session_id}/answers/{answer_id}",
+                 lambda m, q, b: read_answer(app, m["session_id"], m["answer_id"]))
+        self._on("GET", "/api/sessions/{session_id}/events",
+                 lambda m, q, b: session_events(app, m["session_id"], _after(q)))
+        self._on("GET", "/", lambda m, q, b: _index())
+
+    def _on(self, method: str, pattern: str, fn) -> None:
+        self.routes.append((method, re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$"), fn))
+
+    def handle(self, method: str, path: str, query: dict, body: bytes):
+        for verb, pattern, fn in self.routes:
+            match = pattern.match(path)
+            if match is None or verb != method:
+                continue
+            try:
+                result = fn(match.groupdict(), query, body)
+            except KratosError as error:
+                return _ERROR_STATUS.get(type(error), 400), {"error": type(error).__name__, "detail": str(error)}, {}
+            except (ValueError, KeyError) as error:
+                return 400, {"error": "bad_request", "detail": str(error)}, {}
+            if isinstance(result, tuple):
+                return result
+            return 200, result, {}
+        return 404, {"error": "not_found", "detail": f"{method} {path}"}, {}
+
+    def listen(self, port: int = 0):
+        server = _Server(self, port)
+        return server, server.server_address[1]
+
+
+def _limit(query: dict) -> int | None:
+    raw = _one(query, "limit")
+    if raw is None:
+        return 10
+    if not raw.lstrip("-").isdigit():
+        raise Invalid(f"预览行数须为整数，收到 {raw!r}", ["limit"])
+    return int(raw)
+
+
+def _attachment(file: dict, inline: bool = False):
+    disposition = "inline" if inline else "attachment"
+    return 200, file["data"], {"Content-Type": file["media_type"],
+                               "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(file['filename'])}"}
+
+
+def _settings_save(app, body: bytes) -> dict:
+    ok, message, status = test_and_save_settings(app, json_body(body))
+    return (200 if ok else 400), {"ok": ok, "message": message, "settings": status}, {}
+
+
+def _ask(app, session_id: str, body: bytes) -> dict:
+    """提交原问后立即返回请求与尝试身份；正文、进度和正式答复都按身份读回。"""
+    payload = json_body(body)
+    question = payload.get("question")
+    if not isinstance(question, str) or not question.strip():
+        raise Invalid("question 不能为空", ["question"])
+    attachments = payload.get("attachments") or []
+    if not isinstance(attachments, list):
+        raise Invalid("attachments 须为列表", ["attachments"])
+    request_id = payload.get("request_id")
+    if request_id is not None and not isinstance(request_id, str):
+        raise Invalid("request_id 须为字符串", ["request_id"])
+    return start_request(app, session_id, question.strip(), attachments, request_id)
+
+
+def _state(app, request_id: str) -> dict:
+    """请求状态；仍在待答时一并给出卡的公开内容，断线或刷新后从这里恢复待答。"""
+    state = request_state(app, request_id)
+    awaiting = state.get("attempt_id") and state["state"] == "awaiting_confirmation"
+    return {**state, "card": pending_card(app, state["attempt_id"]) if awaiting else None}
+
+
+def _card_answer(app, match: dict, body: bytes) -> dict:
+    payload = json_body(body)
+    return resume_confirmation(app, match["session_id"], match["card_id"], payload.get("answers"),
+                                payload.get("adopt_current", False))
+
+
+def _answer(app, query: dict, request_id: str) -> dict:
+    session_id = _one(query, "session_id")
+    if not session_id:
+        raise Invalid("读回正式答复需要 session_id", ["session_id"])
+    return {"answer": request_answer(app, session_id, request_id)}
+
+
+def _after(query: dict) -> int:
+    raw = _one(query, "after", "0")
+    if not raw.isdigit():
+        raise Invalid(f"after 须为非负整数，收到 {raw!r}", ["after"])
+    return int(raw)
+
+
+def _index():
+    page = STATIC / "index.html"
+    if not page.exists():
+        return 200, b"<!doctype html><title>data_kratos</title>", {"Content-Type": "text/html; charset=utf-8"}
+    return 200, page.read_bytes(), {"Content-Type": "text/html; charset=utf-8"}
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, web: Web, port: int):
+        super().__init__(("127.0.0.1", port), _Handler)
+        self.web = web
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _dispatch(self, method: str) -> None:
+        parts = urlsplit(self.path)
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        try:
+            status, payload, headers = self.server.web.handle(method, unquote(parts.path), parse_qs(parts.query), body)
+        except Exception as error:  # 未预期错误如实返回，不伪造成功
+            status, payload, headers = 500, {"error": "internal", "detail": type(error).__name__}, {}
+        data = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        self.send_response(status)
+        for name, value in headers.items():
+            if name.lower() != "content-type":
+                self.send_header(name, value)
+        self.send_header("Content-Type", headers.get("Content-Type", "application/json; charset=utf-8"))
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    do_GET = lambda self: self._dispatch("GET")
+    do_POST = lambda self: self._dispatch("POST")
+
+
+def serve(app, port: int) -> int:
+    web = Web(app)
+    server, actual = web.listen(port)
+    print(f"data_kratos 已启动：http://127.0.0.1:{actual}（数据目录 {app.store.root}）", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0

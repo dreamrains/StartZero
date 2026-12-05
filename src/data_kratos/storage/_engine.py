@@ -1,0 +1,238 @@
+"""连接、事务和条件写入的内部实现。事务 SQL 只留在 storage 包内。"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import closing, contextmanager
+from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
+
+from data_kratos.contracts.errors import Conflict
+
+
+class Store:
+    """数据目录：``kratos.db`` 与 ``artifacts/``。每个操作各开连接，进程内外都可冷读。"""
+
+    def __init__(self, root: Path | str):
+        self.root = Path(root)
+
+    @contextmanager
+    def _write(self):
+        with closing(connect(self.root)) as conn, transaction(conn):
+            yield conn
+
+    @contextmanager
+    def _read(self):
+        with closing(connect(self.root)) as conn:
+            yield conn
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions(
+  session_id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS requests(
+  request_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(session_id),
+  digest      TEXT NOT NULL,
+  payload     TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sources(
+  source_id   TEXT PRIMARY KEY,
+  session_id  TEXT NOT NULL REFERENCES sessions(session_id),
+  name        TEXT NOT NULL,
+  version     INTEGER NOT NULL,
+  filename    TEXT NOT NULL,
+  sha256      TEXT NOT NULL,
+  columns     TEXT NOT NULL,
+  row_count   INTEGER NOT NULL,
+  created_at  TEXT NOT NULL,
+  UNIQUE(session_id, name, version)
+);
+CREATE TABLE IF NOT EXISTS source_pointers(
+  session_id TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  version    INTEGER NOT NULL,
+  PRIMARY KEY(session_id, name)
+);
+CREATE TABLE IF NOT EXISTS source_authorization(
+  source_id  TEXT PRIMARY KEY,
+  revoked_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS source_descriptions(
+  source_id    TEXT NOT NULL,
+  revision     INTEGER NOT NULL,
+  digest       TEXT NOT NULL,
+  payload      TEXT NOT NULL,
+  confirmed_at TEXT NOT NULL,
+  PRIMARY KEY(source_id, revision)
+);
+CREATE TABLE IF NOT EXISTS executions(
+  execution_id TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  attempt_id   TEXT NOT NULL,
+  request_id   TEXT NOT NULL,
+  call_id      TEXT NOT NULL,
+  mode         TEXT NOT NULL,
+  spec         TEXT NOT NULL,
+  inputs       TEXT NOT NULL,
+  status       TEXT NOT NULL,
+  digest       TEXT NOT NULL,
+  started_at   TEXT NOT NULL,
+  finished_at  TEXT NOT NULL,
+  receipt      TEXT NOT NULL,
+  error        TEXT
+);
+CREATE TABLE IF NOT EXISTS results(
+  result_id    TEXT PRIMARY KEY,
+  execution_id TEXT NOT NULL REFERENCES executions(execution_id),
+  session_id   TEXT NOT NULL,
+  attempt_id   TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  artifact_sha TEXT NOT NULL,
+  depends      TEXT NOT NULL,
+  parents      TEXT NOT NULL,
+  meta         TEXT NOT NULL,
+  product_ref  TEXT,
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS results_attempt ON results(session_id, attempt_id);
+CREATE TABLE IF NOT EXISTS attempts(
+  attempt_id         TEXT PRIMARY KEY,
+  session_id         TEXT NOT NULL,
+  request_id         TEXT NOT NULL,
+  number             INTEGER NOT NULL,
+  state              TEXT NOT NULL,
+  question           TEXT NOT NULL,
+  attachments        TEXT NOT NULL,
+  config_version     TEXT NOT NULL,
+  credential_version TEXT NOT NULL,
+  budget             TEXT NOT NULL,
+  facts              TEXT NOT NULL,
+  digest             TEXT NOT NULL,
+  stop_reason        TEXT,
+  created_at         TEXT NOT NULL,
+  finished_at        TEXT
+);
+CREATE TABLE IF NOT EXISTS cards(
+  card_id      TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  request_id   TEXT NOT NULL,
+  attempt_id   TEXT NOT NULL,
+  call_id      TEXT NOT NULL,
+  digest       TEXT NOT NULL,
+  questions    TEXT NOT NULL,
+  bindings     TEXT NOT NULL,
+  state        TEXT NOT NULL,
+  frozen       TEXT NOT NULL,
+  reply        TEXT,
+  reply_digest TEXT,
+  created_at   TEXT NOT NULL,
+  answered_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS history(
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  attempt_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  role       TEXT NOT NULL,
+  payload    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events(
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  attempt_id TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  payload    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS model_calls(
+  call_id            TEXT PRIMARY KEY,
+  session_id         TEXT NOT NULL,
+  attempt_id         TEXT NOT NULL,
+  request_id         TEXT NOT NULL,
+  purpose            TEXT NOT NULL,
+  step               INTEGER NOT NULL,
+  config_version     TEXT NOT NULL,
+  credential_version TEXT NOT NULL,
+  wire               TEXT NOT NULL,
+  request_sha        TEXT NOT NULL,
+  termination        TEXT NOT NULL,
+  usage              TEXT NOT NULL,
+  returned_model     TEXT,
+  upstream_id        TEXT,
+  detail             TEXT NOT NULL,
+  capacity           TEXT NOT NULL,
+  reply              TEXT NOT NULL,
+  started_at         TEXT NOT NULL,
+  finished_at        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS answers(
+  answer_id  TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  attempt_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  delivery   TEXT NOT NULL,
+  blocks     TEXT NOT NULL,
+  notes      TEXT NOT NULL,
+  products   TEXT NOT NULL,
+  review     TEXT NOT NULL,
+  digest     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+"""
+
+
+def connect(root: Path) -> sqlite3.Connection:
+    root.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(root / "kratos.db", isolation_level=None, timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.executescript(SCHEMA)
+    return conn
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection):
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def canonical(payload) -> str:
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def digest_of(payload) -> str:
+    return sha256(canonical(payload).encode("utf-8")).hexdigest()
+
+
+def claim(conn, table: str, key: str, digest: str, columns: dict) -> str:
+    """同键首次写入返回 ``applied``；同键同内容返回 ``exists`` 且不再写；同键异内容抛冲突。"""
+    row = conn.execute(f"SELECT digest FROM {table} WHERE {key} = ?", [columns[key]]).fetchone()
+    if row is not None:
+        if row["digest"] == digest:
+            return "exists"
+        raise Conflict(f"{table}.{key} 已用不同内容登记", key)
+    names = list(columns)
+    conn.execute(
+        f"INSERT INTO {table} ({', '.join(names)}) VALUES ({', '.join('?' * len(names))})",
+        [columns[name] for name in names],
+    )
+    return "applied"

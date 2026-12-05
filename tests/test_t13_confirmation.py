@@ -1,0 +1,394 @@
+"""T13：必要确认。宿主只核结构、真实绑定与恢复状态；题义由模型负责。
+
+样例取自设计文档：金额 120、券成本 20、渠道费 15。两项都扣净额 85，仅扣券成本 100。
+"""
+
+import json
+import sqlite3
+import threading
+import time
+from urllib.parse import quote
+
+import httpx
+import pytest
+from conftest import final, last_packet, tool, verdict
+from data_kratos.app import create_app
+from data_kratos.clients.web import Web
+from data_kratos.contracts.errors import Conflict, Denied, Invalid, KratosError
+from data_kratos.llm.api import sse
+from data_kratos.publication.api import REVIEW_SYSTEM
+from data_kratos.read.api import pending_card, read_run, request_answer
+from data_kratos.runtime import api as runtime
+from data_kratos.runtime.api import (Budget, answer_confirmation, cancel_attempt, open_session, replace_source_version,
+                                     request_state, resume_confirmation, revoke_source, submit_request, upload_source)
+from data_kratos.storage.api import (list_model_calls, read_attempt, read_card, read_events, read_history,
+                                     request_attempts)
+
+LEDGER = b"item,value\namount,120\ncoupon,20\nchannel_fee,15\n"
+LEDGER_V2 = b"item,value\namount,200\ncoupon,20\nchannel_fee,15\n"
+ASK = {"subjects": ["source:ledger:v1"],
+       "questions": [{"id": "cost", "question": "净额要扣哪些成本？", "impact": "券成本与渠道费都扣得 85，仅扣券成本得 100",
+                      "options": [{"id": "both", "label": "券成本与渠道费都扣"}, {"id": "coupon", "label": "仅扣券成本"}]}]}
+BOTH = [{"id": "cost", "option_id": "both"}]
+COUPON = [{"id": "cost", "option_id": "coupon"}]
+FINAL_85 = lambda body: final("两项都扣，净额为 85 元。[[p1]]\n<!--claims:new-->")
+
+
+def compute_arguments(subtract=("coupon", "channel_fee"), ref="source:ledger:v1"):
+    code = "ledger = data('ledger')\nvalues = dict(zip(ledger['item'], ledger['value']))\nnet = values['amount']\n"
+    code += "".join(f"net = net - values['{name}']\n" for name in subtract)
+    return {"mode": "python", "inputs": [{"name": "ledger", "ref": ref}],
+            "code": code + "emit_value('net', int(net), unit='元', label='净额', scope='amount 减去所扣成本')\n"}
+
+
+def compute(call_id="c1", **kwargs):
+    return lambda body: tool(call_id, "run_analysis", **compute_arguments(**kwargs))
+
+
+def ledger(app, data=LEDGER):
+    session = open_session(app)
+    upload_source(app, session, "ledger.csv", data)
+    return session
+
+
+def waiting_for(app, question="算一下这笔的净额。"):
+    """模型对一个未定口径提问：原尝试进入待答，原调用带卡身份闭合。"""
+    session = ledger(app)
+    app.transport.steps[:] = [lambda body: tool("a1", "ask_user", **ASK)]
+    waiting = submit_request(app, session, question)
+    assert waiting["state"] == "awaiting_confirmation" and waiting["card_id"]
+    return session, waiting
+
+
+def card_states(app):
+    with sqlite3.connect(app.store.root / "kratos.db") as conn:
+        return conn.execute("SELECT state, COUNT(*) FROM cards GROUP BY state").fetchall()
+
+
+def history_packet(app, session, call_id):
+    """持久历史里发给 ``call_id`` 的回包；挂起时回包要到续跑才派发，但已按原调用闭合。"""
+    rows = [row["message"] for row in read_history(app.store, session) if row["message"].get("tool_call_id") == call_id]
+    assert rows, f"历史里没有 {call_id} 的回包"
+    return json.loads(rows[-1]["content"])
+
+
+def net_value(app, session, request_id):
+    return request_answer(app, session, request_id)["product_views"][0]["meta"]["value"]
+
+
+def test_explicit_caliber_runs_without_a_card(app):
+    session = ledger(app)
+    app.transport.steps[:] = [compute(), FINAL_85, lambda body: verdict("b1")]
+    result = submit_request(app, session, "算一下这笔的净额：券成本和渠道费两项都扣。")
+    assert (result["state"], result["card_id"], result["executions"]) == ("committed", None, 1)
+    assert net_value(app, session, result["request_id"]) == 85 and card_states(app) == []
+    assert [item["function"]["name"] for item in app.transport.sent[0]["body"]["tools"]] == [
+        "inspect", "run_analysis", "ask_user"], "提问入口与另两个工具一起声明"
+    assert "confirmation" not in review_basis(app, 2), "没有确认卡的请求，审核依据不带确认"
+
+
+def review_basis(app, index):
+    """第 index 次派发若是审核，取其依据（审核输入的用户消息）。"""
+    body = app.transport.sent[index]["body"]
+    assert body["messages"][0] == {"role": "system", "content": REVIEW_SYSTEM}
+    return json.loads(body["messages"][-1]["content"])
+
+
+def test_single_question_resumes_the_same_attempt_once(app, data_dir, config_dir, monkeypatch):
+    session, waiting = waiting_for(app)
+    question = ASK["questions"][0]
+    card = pending_card(app, waiting["attempt_id"])
+    assert (card["card_id"], card["questions"], card["subjects"]) == (waiting["card_id"], [question], ["source:ledger:v1"])
+    closed = history_packet(app, session, "a1")
+    assert (closed["status"], closed["card_id"], closed["questions"]) == ("awaiting_confirmation", waiting["card_id"], [question])
+    stored = read_card(app.store, waiting["card_id"])
+    assert stored["state"] == "pending" and stored["frozen"]["remaining_calls"] == 11, "待答时冻结剩余模型调用"
+    events = read_events(app.store, session)
+    assert [(event["kind"], event["payload"].get("stage")) for event in events] == [
+        ("progress", "queued"), ("progress", "processing"), ("progress", "awaiting_confirmation"), ("confirmation_required", None)]
+    assert events[-1]["payload"] == {"card_id": waiting["card_id"], "questions": [question]}
+    assert read_run(app, waiting["attempt_id"])["stage"] == "awaiting_confirmation"
+    assert request_answer(app, session, waiting["request_id"]) is None, "待答时没有正式答复"
+
+    reopened = create_app(data_dir, config_dir, transport=app.transport)  # 重启后仍按原身份恢复
+    monkeypatch.setattr(runtime, "time", lambda: 2_000_000_000.0)
+    app.transport.steps[:] = [compute(), FINAL_85, lambda body: verdict("b1")]
+    done = answer_confirmation(reopened, session, waiting["card_id"], BOTH)
+    assert (done["state"], done["attempt_id"], done["number"], done["executions"]) == ("committed", waiting["attempt_id"], 1, 1)
+    assert net_value(reopened, session, waiting["request_id"]) == 85
+    resumed = read_attempt(reopened.store, waiting["attempt_id"])["facts"]
+    assert resumed["deadline_epoch"] == 2_000_000_000.0 + stored["frozen"]["remaining_seconds"], "待答时间不计入运行时限"
+    calls = list_model_calls(reopened.store, session, request_id=waiting["request_id"])
+    assert [(call["purpose"], call["attempt_id"] == waiting["attempt_id"]) for call in calls] == [
+        ("analysis", True), ("analysis", True), ("analysis", True), ("review", True)], "续跑沿用原请求余量，同一尝试"
+    view = app.transport.sent[1]["body"]["messages"]
+    assert view[-2]["tool_call_id"] == "a1" and json.loads(view[-2]["content"]) == closed, "原调用回包按原身份送回同一循环"
+    assert view[-1]["role"] == "user"
+    assert "用户的答复：\n- cost：选择了「券成本与渠道费都扣」" in view[-1]["content"], "用户的选择进入模型视图"
+    assert "仍在等待用户确认" not in view[-1]["content"], "刚答复的卡不再列为待答"
+    assert read_card(reopened.store, waiting["card_id"])["reply"] == {"answers": BOTH}
+    assert review_basis(reopened, 3)["confirmation"] == {
+        "questions": [{"id": "cost", "question": "净额要扣哪些成本？", "options": ["券成本与渠道费都扣", "仅扣券成本"]}],
+        "reply": [{"id": "cost", "choice": "券成本与渠道费都扣"}]}, "审核依据带上确认卡与用户答复：口径已由用户确认"
+
+    sent = len(app.transport.sent)
+    again = answer_confirmation(reopened, session, waiting["card_id"], BOTH)
+    assert again == done and len(app.transport.sent) == sent, "重复提交同一答复只恢复一次"
+    assert len(request_attempts(reopened.store, waiting["request_id"])) == 1, "重启及重复提交不另开尝试"
+    with pytest.raises(Conflict):
+        answer_confirmation(reopened, session, waiting["card_id"], COUPON)
+    assert pending_card(reopened, waiting["attempt_id"]) is None
+
+
+def test_waiting_does_not_reset_the_remaining_budget(app):
+    app.budget = Budget(max_calls=4)
+    session, waiting = waiting_for(app)
+    assert read_card(app.store, waiting["card_id"])["frozen"]["remaining_calls"] == 3
+    app.transport.steps[:] = [compute(), lambda body: final("剩余额度不足以计算，本轮没有净额。<!--claims:none-->")]
+    done = answer_confirmation(app, session, waiting["card_id"], BOTH)
+    assert (done["state"], done["calls"], done["executions"]) == ("committed", 3, 0), "待答前的派发计入同一请求余量"
+    reserved = last_packet(app.transport.sent, "c1")
+    assert (reserved["error"], reserved["not_executed"]) == ("ReservedForDraft", True), "余量只够成文时计算不执行"
+    assert len(list_model_calls(app.store, session, request_id=waiting["request_id"])) == 3
+
+
+def test_concurrent_identical_submissions_resume_once(app):
+    session, waiting = waiting_for(app)
+    app.transport.steps[:] = [compute(), FINAL_85, lambda body: verdict("b1")]
+    results, lock = [], threading.Lock()
+
+    def submit():
+        try:
+            outcome = resume_confirmation(app, session, waiting["card_id"], BOTH)
+        except KratosError as error:
+            outcome = {"error": type(error).__name__}
+        with lock:
+            results.append(outcome)
+
+    workers = [threading.Thread(target=submit) for _ in range(6)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(20)
+    assert len(results) == 6 and all("error" not in item for item in results), results
+    assert sum(set(item) == {"request_id", "attempt_id", "state"} for item in results) == 1, "同一答复并发提交只恢复一次"
+    for _ in range(500):
+        if request_state(app, waiting["request_id"])["state"] == "committed":
+            break
+        time.sleep(0.02)
+    assert request_state(app, waiting["request_id"])["state"] == "committed"
+    assert (len(app.transport.sent), len(request_attempts(app.store, waiting["request_id"]))) == (4, 1)
+
+
+BAD_BATCHES = [
+    ({"subjects": ["source:ledger:v1"], "questions": []}, "Invalid", ["questions"]),
+    ({"subjects": ["source:ledger:v1"], "questions": [ASK["questions"][0]] * 5}, "Invalid", ["questions"]),
+    ({"subjects": ["source:ledger:v1"], "questions": [{**ASK["questions"][0], "question": " "}]}, "Invalid", ["questions", 0, "question"]),
+    ({"subjects": ["source:ledger:v1"], "questions": [{**ASK["questions"][0], "options": ASK["questions"][0]["options"][:1]}]},
+     "Invalid", ["questions", 0, "options"]),
+    ({"subjects": ["source:ledger:v1"], "questions": [{**ASK["questions"][0], "note": "多余字段"}]}, "Invalid", ["questions", 0]),
+    ({"subjects": ["source:ledger:v1"], "questions": [{**ASK["questions"][0], "options": [{"id": "a", "label": "甲"}, {"id": "b"}]}]},
+     "Invalid", ["questions", 0, "options"]),
+    ({"subjects": ["source:ledger:v1"], "questions": [{**ASK["questions"][0], "id": ""}]}, "Invalid", ["questions", 0, "id"]),
+    ({"subjects": ["source:ledger:v1"], "questions": [ASK["questions"][0]] * 2}, "Invalid", ["questions", 1, "id"]),
+    ({"subjects": ["source:ledger:v1"]}, "Invalid", ["questions"]),
+    ({"subjects": [], "questions": ASK["questions"]}, "Invalid", ["subjects"]),
+    ({"subjects": "source:ledger:v1", "questions": ASK["questions"]}, "Invalid", ["subjects"]),
+    ({"subjects": ["source:ledger:v1"] * 5, "questions": ASK["questions"]}, "Invalid", ["subjects"]),
+    ({"questions": ASK["questions"]}, "Invalid", ["subjects"]),
+    ({"subjects": ["source:ledger"], "questions": ASK["questions"]}, "Invalid", ["subjects", 0]),
+    ({"subjects": ["result:exec_x:net"], "questions": ASK["questions"]}, "Invalid", ["subjects", 0]),
+    ({"subjects": ["source:ledger:v9"], "questions": ASK["questions"]}, "Unavailable", ["subjects", 0]),
+    ({"subjects": ["source:orders:v1"], "questions": ASK["questions"]}, "Unavailable", ["subjects", 0]),
+]
+
+
+def test_invalid_batches_close_the_original_call_with_zero_cards(app):
+    session = ledger(app)
+    other = open_session(app)  # 他会话里的 ledger v1 对本会话不可见
+    upload_source(app, other, "ledger.csv", LEDGER)
+    for index, (arguments, error, detail) in enumerate(BAD_BATCHES):
+        call_id = f"b{index}"
+        app.transport.steps[:] = [lambda body, a=arguments, c=call_id: tool(c, "ask_user", **a),
+                                  lambda body: final("无法提问，先说明现状。<!--claims:none-->")]
+        result = submit_request(app, session, f"第 {index} 种非法批次")
+        closed = last_packet(app.transport.sent, call_id)
+        assert (closed["error"], closed["path"], closed["not_executed"]) == (error, detail, True), arguments
+        assert (result["state"], result["card_id"], result["calls"]) == ("committed", None, 2), "非法批在挂起前拒绝，模型继续交付"
+    assert card_states(app) == [], "零卡"
+
+
+def test_calls_after_a_question_in_the_same_batch_are_not_executed(app):
+    session = ledger(app)
+    batch = [("a1", "ask_user", json.dumps(ASK, ensure_ascii=False)),
+             ("c2", "run_analysis", json.dumps(compute_arguments(), ensure_ascii=False))]
+    app.transport.steps[:] = [lambda body: sse(calls=batch, finish="tool_calls")]
+    waiting = submit_request(app, session, "算一下这笔的净额。")
+    assert (waiting["state"], waiting["executions"], waiting["calls"]) == ("awaiting_confirmation", 0, 1)
+    skipped = history_packet(app, session, "c2")
+    assert (skipped["error"], skipped["reason"], skipped["not_executed"]) == ("Denied", "awaiting_confirmation", True)
+    assert history_packet(app, session, "a1")["card_id"] == waiting["card_id"]
+    assert pending_card(app, waiting["attempt_id"]) is not None and len(read_events(app.store, session)) == 4
+
+
+def test_four_questions_keep_their_order_and_wording(app):
+    session = ledger(app)
+    questions = [{**ASK["questions"][0], "id": f"q{number}", "question": f"第 {number} 题的原话"} for number in range(1, 5)]
+    app.transport.steps[:] = [lambda body: tool("a1", "ask_user", subjects=ASK["subjects"], questions=questions)]
+    waiting = submit_request(app, session, "有四件事需要我决定")
+    card = pending_card(app, waiting["attempt_id"])
+    assert [(item["id"], item["question"]) for item in card["questions"]] == [(f"q{n}", f"第 {n} 题的原话") for n in range(1, 5)]
+    app.transport.steps[:] = [lambda body: final("已按你的四项答复处理。<!--claims:none-->")]
+    answers = [{"id": "q1", "option_id": "both"}, {"id": "q2", "text": "第二题我用自己的话回答"},
+               {"id": "q3", "option_id": "coupon"}, {"id": "q4", "text": "第四题同上"}]
+    done = answer_confirmation(app, session, waiting["card_id"], answers)
+    assert done["state"] == "committed"
+    text = app.transport.sent[1]["body"]["messages"][-1]["content"]
+    assert ("- q1：选择了「券成本与渠道费都扣」\n- q2：第二题我用自己的话回答\n- q3：选择了「仅扣券成本」\n"
+            "- q4：第四题同上") in text
+    assert read_card(app.store, waiting["card_id"])["reply"] == {"answers": answers}, "自由回复原样保存，宿主不推断选项"
+
+
+def test_free_reply_goes_to_the_model_verbatim_and_plain_chat_leaves_the_card(app):
+    session, waiting = waiting_for(app)
+    card_id = waiting["card_id"]
+    app.transport.steps[:] = [lambda body: final("好的。<!--claims:none-->")]
+    chat = submit_request(app, session, "好")  # 普通输入框里的“好”是独立请求，不消费卡
+    assert chat["state"] == "committed" and read_card(app.store, card_id)["state"] == "pending"
+    assert "仍在等待用户确认的问题" in app.transport.sent[1]["body"]["messages"][-1]["content"]
+
+    for bad in ([], [{"id": "cost", "option_id": "nope"}], [{"id": "cost", "text": " "}], [{"id": "other", "text": "x"}],
+                [{"id": "cost"}], [{"id": "cost", "option_id": "both", "text": "两者都扣"}], [{"id": "cost", "text": "甲"}, "好"],
+                "好", None):
+        with pytest.raises(Invalid):
+            answer_confirmation(app, session, card_id, bad)
+    assert read_card(app.store, card_id)["state"] == "pending", "可纠正的问题留在卡上，卡继续等待"
+
+    wording = "券成本与渠道费都扣，另外把渠道费按整元算"
+    app.transport.steps[:] = [lambda body: final("按你说的口径处理。<!--claims:new-->"), lambda body: verdict("b1")]
+    done = answer_confirmation(app, session, card_id, [{"id": "cost", "text": wording}])
+    assert (done["state"], done["review"]) == ("committed", "passed")
+    assert f"- cost：{wording}" in app.transport.sent[2]["body"]["messages"][-1]["content"], "自由回复按原话传给模型"
+    assert read_card(app.store, card_id)["reply"] == {"answers": [{"id": "cost", "text": wording}]}
+    assert review_basis(app, 3)["confirmation"]["reply"] == [{"id": "cost", "text": wording}], "审核看到用户原话"
+
+
+def test_version_change_invalidates_the_old_card_until_the_user_adopts_the_new_version(app, monkeypatch):
+    session, waiting = waiting_for(app)
+    card_id, request_id = waiting["card_id"], waiting["request_id"]
+    replace_source_version(app, session, "ledger", "ledger.csv", LEDGER_V2)
+
+    app.transport.steps[:] = [lambda body: final("净额是收入减去各项成本后的余额。<!--claims:none-->")]
+    assert submit_request(app, session, "净额是什么意思")["state"] == "committed", "独立咨询照常完成"
+    with pytest.raises(Denied) as caught:
+        answer_confirmation(app, session, card_id, BOTH)
+    assert caught.value.reason == "source_version_changed"
+    assert read_card(app.store, card_id)["state"] == "pending"
+    assert request_state(app, request_id)["state"] == "awaiting_confirmation", "旧卡不用于新版，也不自选默认"
+
+    monkeypatch.setattr(runtime, "time", lambda: 2_000_000_000.0)
+    frozen = read_card(app.store, card_id)["frozen"]
+    app.transport.steps[:] = [compute(ref="source:ledger:v2"),
+                              lambda body: final("按当前数据两项都扣，净额为 165 元。[[p1]]\n<!--claims:new-->"),
+                              lambda body: verdict("b1")]
+    done = answer_confirmation(app, session, card_id, BOTH, adopt_current=True)
+    assert (done["state"], done["number"], done["request_id"]) == ("committed", 2, request_id)
+    assert done["attempt_id"] != waiting["attempt_id"] and net_value(app, session, request_id) == 165, "新尝试读取当前版本"
+    first, second = request_attempts(app.store, request_id)
+    assert (first["state"], first["stop_reason"], second["state"]) == ("superseded", "source_version_changed", "committed")
+    assert read_card(app.store, card_id)["state"] == "superseded"
+    assert second["facts"]["deadline_epoch"] == 2_000_000_000.0 + frozen["remaining_seconds"], "沿用原请求剩余时间"
+    calls = list_model_calls(app.store, session, request_id=request_id)
+    assert [(call["purpose"], call["attempt_id"] == waiting["attempt_id"]) for call in calls] == [
+        ("analysis", True), ("analysis", False), ("analysis", False), ("review", False)], "模型调用按请求累计"
+    assert "用户选择按当前版本继续" in app.transport.sent[2]["body"]["messages"][-1]["content"]
+    confirmation = review_basis(app, 4)["confirmation"]
+    assert (confirmation["reply"], confirmation["note"]) == ([{"id": "cost", "choice": "券成本与渠道费都扣"}],
+                                                             "卡绑定的来源已换到当前版本，用户选择按当前版本继续")
+    ended = [event["payload"] for event in read_events(app.store, session)
+             if event["kind"] == "turn_ended" and event["attempt_id"] == waiting["attempt_id"]]
+    assert [(item["state"], item["reason"]) for item in ended] == [("superseded", "source_version_changed")]
+
+    sent = len(app.transport.sent)
+    late = answer_confirmation(app, session, card_id, BOTH, adopt_current=True)
+    assert late == done and len(app.transport.sent) == sent, "旧卡再提交只读回已存状态"
+    with pytest.raises(Conflict):
+        answer_confirmation(app, session, card_id, COUPON, adopt_current=True)
+    assert cancel_attempt(app, waiting["attempt_id"])["applied"] is False
+
+
+def test_revoked_binding_cannot_be_adopted(app):
+    session, waiting = waiting_for(app)
+    revoke_source(app, session, "source:ledger:v1")
+    with pytest.raises(Denied) as caught:
+        answer_confirmation(app, session, waiting["card_id"], BOTH, adopt_current=True)
+    assert caught.value.reason == "revoked" and read_card(app.store, waiting["card_id"])["state"] == "pending"
+
+
+def test_cancelling_the_waiting_attempt_closes_its_card(app):
+    session, waiting = waiting_for(app)
+    assert cancel_attempt(app, waiting["attempt_id"])["applied"] is True
+    assert read_card(app.store, waiting["card_id"])["state"] == "cancelled"
+    app.transport.steps[:] = [lambda body: final("不应发出")]
+    late = answer_confirmation(app, session, waiting["card_id"], BOTH)
+    assert (late["state"], len(app.transport.sent)) == ("cancelled", 1), "已关闭的卡不误恢复"
+    assert pending_card(app, waiting["attempt_id"]) is None
+    assert cancel_attempt(app, waiting["attempt_id"])["applied"] is False
+
+
+def test_other_session_and_unknown_card_are_refused(app):
+    session, waiting = waiting_for(app)
+    with pytest.raises(Denied) as caught:
+        answer_confirmation(app, open_session(app), waiting["card_id"], BOTH)
+    assert caught.value.reason == "other_session"
+    with pytest.raises(KratosError):
+        answer_confirmation(app, session, "card_missing", BOTH)
+    assert read_card(app.store, waiting["card_id"])["state"] == "pending"
+
+
+def test_web_shows_the_card_and_resumes_through_the_card_entry(app):
+    session = ledger(app)
+    server, port = Web(app).listen(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        web = f"http://127.0.0.1:{port}"
+        app.transport.steps[:] = [lambda body: tool("a1", "ask_user", **ASK)]
+        started = httpx.post(f"{web}/api/sessions/{session}/requests", json={"question": "算一下这笔的净额。"}).json()
+        state = _until(web, started["request_id"], "awaiting_confirmation")
+        assert [item["id"] for item in state["card"]["questions"]] == ["cost"]
+        assert httpx.get(f"{web}/api/requests/{started['request_id']}/answer", params={"session_id": session}).json() == {
+            "answer": None}
+        app.transport.steps[:] = [compute(), FINAL_85, lambda body: verdict("b1")]
+        entry = f"{web}/api/sessions/{session}/cards/{quote(state['card']['card_id'], safe='')}/answer"
+        resumed = httpx.post(entry, json={"answers": BOTH})
+        assert resumed.status_code == 200 and resumed.json()["attempt_id"] == started["attempt_id"]
+        answer = _answer(web, session, started["request_id"])
+        assert answer["product_views"][0]["meta"]["value"] == 85
+        assert pending_card(app, started["attempt_id"]) is None
+        repeat = httpx.post(entry, json={"answers": BOTH})
+        assert repeat.status_code == 200 and repeat.json()["state"] == "committed", "同一答复再提交读回原状态"
+        for bad in ({"answers": []}, {"answers": BOTH, "adopt_current": "yes"}):
+            assert httpx.post(entry, json=bad).status_code == 400
+        html = httpx.get(f"{web}/").text
+        assert "提交答复" in html and ".confirmation {" in html, "卡由页面按持久记录渲染"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _until(web, request_id, target):
+    for _ in range(500):
+        state = httpx.get(f"{web}/api/requests/{request_id}").json()
+        if state["state"] == target:
+            return state
+        time.sleep(0.02)
+    raise AssertionError(f"请求没有进入 {target}")
+
+
+def _answer(web, session, request_id):
+    for _ in range(500):
+        answer = httpx.get(f"{web}/api/requests/{request_id}/answer", params={"session_id": session}).json()["answer"]
+        if answer:
+            return answer
+        time.sleep(0.02)
+    raise AssertionError("正式答复没有读回")

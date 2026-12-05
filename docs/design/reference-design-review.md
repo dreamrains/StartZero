@@ -32,11 +32,11 @@
 | 7 项目约定 | 有重复口径场景再验证显式选用一份有授权的本地材料，确保实际修订和引用可追。工作区自动注入与全局规则服务仍按原范围决定。[上下文 PRD](../product/context-and-sessions.md#冷读分支及失效) |
 | 8 方法和方案 | 用户可以点名登记方法，由同一入口定位版本。Python 组合登记方法先做两路径实测；只在共用方法注册、参数检查和留证时进入实现。用户主动索取方案可走普通对话，执行时沿原确认入口。[登记方法](module-design.md#22-标准方法) |
 | 9 压缩与计量 | 保按原身份读回，估算用于提前收敛。匹配 tokenizer 和模板已取得首发模型输入计数见证。摘要在基础回指对照完成后再试验，检验确切数值、有效修订和可访问引用。[计量与校准](llm-client-design.md#派发前计量与输出预留) |
-| 10 权限和图表 | Windows Python 使用应用用户权限。后续可设“禁用自由 Python”，应用渲染登记图，任意 HTML 预览另定隔离范围。[执行权限](../product/execution-and-control.md#本地执行权限与输出) · [FreeHand 安全说明](https://github.com/microsoft/FreeHand/blob/main/docs/security.md) |
+| 10 权限和图表 | 本地 Python 使用应用用户权限。后续可设“禁用自由 Python”，应用渲染登记图，任意 HTML 预览另定渲染边界。[执行权限](../product/execution-and-control.md#本地执行权限与输出) · [FreeHand 安全说明](https://github.com/microsoft/FreeHand/blob/main/docs/security.md) |
 | 11 复现与界面增强 | 采纳按需导出授权可核的复现材料及实际用量展示，另行验收。分支、标题、视觉复核及多 Provider 仅留需求触发条件。[复现材料](../product/clients-and-artifacts.md#按需导出复现材料) |
 | 模型能力前提 | 首发先测 GLM 实际表现。可重复失败才同条件对照获准的更强模型，按实际失败阶段决定改模型、提示、工具返回还是方法供料。[模型对照](llm-client-design.md#截断恢复与模型对照) · [FreeHand 模型适用说明](https://github.com/microsoft/FreeHand#freehand) |
 
-附件第 3、6 项及第 1 项的首链部分已进入[三项建议](#已采纳的三项建议)。其他内容按[专项验收](first-runnable-chain.md#其他参考建议的承接)决定何时纳入实现。
+附件第 3、6 项及第 1 项的首链部分已进入[三项建议](#已采纳的三项建议)。[版本路线图](../product/roadmap.md#已采纳的参考建议)维护各建议的版本归属和进入条件。[专项验收](first-runnable-chain.md#其他参考建议的承接)提供具体判据。
 
 ## 下一轮适合先决定的问题
 

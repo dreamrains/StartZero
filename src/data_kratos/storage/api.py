@@ -1,0 +1,110 @@
+"""SQLite 元数据与原件的具名操作。其他包只按名导入这里列出的操作。"""
+
+from __future__ import annotations
+
+import json
+
+from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _run, _sources
+from data_kratos.storage._engine import Store
+
+__all__ = ["Store", "count_sessions", "create_session", "write_request", "read_request",
+           "list_requests", "put_artifact", "get_artifact",
+           "write_source_version", "read_pointer", "read_source_version", "read_source",
+           "list_session_sources", "write_source_authorization", "read_source_authorization",
+           "write_source_description", "read_source_description",
+           "register_execution_result", "read_execution", "read_result", "list_attempt_results",
+           "write_attempt", "read_attempt", "update_attempt", "request_attempts",
+           "append_history", "read_history", "append_event", "read_events",
+           "write_model_call", "list_model_calls",
+           "commit_answer", "read_answer", "read_request_answer", "list_session_answers",
+           "write_card", "read_card", "find_card", "session_cards", "answer_card", "supersede_card",
+           "cancel_card"]
+
+write_source_version = _sources.write_source_version
+read_pointer = _sources.read_pointer
+read_source_version = _sources.read_source_version
+read_source = _sources.read_source
+list_session_sources = _sources.list_session_sources
+write_source_authorization = _sources.write_source_authorization
+read_source_authorization = _sources.read_source_authorization
+write_source_description = _sources.write_source_description
+read_source_description = _sources.read_source_description
+register_execution_result = _evidence.register_execution_result
+read_execution = _evidence.read_execution
+read_result = _evidence.read_result
+list_attempt_results = _evidence.list_attempt_results
+write_attempt = _run.write_attempt
+read_attempt = _run.read_attempt
+update_attempt = _run.update_attempt
+request_attempts = _run.request_attempts
+append_history = _run.append_history
+read_history = _run.read_history
+append_event = _run.append_event
+read_events = _run.read_events
+write_model_call = _run.write_model_call
+list_model_calls = _run.list_model_calls
+commit_answer = _answers.commit_answer
+read_answer = _answers.read_answer
+read_request_answer = _answers.read_request_answer
+list_session_answers = _answers.list_session_answers
+write_card = _cards.write_card
+read_card = _cards.read_card
+find_card = _cards.find_card
+session_cards = _cards.session_cards
+answer_card = _cards.answer_card
+supersede_card = _cards.supersede_card
+cancel_card = _cards.cancel_card
+
+
+def count_sessions(store: Store) -> int:
+    with store._read() as conn:
+        return conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+
+
+def create_session(store: Store) -> str:
+    from data_kratos.contracts.ids import new_id
+
+    session_id = new_id("session")
+    with store._write() as conn:
+        conn.execute("INSERT INTO sessions(session_id, created_at) VALUES (?, ?)",
+                     [session_id, _engine.now()])
+    return session_id
+
+
+def write_request(store: Store, session_id: str, request_id: str, question: str,
+                  attachments: list[dict]) -> str:
+    """登记用户目标。同身份重送不重复写；同身份异输入明确冲突。"""
+    payload = {"question": question, "attachments": attachments}
+    digest = _engine.digest_of({"session_id": session_id, **payload})
+    with store._write() as conn:
+        return _engine.claim(conn, "requests", "request_id", digest, {
+            "request_id": request_id, "session_id": session_id, "digest": digest,
+            "payload": _engine.canonical(payload), "created_at": _engine.now(),
+        })
+
+
+def read_request(store: Store, request_id: str) -> dict | None:
+    with store._read() as conn:
+        row = conn.execute("SELECT * FROM requests WHERE request_id = ?", [request_id]).fetchone()
+    return _request(row) if row else None
+
+
+def list_requests(store: Store, session_id: str) -> list[dict]:
+    with store._read() as conn:
+        rows = conn.execute("SELECT * FROM requests WHERE session_id = ? ORDER BY rowid",
+                            [session_id]).fetchall()
+    return [_request(row) for row in rows]
+
+
+def _request(row) -> dict:
+    payload = json.loads(row["payload"])
+    return {"request_id": row["request_id"], "session_id": row["session_id"],
+            "created_at": row["created_at"], **payload}
+
+
+def put_artifact(store: Store, data: bytes) -> str:
+    return _artifacts.put(store.root, data)
+
+
+def get_artifact(store: Store, digest: str) -> bytes:
+    return _artifacts.get(store.root, digest)

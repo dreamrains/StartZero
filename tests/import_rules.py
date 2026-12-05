@@ -1,0 +1,54 @@
+"""包依赖边界的唯一事实来源，对应架构设计「包依赖与导入守卫」。
+
+``ALL`` 表示该入口的全部导出项；集合表示按职责只开放这些操作名。
+新增跨包依赖时先改这里，守卫失败会报导入方、目标、文件及行号。
+"""
+
+ALL = None
+
+SOURCE_OPS = {"write_source_version", "read_pointer", "read_source_version", "read_source",
+              "list_session_sources", "write_source_authorization", "read_source_authorization",
+              "write_source_description", "read_source_description", "put_artifact", "get_artifact"}
+
+STORAGE_OPS = {
+    "app": {"Store"},
+    "runtime": {"Store", "create_session", "count_sessions", "write_request", "read_request",
+                "list_requests", "put_artifact",
+                "write_attempt", "read_attempt", "update_attempt", "request_attempts",
+                "append_history", "read_history", "append_event", "read_events",
+                "write_model_call", "list_model_calls", "commit_answer", "read_request_answer",
+                "write_card", "read_card", "find_card", "answer_card", "supersede_card", "cancel_card"},
+    "read": {"read_attempt", "read_events", "read_answer", "read_request_answer", "read_history", "read_card"},
+    "context": {"read_history", "session_cards"},
+    "sources": SOURCE_OPS,
+    "evidence": {"put_artifact", "get_artifact", "register_execution_result", "read_execution",
+                 "read_result", "list_attempt_results", "read_answer", "read_request_answer",
+                 "list_session_answers"},
+}
+
+PUBLIC_ENTRIES = {
+    "runtime": ("api",), "sources": ("api", "read_api"), "analysis": ("api",),
+    "evidence": ("read_api", "write_api"), "publication": ("api",), "context": ("api",),
+    "llm": ("api",), "storage": ("api",), "read": ("api",),
+}
+
+ALLOWED = {
+    "app": {**{f"{pkg}.{entry}": ALL for pkg, entries in PUBLIC_ENTRIES.items() for entry in entries},
+            "contracts": ALL, "clients.web": ALL},
+    "clients": {"runtime.api": ALL, "read.api": ALL, "contracts": ALL},
+    "runtime": {"sources.api": ALL, "sources.read_api": ALL, "analysis.api": ALL,
+                "evidence.read_api": ALL, "publication.api": ALL, "context.api": ALL,
+                "llm.api": ALL, "storage.api": STORAGE_OPS["runtime"], "contracts": ALL},
+    "context": {"sources.read_api": ALL, "evidence.read_api": ALL,
+                "storage.api": STORAGE_OPS["context"], "contracts": ALL},
+    "read": {"sources.read_api": ALL, "evidence.read_api": ALL,
+             "storage.api": STORAGE_OPS["read"], "contracts": ALL},
+    "analysis": {"sources.read_api": {"read_version"},
+                 "evidence.write_api": ALL, "contracts": ALL},
+    "publication": {"evidence.read_api": ALL, "contracts": ALL},
+    "evidence": {"sources.read_api": ALL, "storage.api": STORAGE_OPS["evidence"], "contracts": ALL},
+    "sources": {"storage.api": STORAGE_OPS["sources"], "contracts": ALL},
+    "llm": {"contracts": ALL},
+    "storage": {"contracts": ALL},
+    "contracts": {},
+}

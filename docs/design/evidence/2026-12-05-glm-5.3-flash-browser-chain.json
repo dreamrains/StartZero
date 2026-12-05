@@ -1,0 +1,677 @@
+{
+  "purpose": "真实浏览器全链见证：上传、来源说明、提问、固定进度、正式答复与实际文件、刷新读回、进程重启后冷读续问、运行中取消",
+  "date": "2026-12-05",
+  "model": "GLM-5.3-Flash（显式开发来源）",
+  "data": "tests/fixtures/orders.csv（合成订单 6 行）",
+  "browser": "ZCode 内置浏览器。系统文件选择框不可自动化：上传把同一文件对象交给页面的上传控件并触发其 change 处理",
+  "session": "sess_d821fbd08e19",
+  "page_stage_trace": {
+    "analysis_1_before_ticker_fix": "页面停在“排队中”（轮询提前返回未复位标志）；服务端 33 秒内走完 排队→处理→计算→计算完成→审核→提交",
+    "standard_method_after_fix": "排队中 0.1s → 处理中 1.7s → 计算中 → 计算完成 9.1s → 审核中 19.1s → 正式答复 22.7s",
+    "read_back_after_fix": "排队中 0.1s → 处理中 1.7s → 正式答复（无计算、无审核阶段）",
+    "cancelled": "排队中 → 处理中 → 已取消"
+  },
+  "attempts": [
+    {
+      "attempt_id": "att_68f5c6815862",
+      "request_id": "req_8eadf1d6cb20",
+      "state": "committed",
+      "stop_reason": null,
+      "question": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图，再算出 1 月 7 日比 1 月 6 日多几笔。",
+      "created_at": "2026-12-05T00:58:03.354+00:00",
+      "executions": 1,
+      "data_seen": true,
+      "review": {
+        "call_id": "call_65c6dbcbcf46",
+        "state": "passed",
+        "termination": "stop"
+      },
+      "answer_id": "ans_07bc71442ac9",
+      "delivery": "full",
+      "reused": [],
+      "carried": null,
+      "calls": [
+        {
+          "step": 1,
+          "purpose": "analysis",
+          "termination": "tool_calls",
+          "local_input_tokens": 1200,
+          "provider_prompt_tokens": 1200,
+          "completion_tokens": 224,
+          "started_at": "2026-12-05T00:58:05.065+00:00",
+          "finished_at": "2026-12-05T00:58:12.912+00:00",
+          "tools": [
+            {
+              "name": "inspect",
+              "arguments": "{\"kind\":\"source\",\"limit\":10,\"ref\":\"source:orders:v1\"}"
+            },
+            {
+              "name": "inspect",
+              "arguments": "{\"kind\":\"method\",\"ref\":\"python@1\"}"
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "purpose": "analysis",
+          "termination": "tool_calls",
+          "local_input_tokens": 2195,
+          "provider_prompt_tokens": 2195,
+          "completion_tokens": 369,
+          "started_at": "2026-12-05T00:58:12.985+00:00",
+          "finished_at": "2026-12-05T00:58:22.284+00:00",
+          "tools": [
+            {
+              "name": "run_analysis",
+              "arguments": "{\"code\":\"orders = data('orders')\\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date')\\nemit_table('daily', daily, title='每日订单笔数', scope='每行一笔订单，按 order_date 分组计行数')\\nemit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_count', title='每日订单笔数')\\nc7 = int(daily.loc[daily['order_date'] == '2026-01-07', 'order_count'].iloc[0])\\nc6 = int(daily.loc[daily['order_date'] == '2026-01-06', 'order_count'].iloc[0])\\nemit_value('diff_0107_vs_0106', c7 - c6, unit='笔', label='1月7日比1月6日多的订单笔数',\\n           scope='2026-01-07 订单笔数减 2026-01-06 订单笔数', parents=['daily'])\",\"inputs\":[{\"name\": \"orders\", \"ref\": \"source:orders:v1\"}],\"mode\":\"python\"}"
+            }
+          ]
+        },
+        {
+          "step": 3,
+          "purpose": "analysis",
+          "termination": "stop",
+          "local_input_tokens": 2822,
+          "provider_prompt_tokens": 2822,
+          "completion_tokens": 278,
+          "started_at": "2026-12-05T00:58:23.336+00:00",
+          "finished_at": "2026-12-05T00:58:29.435+00:00",
+          "tools": null
+        },
+        {
+          "step": 4,
+          "purpose": "review",
+          "termination": "stop",
+          "local_input_tokens": 1183,
+          "provider_prompt_tokens": 1183,
+          "completion_tokens": 405,
+          "started_at": "2026-12-05T00:58:29.593+00:00",
+          "finished_at": "2026-12-05T00:58:36.344+00:00",
+          "tools": null
+        }
+      ]
+    },
+    {
+      "attempt_id": "att_4befbe111633",
+      "request_id": "req_4ac7f9a2a470",
+      "state": "failed",
+      "stop_reason": "review_unavailable",
+      "question": "把刚才那份结果再给我一次：同样的表和折线图，不用重新计算。",
+      "created_at": "2026-12-05T01:03:01.717+00:00",
+      "executions": 0,
+      "data_seen": false,
+      "review": {
+        "call_id": "call_826932c7e4b3",
+        "reason": "裁决没有覆盖全部候选块",
+        "state": "unavailable",
+        "termination": "stop"
+      },
+      "answer_id": null,
+      "delivery": null,
+      "reused": [
+        "result:exec_5ed21f9f817c:daily",
+        "result:exec_5ed21f9f817c:daily_chart",
+        "result:exec_5ed21f9f817c:diff_0107_vs_0106"
+      ],
+      "carried": null,
+      "calls": [
+        {
+          "step": 1,
+          "purpose": "analysis",
+          "termination": "tool_calls",
+          "local_input_tokens": 3217,
+          "provider_prompt_tokens": 3217,
+          "completion_tokens": 74,
+          "started_at": "2026-12-05T01:03:01.814+00:00",
+          "finished_at": "2026-12-05T01:03:04.830+00:00",
+          "tools": [
+            {
+              "name": "inspect",
+              "arguments": "{\"kind\":\"answer\",\"ref\":\"answer:ans_07bc71442ac9\"}"
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "purpose": "analysis",
+          "termination": "stop",
+          "local_input_tokens": 3664,
+          "provider_prompt_tokens": 3664,
+          "completion_tokens": 346,
+          "started_at": "2026-12-05T01:03:04.968+00:00",
+          "finished_at": "2026-12-05T01:03:13.850+00:00",
+          "tools": null
+        },
+        {
+          "step": 3,
+          "purpose": "review",
+          "termination": "stop",
+          "local_input_tokens": 1198,
+          "provider_prompt_tokens": 1198,
+          "completion_tokens": 398,
+          "started_at": "2026-12-05T01:03:13.992+00:00",
+          "finished_at": "2026-12-05T01:03:21.434+00:00",
+          "tools": null
+        }
+      ]
+    },
+    {
+      "attempt_id": "att_dcdeb414d967",
+      "request_id": "req_4d2fcb7269f4",
+      "state": "committed",
+      "stop_reason": null,
+      "question": "把刚才那份结果再给我一次：同样的表和折线图，不用重新计算。",
+      "created_at": "2026-12-05T01:08:17.538+00:00",
+      "executions": 0,
+      "data_seen": false,
+      "review": {
+        "call_id": null,
+        "state": "none"
+      },
+      "answer_id": "ans_56a82aace9d7",
+      "delivery": "full",
+      "reused": [
+        "result:exec_5ed21f9f817c:daily",
+        "result:exec_5ed21f9f817c:daily_chart",
+        "result:exec_5ed21f9f817c:diff_0107_vs_0106"
+      ],
+      "carried": {
+        "p1": "result:exec_5ed21f9f817c:daily",
+        "p2": "result:exec_5ed21f9f817c:daily_chart",
+        "p3": "result:exec_5ed21f9f817c:diff_0107_vs_0106"
+      },
+      "calls": [
+        {
+          "step": 1,
+          "purpose": "analysis",
+          "termination": "tool_calls",
+          "local_input_tokens": 3784,
+          "provider_prompt_tokens": 3784,
+          "completion_tokens": 83,
+          "started_at": "2026-12-05T01:08:19.175+00:00",
+          "finished_at": "2026-12-05T01:08:24.733+00:00",
+          "tools": [
+            {
+              "name": "inspect",
+              "arguments": "{\"kind\":\"answer\",\"ref\":\"answer:ans_07bc71442ac9\"}"
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "purpose": "analysis",
+          "termination": "stop",
+          "local_input_tokens": 4299,
+          "provider_prompt_tokens": 4299,
+          "completion_tokens": 360,
+          "started_at": "2026-12-05T01:08:24.881+00:00",
+          "finished_at": "2026-12-05T01:10:14.292+00:00",
+          "tools": null
+        }
+      ]
+    },
+    {
+      "attempt_id": "att_80bf98677b6e",
+      "request_id": "req_27f75b58fc7e",
+      "state": "cancelled",
+      "stop_reason": "cancelled",
+      "question": "这张表金额的分布怎么样？说明有效数、缺失数和 P25、P50、P75。",
+      "created_at": "2026-12-05T01:12:22.527+00:00",
+      "executions": 0,
+      "data_seen": false,
+      "review": null,
+      "answer_id": null,
+      "delivery": null,
+      "reused": [],
+      "carried": {},
+      "calls": [
+        {
+          "step": 1,
+          "purpose": "analysis",
+          "termination": "tool_calls",
+          "local_input_tokens": 4760,
+          "provider_prompt_tokens": 4760,
+          "completion_tokens": 124,
+          "started_at": "2026-12-05T01:12:22.595+00:00",
+          "finished_at": "2026-12-05T01:12:26.156+00:00",
+          "tools": [
+            {
+              "name": "inspect",
+              "arguments": "{\"kind\":\"method\",\"ref\":\"describe.numeric@1\"}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "attempt_id": "att_585917b0eeb3",
+      "request_id": "req_3b76b0dc1e0a",
+      "state": "committed",
+      "stop_reason": null,
+      "question": "金额列的分布怎么样？说明有效数、缺失数，以及 P25、P50、P75。",
+      "created_at": "2026-12-05T01:14:00.618+00:00",
+      "executions": 1,
+      "data_seen": true,
+      "review": {
+        "call_id": "call_d6f150d6f141",
+        "state": "passed",
+        "termination": "stop"
+      },
+      "answer_id": "ans_56d7e8e337c7",
+      "delivery": "full",
+      "reused": [],
+      "carried": {},
+      "calls": [
+        {
+          "step": 1,
+          "purpose": "analysis",
+          "termination": "tool_calls",
+          "local_input_tokens": 4918,
+          "provider_prompt_tokens": 4918,
+          "completion_tokens": 204,
+          "started_at": "2026-12-05T01:14:02.285+00:00",
+          "finished_at": "2026-12-05T01:14:07.418+00:00",
+          "tools": [
+            {
+              "name": "inspect",
+              "arguments": "{\"kind\":\"method\",\"ref\":\"describe.numeric@1\"}"
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "purpose": "analysis",
+          "termination": "tool_calls",
+          "local_input_tokens": 5279,
+          "provider_prompt_tokens": 5279,
+          "completion_tokens": 62,
+          "started_at": "2026-12-05T01:14:07.472+00:00",
+          "finished_at": "2026-12-05T01:14:09.314+00:00",
+          "tools": [
+            {
+              "name": "run_analysis",
+              "arguments": "{\"args\":{\"column\": \"amount\", \"input\": \"orders\"},\"inputs\":[{\"name\": \"orders\", \"ref\": \"source:orders:v1\"}],\"method\":\"describe.numeric@1\",\"mode\":\"method\"}"
+            }
+          ]
+        },
+        {
+          "step": 3,
+          "purpose": "analysis",
+          "termination": "stop",
+          "local_input_tokens": 5623,
+          "provider_prompt_tokens": 5623,
+          "completion_tokens": 592,
+          "started_at": "2026-12-05T01:14:09.447+00:00",
+          "finished_at": "2026-12-05T01:14:19.238+00:00",
+          "tools": null
+        },
+        {
+          "step": 4,
+          "purpose": "review",
+          "termination": "stop",
+          "local_input_tokens": 1219,
+          "provider_prompt_tokens": 1219,
+          "completion_tokens": 219,
+          "started_at": "2026-12-05T01:14:19.331+00:00",
+          "finished_at": "2026-12-05T01:14:22.888+00:00",
+          "tools": null
+        }
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "answer_id": "ans_07bc71442ac9",
+      "request_id": "req_8eadf1d6cb20",
+      "attempt_id": "att_68f5c6815862",
+      "status": "complete",
+      "delivery": "full",
+      "products": [
+        "result:exec_5ed21f9f817c:daily",
+        "result:exec_5ed21f9f817c:daily_chart",
+        "result:exec_5ed21f9f817c:diff_0107_vs_0106"
+      ],
+      "review_state": "passed",
+      "blocks": [
+        "## 结果",
+        "**每日订单笔数表** [[p1]]：",
+        "| order_date | order_count |\n|---|---|\n| 2026-01-05 | 2 |\n| 2026-01-06 | 1 |\n| 2026-01-07 | 2 |\n| 2026-01-08 | 1 |",
+        "**折线图** [[p2]]：每日订单笔数（x 轴为日期，y 轴为笔数）。",
+        "**差值**：1 月 7 日（2 笔）比 1 月 6 日（1 笔）多 **1 笔** [[p3]]。",
+        "## 口径与限制",
+        "- 数据来自 orders（source:orders:v1），共 6 行，每行一笔订单，按 order_date 分组计数，全为 2026 年 1 月，共 4 个有订单的日期。\n- 计数按订单行数统计，不依赖 amount 的取值；证据中未登记各日期 amount 的缺失情况，无法确认 1 月 7 日是否存在金额为空的订单。"
+      ]
+    },
+    {
+      "answer_id": "ans_56a82aace9d7",
+      "request_id": "req_4d2fcb7269f4",
+      "attempt_id": "att_dcdeb414d967",
+      "status": "complete",
+      "delivery": "full",
+      "products": [
+        "result:exec_5ed21f9f817c:daily",
+        "result:exec_5ed21f9f817c:daily_chart",
+        "result:exec_5ed21f9f817c:diff_0107_vs_0106"
+      ],
+      "review_state": "none",
+      "blocks": [
+        "## 结果",
+        "**每日订单笔数表** [[p1]]：",
+        "| order_date | order_count |\n|---|---|\n| 2026-01-05 | 2 |\n| 2026-01-06 | 1 |\n| 2026-01-07 | 2 |\n| 2026-01-08 | 1 |",
+        "**折线图** [[p2]]：每日订单笔数（x 轴为日期，y 轴为笔数）。",
+        "**差值**：1 月 7 日（2 笔）比 1 月 6 日（1 笔）多 **1 笔** [[p3]]。",
+        "## 口径与限制",
+        "- 数据来自 orders（source:orders:v1），共 6 行，每行一笔订单，按 order_date 分组计数，全为 2026 年 1 月，共 4 个有订单的日期。\n- 计数按订单行数统计，不依赖 amount 的取值；证据中未登记各日期 amount 的缺失情况，无法确认 1 月 7 日是否存在金额为空的订单。",
+        "（以上为已保存答复 answer:ans_07bc71442ac9 的原样引用，未重新计算。）"
+      ]
+    },
+    {
+      "answer_id": "ans_56d7e8e337c7",
+      "request_id": "req_3b76b0dc1e0a",
+      "attempt_id": "att_585917b0eeb3",
+      "status": "complete",
+      "delivery": "full",
+      "products": [
+        "result:exec_e99f55f62607:describe_amount"
+      ],
+      "review_state": "passed",
+      "blocks": [
+        "## 结果",
+        "金额（amount）列的分布（describe.numeric@1）[[p1]]：",
+        "| 指标 | 数值 |\n|---|---|\n| 总行数 | 6 |\n| 有效数 | 5 |\n| 缺失数 | 1 |\n| P25 | 10.0 元 |\n| P50（中位数） | 20.0 元 |\n| P75 | 30.0 元 |",
+        "补充便于理解分布的五数概要 [[p1]]：最小 0.0 元、P25 10.0 元、中位数 20.0 元、P75 30.0 元、最大 40.0 元；均值 20.0 元，1 个有效值为 0。四分位数区间（P25–P75）为 10.0–30.0 元，分布大致对称（偏度 0.0）。",
+        "## 口径与限制",
+        "- 口径：共 6 行；有效 5，缺失 1，非数值 0，非有限排除 0；0 元计入有效值（本次有 1 个零值）[[p1]]。\n- 分位数为线性插值的 25%／50%／75% 分位数；标准差为 ddof=0 总体口径 [[p1]]。\n- 样本很小（有效 n=5），Shapiro-Wilk 检验（p≈0.967）只说明本检验结果，样本小时功效低，未拒绝不代表正态 [[p1]]。"
+      ]
+    }
+  ],
+  "downloads": [
+    {
+      "file": "每日订单笔数.csv",
+      "where": "用户下载目录",
+      "bytes": 78,
+      "rows": [
+        [
+          "2026-01-05",
+          2
+        ],
+        [
+          "2026-01-06",
+          1
+        ],
+        [
+          "2026-01-07",
+          2
+        ],
+        [
+          "2026-01-08",
+          1
+        ]
+      ],
+      "identical_to": "授权读面 result:exec_5ed21f9f817c:daily 的 CSV（逐字节一致）"
+    }
+  ],
+  "executions": [
+    {
+      "execution_id": "exec_5ed21f9f817c",
+      "status": "completed",
+      "mode": "python",
+      "spec": "{\"code\":\"orders = data('orders')\\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date')\\nemit_table('daily', daily, title='每日订单笔数', scope='每行一笔订单，按 order_date 分组计行数')\\nemit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_count', title='每日订单笔数')\\nc7 = int(daily.loc[daily['order_date'] == '2026-01-07', 'order_count'].iloc[0])\\nc6 = int(daily.loc[daily['order_date'] == '2026-01-06', 'order_count'].iloc[0])\\nemit_value('diff_0107_vs_0106', c7 - c6, unit='笔', label='1月7日比1月6日多的订单笔数',\\n           scope='2026-01-07 订单笔数减 2026-01-06 订单笔数', parents=['daily'])\",\"code_sha256\":\"1f318bf1fcc30fe5a84f2fec06b68959598c59c291563843e851e9c6a74818b3\",\"timeout\":30}",
+      "receipt": "{\"code_sha256\":\"1f318bf1fcc30fe5a84f2fec06b68959598c59c291563843e851e9c6a74818b3\",\"duration_ms\":886,\"exit_code\":0,\"failed_members\":[],\"pid\":24628,\"process_closed\":true,\"reads\":[\"orders\"],\"runtime\":\"local-python\",\"stderr_tail\":\"\",\"timeout_seconds\":30,\"versions\":{\"numpy\":\"2.5.5\",\"pandas\":\"3.1.2\",\"python\":\"3.14.0\"}}"
+    },
+    {
+      "execution_id": "exec_e99f55f62607",
+      "status": "completed",
+      "mode": "method",
+      "spec": "{\"args\":{\"column\":\"amount\",\"input\":\"orders\"},\"method\":\"describe.numeric@1\"}",
+      "receipt": "{\"limits\":[\"Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态\",\"标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）\"],\"method\":\"describe.numeric@1\",\"params\":{\"column\":\"amount\",\"input\":\"orders\"},\"runtime\":\"in-process\",\"sample\":{\"missing\":1,\"non_numeric\":0,\"nonfinite_excluded\":0,\"rows_total\":6,\"valid\":5,\"zeros\":1}}"
+    }
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "attempt_id": "att_68f5c6815862",
+      "kind": "progress",
+      "payload": {
+        "stage": "queued"
+      }
+    },
+    {
+      "seq": 2,
+      "attempt_id": "att_68f5c6815862",
+      "kind": "progress",
+      "payload": {
+        "stage": "processing"
+      }
+    },
+    {
+      "seq": 3,
+      "attempt_id": "att_68f5c6815862",
+      "kind": "progress",
+      "payload": {
+        "call_id": "call_b109207cee284a83a24a0eee",
+        "stage": "computing"
+      }
+    },
+    {
+      "seq": 4,
+      "attempt_id": "att_68f5c6815862",
+      "kind": "progress",
+      "payload": {
+        "call_id": "call_b109207cee284a83a24a0eee",
+        "execution_id": "exec_5ed21f9f817c",
+        "stage": "computed"
+      }
+    },
+    {
+      "seq": 5,
+      "attempt_id": "att_68f5c6815862",
+      "kind": "progress",
+      "payload": {
+        "stage": "reviewing"
+      }
+    },
+    {
+      "seq": 6,
+      "attempt_id": "att_68f5c6815862",
+      "kind": "answer_committed",
+      "payload": {
+        "answer_id": "ans_07bc71442ac9",
+        "attempt_id": "att_68f5c6815862",
+        "delivery": "full",
+        "request_id": "req_8eadf1d6cb20",
+        "state": "committed"
+      }
+    },
+    {
+      "seq": 7,
+      "attempt_id": "att_68f5c6815862",
+      "kind": "turn_ended",
+      "payload": {
+        "answer_id": "ans_07bc71442ac9",
+        "reason": null,
+        "state": "committed"
+      }
+    },
+    {
+      "seq": 8,
+      "attempt_id": "att_4befbe111633",
+      "kind": "progress",
+      "payload": {
+        "stage": "queued"
+      }
+    },
+    {
+      "seq": 9,
+      "attempt_id": "att_4befbe111633",
+      "kind": "progress",
+      "payload": {
+        "stage": "processing"
+      }
+    },
+    {
+      "seq": 10,
+      "attempt_id": "att_4befbe111633",
+      "kind": "progress",
+      "payload": {
+        "stage": "reviewing"
+      }
+    },
+    {
+      "seq": 11,
+      "attempt_id": "att_4befbe111633",
+      "kind": "progress",
+      "payload": {
+        "reason": "裁决没有覆盖全部候选块",
+        "stage": "review_failed"
+      }
+    },
+    {
+      "seq": 12,
+      "attempt_id": "att_4befbe111633",
+      "kind": "turn_ended",
+      "payload": {
+        "detail": "裁决没有覆盖全部候选块",
+        "reason": "review_unavailable",
+        "state": "failed"
+      }
+    },
+    {
+      "seq": 13,
+      "attempt_id": "att_dcdeb414d967",
+      "kind": "progress",
+      "payload": {
+        "stage": "queued"
+      }
+    },
+    {
+      "seq": 14,
+      "attempt_id": "att_dcdeb414d967",
+      "kind": "progress",
+      "payload": {
+        "stage": "processing"
+      }
+    },
+    {
+      "seq": 15,
+      "attempt_id": "att_dcdeb414d967",
+      "kind": "answer_committed",
+      "payload": {
+        "answer_id": "ans_56a82aace9d7",
+        "attempt_id": "att_dcdeb414d967",
+        "delivery": "full",
+        "request_id": "req_4d2fcb7269f4",
+        "state": "committed"
+      }
+    },
+    {
+      "seq": 16,
+      "attempt_id": "att_dcdeb414d967",
+      "kind": "turn_ended",
+      "payload": {
+        "answer_id": "ans_56a82aace9d7",
+        "reason": null,
+        "state": "committed"
+      }
+    },
+    {
+      "seq": 17,
+      "attempt_id": "att_80bf98677b6e",
+      "kind": "progress",
+      "payload": {
+        "stage": "queued"
+      }
+    },
+    {
+      "seq": 18,
+      "attempt_id": "att_80bf98677b6e",
+      "kind": "progress",
+      "payload": {
+        "stage": "processing"
+      }
+    },
+    {
+      "seq": 19,
+      "attempt_id": "att_80bf98677b6e",
+      "kind": "progress",
+      "payload": {
+        "stage": "cancelled"
+      }
+    },
+    {
+      "seq": 20,
+      "attempt_id": "att_80bf98677b6e",
+      "kind": "turn_ended",
+      "payload": {
+        "detail": "",
+        "reason": "cancelled",
+        "state": "cancelled"
+      }
+    },
+    {
+      "seq": 21,
+      "attempt_id": "att_585917b0eeb3",
+      "kind": "progress",
+      "payload": {
+        "stage": "queued"
+      }
+    },
+    {
+      "seq": 22,
+      "attempt_id": "att_585917b0eeb3",
+      "kind": "progress",
+      "payload": {
+        "stage": "processing"
+      }
+    },
+    {
+      "seq": 23,
+      "attempt_id": "att_585917b0eeb3",
+      "kind": "progress",
+      "payload": {
+        "call_id": "call_0a1acc05e72841c68c7a7606",
+        "stage": "computing"
+      }
+    },
+    {
+      "seq": 24,
+      "attempt_id": "att_585917b0eeb3",
+      "kind": "progress",
+      "payload": {
+        "call_id": "call_0a1acc05e72841c68c7a7606",
+        "execution_id": "exec_e99f55f62607",
+        "stage": "computed"
+      }
+    },
+    {
+      "seq": 25,
+      "attempt_id": "att_585917b0eeb3",
+      "kind": "progress",
+      "payload": {
+        "stage": "reviewing"
+      }
+    },
+    {
+      "seq": 26,
+      "attempt_id": "att_585917b0eeb3",
+      "kind": "answer_committed",
+      "payload": {
+        "answer_id": "ans_56d7e8e337c7",
+        "attempt_id": "att_585917b0eeb3",
+        "delivery": "full",
+        "request_id": "req_3b76b0dc1e0a",
+        "state": "committed"
+      }
+    },
+    {
+      "seq": 27,
+      "attempt_id": "att_585917b0eeb3",
+      "kind": "turn_ended",
+      "payload": {
+        "answer_id": "ans_56d7e8e337c7",
+        "reason": null,
+        "state": "committed"
+      }
+    }
+  ]
+}

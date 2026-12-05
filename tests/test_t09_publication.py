@@ -1,0 +1,360 @@
+"""T09、T10：直答与一次审核的分流、局部坏引用、整体失败交付、唯一提交与授权读回。"""
+
+import json
+import sqlite3
+import threading
+import time
+
+import httpx
+import pytest
+from conftest import ORDERS, final, last_packet, packet, tool, verdict
+from data_kratos.app import create_app
+from data_kratos.clients.web import Web
+from data_kratos.contracts.errors import Conflict, Denied
+from data_kratos.llm._replay import ScriptedTransport
+from data_kratos.llm._wire import TransportError
+from data_kratos.llm.api import sse
+from data_kratos.read.api import read_answer, read_run, request_answer, session_answers
+from data_kratos.runtime import _publish
+from data_kratos.runtime.api import (Budget, cancel_attempt, open_session, request_state, revoke_source,
+                                     submit_request, upload_source)
+from data_kratos.storage.api import list_model_calls, read_attempt, read_events, read_history
+
+QUESTION = "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。"
+DISTRIBUTE = {"mode": "method", "inputs": [{"name": "orders", "ref": "source:orders:v1"}],
+              "method": "describe.numeric@1", "args": {"input": "orders", "column": "amount"}}
+GOOD = "金额有效 5 个，缺失 1 个；P25/P50/P75 为 10/20/30。[[p1]]\n<!--claims:new-->"
+AUDITED = ["analysis", "analysis", "review"]  # 取证一次、成文一次、审核一次
+
+
+def orders(app):
+    session = open_session(app)
+    upload_source(app, session, "orders.csv", ORDERS.read_bytes())
+    return session
+
+
+def distribute(call_id="c1"):
+    return lambda body: tool(call_id, "run_analysis", **DISTRIBUTE)
+
+
+def purposes(app, session_id):
+    return [call["purpose"] for call in list_model_calls(app.store, session_id)]
+
+
+def answer_rows(app):
+    with sqlite3.connect(app.store.root / "kratos.db") as conn:
+        return conn.execute("SELECT COUNT(*) FROM answers").fetchone()[0]
+
+
+def test_direct_answer_commits_without_review_and_reads_back_by_identity(app, data_dir, config_dir):
+    session = open_session(app)
+    app.transport.steps[:] = [lambda body: final("同比是本期与上年同期相比的指标。\n<!--claims:none-->")]
+    result = submit_request(app, session, "解释一下同比的含义", request_id="req_direct")
+    assert (result["state"], result["calls"], result["review"], result["delivery"]) == ("committed", 1, "none", "full")
+    view = request_answer(app, session, "req_direct")
+    assert (view["answer_id"], view["body"], view["status"], view["products"]) == (
+        result["answer_id"], "同比是本期与上年同期相比的指标。", "complete", [])
+    assert read_attempt(app.store, result["attempt_id"])["state"] == "committed"
+
+    reopened = create_app(data_dir, config_dir, transport=ScriptedTransport([]))  # 进程退出后重开
+    again = request_answer(reopened, session, "req_direct")
+    assert (again["answer_id"], again["body"]) == (view["answer_id"], view["body"])
+    assert request_state(reopened, "req_direct")["answer_id"] == view["answer_id"]
+    with pytest.raises(Denied) as caught:
+        read_answer(reopened, open_session(reopened), view["answer_id"])
+    assert caught.value.reason == "other_session" and answer_rows(app) == 1
+
+
+def test_new_analysis_gets_exactly_one_audit_on_the_registered_evidence(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
+    result = submit_request(app, session, QUESTION)
+    assert (result["state"], result["review"], result["delivery"]) == ("committed", "passed", "full")
+    assert purposes(app, session) == AUDITED, "新分析一次审核"
+    review = app.transport.sent[-1]["body"]
+    assert (review["reasoning_effort"], "tools" in review) == ("low", False), "审核不带工具，按用途默认推理档"
+    basis = json.loads(review["messages"][1]["content"])
+    assert (basis["question"], basis["citations"]) == (QUESTION, {"p1": "E1"})
+    assert (basis["evidence"][0]["id"], basis["evidence"][0]["stats"]["valid"],
+            basis["evidence"][0]["stats"]["q75"]) == ("E1", 5, 30), "审核看到的是实际登记的结果"
+    assert basis["candidate"] == [{"id": "b1", "text": "金额有效 5 个，缺失 1 个；P25/P50/P75 为 10/20/30。[E1]"}]
+    assert [(item["ref"], item["row_count"], item["columns"]) for item in basis["sources"]] == [
+        ("source:orders:v1", 6, ["order_id", "order_date", "amount"])], "审核同时看到来源概况"
+
+    view = request_answer(app, session, result["request_id"])
+    ref = packet(app.transport.sent, 1, "c1")["results"][0]["ref"]
+    assert (view["products"], view["citations"], view["review"]) == ([ref], {"p1": ref}, {"state": "passed", "withheld": 0})
+    assert view["product_views"][0]["kind"] == "summary" and view["body"] == GOOD.split("\n")[0]
+    assert read_events(app.store, session)[-1]["payload"] == {
+        "state": "committed", "reason": None, "answer_id": result["answer_id"]}
+
+
+def test_bad_citation_withholds_only_the_dependent_block(app):
+    session = orders(app)
+    candidate = "有效 5 个，缺失 1 个。[[p1]]\n\nP75 是 99。[[p9]]\n\n同比是与上年同期相比的指标。\n<!--claims:new-->"
+    app.transport.steps[:] = [distribute(), lambda body: final(candidate), lambda body: verdict("b1", "b3")]
+    result = submit_request(app, session, QUESTION)
+    view = request_answer(app, session, result["request_id"])
+    assert [block["id"] for block in view["blocks"]] == ["b1", "b3"]
+    assert view["blocks"][0]["text"] == "有效 5 个，缺失 1 个。[[p1]]"
+    assert "同比是与上年同期相比" in view["body"] and "99" not in view["body"]
+    assert "有 1 段内容经核对未保留" in view["body"], "坏引用块不送审，也不需要裁决"
+    assert (view["delivery"], view["status"], len(view["products"])) == ("partial", "complete", 1)
+    assert view["review"] == {"state": "passed", "withheld": 1}
+    assert purposes(app, session) == AUDITED, "沿用同一次审核"
+
+
+def test_review_rulings_rewrite_or_withhold_blocks(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda body: final("P75 是 99。[[p1]]\n<!--claims:new-->"),
+                              lambda body: verdict("b1", action="remove")]
+    removed = submit_request(app, session, QUESTION)
+    view = request_answer(app, session, removed["request_id"])
+    assert (view["blocks"], view["delivery"], view["status"]) == ([], "partial", "complete")
+    assert view["body"] == "答复正文经核对未保留。" and len(view["products"]) == 1, "错值不成事实，原件仍可核"
+
+    other = orders(app)
+    app.transport.steps[:] = [distribute("d1"), lambda body: final("P75 是 30。[[p1]]\n<!--claims:new-->"),
+                              lambda body: verdict("b1", action="limit",
+                                                   text="本表 5 个有效金额的 P75 为 30 [E1]，不外推到其他期间。")]
+    limited = submit_request(app, other, QUESTION)
+    view = request_answer(app, other, limited["request_id"])
+    assert view["blocks"][0]["action"] == "limit"
+    assert view["blocks"][0]["text"] == "本表 5 个有效金额的 P75 为 30 [[p1]]，不外推到其他期间。", "证据短号换回作者引用"
+    assert view["delivery"] == "full"
+
+
+FAILED_REVIEWS = [
+    ("timeout", lambda body: TransportError("timeout")),
+    ("unparsable", lambda body: final("我觉得大体可以。")),
+    ("truncated", lambda body: sse(text='{"verdicts": [{"id": "b1", "action": "k', finish="length")),
+    ("no-ruling", lambda body: verdict()),
+]
+
+
+@pytest.mark.parametrize("name,reply", FAILED_REVIEWS)
+def test_failed_review_delivers_only_registered_products(app, name, reply):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda body: final(GOOD), reply]
+    result = submit_request(app, session, QUESTION)
+    assert (result["state"], result["stop_reason"], result["delivery"]) == ("committed", "review_unavailable", "partial")
+    view = request_answer(app, session, result["request_id"])
+    assert (view["status"], view["blocks"], len(view["products"])) == ("review_incomplete", [], 1)
+    assert view["products"][0].startswith("result:") and view["body"].startswith("计算已完成，分析审核未完成。")
+    assert "10/20/30" not in view["body"], "未经审核的正文不可见"
+    assert purposes(app, session) == AUDITED and result["executions"] == 1, "实际派发一次，无自动复审或重算"
+
+
+def test_failed_review_without_eligible_products_reports_the_failure(app):
+    session = orders(app)
+    app.transport.steps[:] = [lambda body: tool("c1", "inspect", kind="source", ref="source:orders:v1", limit=10),
+                              lambda body: final("第一行金额 100 元。\n<!--claims:new-->"),
+                              lambda body: TransportError("timeout")]
+    result = submit_request(app, session, "第一行是什么")
+    assert (result["state"], result["stop_reason"], result["answer_id"]) == ("failed", "review_unavailable", None)
+    assert request_answer(app, session, result["request_id"]) is None and answer_rows(app) == 0
+    assert read_run(app, result["attempt_id"])["stage"] == "failed"
+    tail = [(event["kind"], event["payload"]) for event in read_events(app.store, session)[-2:]]
+    assert tail == [("progress", {"stage": "review_failed", "reason": "timeout"}),
+                    ("turn_ended", {"state": "failed", "reason": "review_unavailable", "detail": "timeout"})]
+
+
+def test_hard_stop_before_review_delivers_eligible_products_through_the_same_entry(app):
+    session = orders(app)
+    app.budget = Budget(max_calls=3, reserve_calls=0)
+    app.transport.steps[:] = [distribute("c1"), distribute("c2"), lambda body: final(GOOD), lambda body: final("不应发出")]
+    result = submit_request(app, session, QUESTION)
+    assert (result["state"], result["stop_reason"], result["calls"], result["executions"]) == (
+        "committed", "budget_exhausted", 3, 2)
+    view = request_answer(app, session, result["request_id"])
+    assert (view["status"], view["delivery"], view["blocks"], len(view["products"])) == ("stopped", "partial", [], 2)
+    assert "运行已停止（budget_exhausted）" in view["body"] and "10/20/30" not in view["body"]
+    assert len(app.transport.sent) == 3, "停止生效后新增派发为零"
+    assert read_run(app, result["attempt_id"])["stage"] == "committed"
+
+
+def test_cancel_order_against_commit(app):
+    session = orders(app)
+    app.hooks["before_review"] = lambda attempt: cancel_attempt(app, attempt["attempt_id"])
+    app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
+    early = submit_request(app, session, QUESTION)
+    assert (early["state"], early["stop_reason"], early["answer_id"]) == ("cancelled", "cancelled", None)
+    assert len(app.transport.sent) == 2 and answer_rows(app) == 0, "取消先生效时审核派发为零"
+    assert request_answer(app, session, early["request_id"]) is None
+    assert read_events(app.store, session)[-1]["payload"]["state"] == "cancelled"
+
+    other, seen, applied = orders(app), [], []
+    app.hooks["before_review"] = lambda attempt: seen.append(attempt["attempt_id"])
+
+    def late_reply(body):  # 审核回包在途时取消到达
+        applied.append(cancel_attempt(app, seen[0]))
+        return verdict("b1")
+
+    app.transport.steps[:] = [distribute("d1"), lambda body: final(GOOD), late_reply]
+    late = submit_request(app, other, QUESTION)
+    assert applied == [{"attempt_id": seen[0], "state": "cancelled", "applied": True, "answer_id": None}]
+    assert (late["state"], late["answer_id"]) == ("cancelled", None)
+    assert purposes(app, other) == AUDITED, "在途回报按原尝试记录，但不取得提交资格"
+    assert answer_rows(app) == 0 and request_answer(app, other, late["request_id"]) is None
+
+    third = orders(app)
+    app.hooks["before_review"] = None
+    app.hooks["before_commit"] = lambda attempt: cancel_attempt(app, attempt["attempt_id"])
+    app.transport.steps[:] = [distribute("e1"), lambda body: final(GOOD), lambda body: verdict("b1")]
+    reviewed = submit_request(app, third, QUESTION)
+    assert (reviewed["state"], reviewed["answer_id"]) == ("cancelled", None) and answer_rows(app) == 0
+
+    fourth = orders(app)
+    app.hooks.clear()
+    app.transport.steps[:] = [distribute("f1"), lambda body: final(GOOD), lambda body: verdict("b1")]
+    done = submit_request(app, fourth, QUESTION)
+    sent = len(app.transport.sent)
+    repeat = cancel_attempt(app, done["attempt_id"])
+    assert repeat == {"attempt_id": done["attempt_id"], "state": "committed", "applied": False,
+                      "answer_id": done["answer_id"]}, "提交先成功：之后的取消只返回同一正式身份"
+    assert cancel_attempt(app, done["attempt_id"]) == repeat
+    assert answer_rows(app) == 1 and len(app.transport.sent) == sent
+    assert request_answer(app, fourth, done["request_id"])["answer_id"] == done["answer_id"]
+
+
+def test_lost_notification_reads_back_the_same_identity(app):
+    session = orders(app)
+
+    def lost(attempt):
+        raise RuntimeError("提交通知丢失")
+
+    app.hooks["after_commit"] = lost
+    app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
+    with pytest.raises(RuntimeError):
+        submit_request(app, session, QUESTION, request_id="req_lost")
+    state = request_state(app, "req_lost")
+    view = request_answer(app, session, "req_lost")
+    assert (state["state"], view["answer_id"]) == ("committed", state["answer_id"])
+    assert "10/20/30" in view["body"] and read_run(app, state["attempt_id"])["stage"] == "committed"
+
+    app.hooks.clear()
+    sent = len(app.transport.sent)
+    resent = submit_request(app, session, QUESTION, request_id="req_lost")
+    assert (resent["attempt_id"], resent["answer_id"]) == (state["attempt_id"], state["answer_id"])
+    assert len(app.transport.sent) == sent and answer_rows(app) == 1, "重送零新增派发、零第二份答复"
+    with pytest.raises(Conflict):
+        submit_request(app, session, "换个问法", request_id="req_lost")
+    assert session_answers(app, session) == [{**session_answers(app, session)[0], "answer_id": view["answer_id"]}]
+
+
+def test_commit_storage_failure_keeps_the_candidate_internal(app, monkeypatch):
+    def broken(store, answer, expected_state):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(_publish, "commit_answer", broken)
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
+    result = submit_request(app, session, QUESTION)
+    assert (result["state"], result["stop_reason"], result["answer_id"]) == ("failed", "commit_failed", None)
+    assert request_answer(app, session, result["request_id"]) is None and answer_rows(app) == 0
+    facts = read_attempt(app.store, result["attempt_id"])["facts"]
+    assert facts["candidate"]["body"].startswith("金额有效 5 个"), "未提交的候选只有内部记录"
+    assert read_events(app.store, session)[-1]["payload"]["state"] == "failed"
+
+
+def test_revocation_narrows_on_the_same_review_and_redacts_on_read(app):
+    session = orders(app)
+    app.hooks["before_commit"] = lambda attempt: revoke_source(app, session, "source:orders:v1")
+    app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
+    result = submit_request(app, session, QUESTION)
+    view = request_answer(app, session, result["request_id"])
+    assert (result["state"], view["delivery"], view["blocks"], view["products"]) == ("committed", "none", [], [])
+    assert "10/20/30" not in view["body"] and "已不可读" in view["body"]
+    assert purposes(app, session) == AUDITED, "审后失效沿原审核收窄，无第二次语义审核"
+
+    other = orders(app)
+    app.hooks.clear()
+    app.transport.steps[:] = [distribute("d1"),
+                              lambda body: final("有效 5 个。[[p1]]\n\n同比是与上年同期相比。\n<!--claims:new-->"),
+                              lambda body: verdict("b1", "b2")]
+    done = submit_request(app, other, QUESTION)
+    before = request_answer(app, other, done["request_id"])
+    assert len(before["blocks"]) == 2 and before["redacted"] is False
+    revoke_source(app, other, "source:orders:v1")
+    after = request_answer(app, other, done["request_id"])
+    assert (after["answer_id"], after["redacted"], after["blocks"], after["products"]) == (before["answer_id"], True, [], [])
+    assert "有效 5 个" not in after["body"] and "同比是与上年同期" not in after["body"], "没有引用的块无法证明与失效产物无关，一并扣留"
+    assert read_run(app, done["attempt_id"])["answer_id"] == before["answer_id"]
+
+
+def test_verbatim_read_back_has_zero_audit_and_keeps_the_original_products(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
+    first = submit_request(app, session, QUESTION)
+    original = request_answer(app, session, first["request_id"])
+
+    def read_back(body):
+        assert f"answer:{original['answer_id']}" in body["messages"][-1]["content"], "视图给出可读回的正式答复"
+        return tool("r1", "inspect", kind="answer", ref=f"answer:{original['answer_id']}")
+
+    # 真实模型的做法：把旧答正文连同 [[pN]] 原样转述，声明没有新主张
+    app.transport.steps[:] = [read_back, lambda body: final(GOOD.replace("<!--claims:new-->", "<!--claims:none-->"))]
+    before = len(app.transport.sent)
+    follow = submit_request(app, session, "把刚才那份结果再给我一次")
+    assert (follow["state"], follow["review"], follow["executions"]) == ("committed", "none", 0)
+    assert follow["answer_id"] != original["answer_id"] and len(app.transport.sent) == before + 2, "读回零审核、零重算"
+    view = last_packet(app.transport.sent, "r1")
+    assert (view["answer_id"], view["body"], view["citations"]) == (
+        original["answer_id"], original["body"], original["citations"])
+    assert [item["ref"] for item in view["products"]] == original["products"]
+    again = request_answer(app, session, follow["request_id"])
+    assert (again["blocks"][0]["refs"], again["products"], again["citations"]) == (
+        original["products"], original["products"], original["citations"]), "沿用的引用对应到原产物"
+    assert again["review"] == {"state": "none", "withheld": 0} and again["redacted"] is False
+    text = read_history(app.store, session)[-1]["message"]["content"]
+    assert "[[" not in text and f"[{original['products'][0]}]" in text, "进入历史的是实际结果引用"
+
+
+def test_read_back_with_new_claims_is_audited_against_the_carried_products(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
+    first = submit_request(app, session, QUESTION)
+    original = request_answer(app, session, first["request_id"])
+    app.transport.steps[:] = [
+        lambda body: tool("r1", "inspect", kind="answer", ref=f"answer:{original['answer_id']}"),
+        lambda body: final("P75 是 30，建议下周重点看高价订单。[[p1]]\n<!--claims:new-->"),
+        lambda body: verdict("b1")]
+    second = submit_request(app, session, "结合上一答给个建议")
+    assert (second["state"], second["review"], second["executions"]) == ("committed", "passed", 0), "新建议审核一次，零重算"
+    basis = json.loads(app.transport.sent[-1]["body"]["messages"][1]["content"])
+    assert (basis["citations"], basis["evidence"][0]["id"], basis["evidence"][0]["reused"]) == (
+        {"p1": "E1"}, "E1", "此前已发布的结果，本轮按原身份读回"), "审核看到沿用的旧产物"
+    view = request_answer(app, session, second["request_id"])
+    assert (view["products"], view["citations"]) == (original["products"], original["citations"])
+
+
+def test_web_submits_reads_progress_and_reads_back_the_formal_answer(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
+    server, port = Web(app).listen(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{port}"
+        started = httpx.post(f"{base}/api/sessions/{session}/requests", json={"question": QUESTION}).json()
+        assert started["state"] == "queued" and started["attempt_id"]
+        request_id = started["request_id"]
+        state = {}
+        for _ in range(400):  # 通知只负责刷新；这里按身份回读直到终态
+            state = httpx.get(f"{base}/api/requests/{request_id}").json()
+            if state["state"] == "committed":
+                break
+            time.sleep(0.05)
+        assert (state["state"], state["review"], state["answer_id"]) == ("committed", "passed", state["answer_id"])
+        answer = httpx.get(f"{base}/api/requests/{request_id}/answer", params={"session_id": session}).json()["answer"]
+        assert answer["answer_id"] == state["answer_id"] and "10/20/30" in answer["body"]
+        run = httpx.get(f"{base}/api/runs/{state['attempt_id']}").json()
+        assert (run["stage"], run["dispatches"], run["executions"]) == ("committed", 3, 1)
+        events = httpx.get(f"{base}/api/sessions/{session}/events", params={"after": "0"}).json()
+        assert [event["kind"] for event in events][-2:] == ["answer_committed", "turn_ended"]
+        assert httpx.get(f"{base}/api/requests/{request_id}/answer").status_code == 400
+        assert httpx.post(f"{base}/api/sessions/{session}/requests", json={"question": " "}).status_code == 400
+        cancelled = httpx.post(f"{base}/api/attempts/{state['attempt_id']}/cancel").json()
+        assert (cancelled["applied"], cancelled["answer_id"]) == (False, state["answer_id"])
+    finally:
+        server.shutdown()
+        server.server_close()
