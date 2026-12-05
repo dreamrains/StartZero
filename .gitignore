@@ -11,3 +11,6 @@ __pycache__/
 *.db
 *.db-wal
 *.db-shm
+# 真实样本的证据、截图和完整冻结记录含业务数字，只保存在本地
+docs/design/evidence/2026-12-05-real-sample-*
+docs/design/evidence/*.full-local.json
