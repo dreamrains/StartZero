@@ -8,19 +8,35 @@ from data_kratos.storage import _engine
 from data_kratos.storage._engine import Store
 
 _ATTEMPT_JSON = ("attachments", "budget", "facts")
+_ATTEMPT_COLUMNS = ("attempt_id", "session_id", "request_id", "number", "state", "question", "attachments",
+                    "config_version", "credential_version", "budget", "facts", "digest", "stop_reason",
+                    "created_at", "finished_at")
 
 
 def write_attempt(store: Store, attempt: dict) -> str:
-    digest = _engine.digest_of({key: attempt[key] for key in ("request_id", "number", "question")})
+    columns = dict(zip(_ATTEMPT_COLUMNS, _values(attempt)))
     with store._write() as conn:
-        return _engine.claim(conn, "attempts", "attempt_id", digest, {
-            "attempt_id": attempt["attempt_id"], "session_id": attempt["session_id"],
-            "request_id": attempt["request_id"], "number": attempt["number"], "state": attempt["state"],
-            "question": attempt["question"], "attachments": _engine.canonical(attempt["attachments"]),
-            "config_version": attempt["config_version"], "credential_version": attempt["credential_version"],
-            "budget": _engine.canonical(attempt["budget"]), "facts": _engine.canonical(attempt["facts"]),
-            "digest": digest, "stop_reason": attempt.get("stop_reason"), "created_at": attempt["created_at"],
-            "finished_at": attempt.get("finished_at")})
+        return _engine.claim(conn, "attempts", "attempt_id", columns["digest"], columns)
+
+
+def open_attempt(store: Store, attempt: dict) -> str:
+    """请求的首个尝试唯一领取：同一请求已有尝试时返回 ``exists`` 且不写，调用方读回已有尝试。"""
+    with store._write() as conn:
+        row = conn.execute("SELECT attempt_id FROM attempts WHERE request_id = ?",
+                           [attempt["request_id"]]).fetchone()
+        if row is not None:
+            return "exists"
+        conn.execute(f"INSERT INTO attempts ({', '.join(_ATTEMPT_COLUMNS)}) VALUES ({', '.join('?' * len(_ATTEMPT_COLUMNS))})",
+                     _values(attempt))
+    return "applied"
+
+
+def _values(attempt: dict) -> list:
+    return [attempt["attempt_id"], attempt["session_id"], attempt["request_id"], attempt["number"], attempt["state"],
+            attempt["question"], _engine.canonical(attempt["attachments"]), attempt["config_version"],
+            attempt["credential_version"], _engine.canonical(attempt["budget"]), _engine.canonical(attempt["facts"]),
+            _engine.digest_of({key: attempt[key] for key in ("request_id", "number", "question")}),
+            attempt.get("stop_reason"), attempt["created_at"], attempt.get("finished_at")]
 
 
 def read_attempt(store: Store, attempt_id: str) -> dict | None:
@@ -31,7 +47,7 @@ def read_attempt(store: Store, attempt_id: str) -> dict | None:
 
 def update_attempt(store: Store, attempt_id: str, changes: dict, expected_state: str | None = None) -> str:
     """条件写入：``expected_state`` 给出时只有当前状态仍相等才生效。返回 applied 或 changed。"""
-    unknown = set(changes) - set(_ATTEMPT_COLUMNS)
+    unknown = set(changes) - {"state", "facts", "budget", "attachments", "stop_reason", "finished_at"}
     if unknown:
         raise ValueError(f"未知的尝试字段：{sorted(unknown)}")
     with store._write() as conn:
@@ -43,9 +59,6 @@ def update_attempt(store: Store, attempt_id: str, changes: dict, expected_state:
         tail = [attempt_id] + ([expected_state] if expected_state is not None else [])
         cursor = conn.execute(sql, [*params, *tail])
     return "applied" if cursor.rowcount else "changed"
-
-
-_ATTEMPT_COLUMNS = {"state", "facts", "budget", "attachments", "stop_reason", "finished_at"}
 
 
 def request_attempts(store: Store, request_id: str) -> list[dict]:
@@ -63,13 +76,13 @@ def _attempt(row) -> dict:
     return attempt
 
 
-def append_history(store: Store, session_id: str, attempt_id: str, request_id: str, messages: list[dict]) -> None:
-    """规范历史按实际发生顺序追加；一次工具调用与其全部回包作为一组写入。"""
+def append_history(store: Store, session_id: str, attempt_id: str, request_id: str, messages: list[dict]) -> list[int]:
+    """规范历史按实际发生顺序追加；一次工具调用与其全部回包作为一组写入。返回各消息的行号。"""
     with store._write() as conn:
-        conn.executemany(
+        return [conn.execute(
             "INSERT INTO history(session_id, attempt_id, request_id, role, payload, created_at) VALUES (?,?,?,?,?,?)",
-            [(session_id, attempt_id, request_id, message["role"], _engine.canonical(message), _engine.now())
-             for message in messages])
+            [session_id, attempt_id, request_id, message["role"], _engine.canonical(message), _engine.now()]).lastrowid
+            for message in messages]
 
 
 def read_history(store: Store, session_id: str, after_seq: int = 0) -> list[dict]:

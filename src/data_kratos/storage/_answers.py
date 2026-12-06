@@ -48,10 +48,10 @@ def commit_answer(store: Store, answer: dict, expected_state: str) -> str:
 
 
 def list_session_answers(store: Store, session_id: str, limit: int = 5) -> list[dict]:
-    """会话内最近的正式答复及其原问，供续问按身份定位。"""
+    """会话内最近的正式答复及其原问，供续问按身份定位；``asked_at`` 是请求提出的时刻，供界面排列回合。"""
     with store._read() as conn:
         rows = conn.execute(
-            "SELECT a.answer_id, a.request_id, a.status, a.delivery, a.created_at,"
+            "SELECT a.answer_id, a.request_id, a.status, a.delivery, a.created_at, r.created_at AS asked_at,"
             " json_extract(r.payload, '$.question') AS question"
             " FROM answers a JOIN requests r ON r.request_id = a.request_id"
             " WHERE a.session_id = ? ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?",

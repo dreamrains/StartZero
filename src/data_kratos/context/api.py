@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import json
+
+from data_kratos.contracts.codec import compact
+from data_kratos.contracts.errors import KratosError
 from data_kratos.evidence.read_api import authorized_history, session_answers
-from data_kratos.sources.read_api import list_sources
+from data_kratos.sources.read_api import check_read_access, list_sources
 from data_kratos.storage.api import read_history, session_cards
 
-__all__ = ["build_model_view", "system_prompt", "with_notices", "parse_candidate",
+__all__ = ["build_model_view", "model_view", "system_prompt", "with_notices", "parse_candidate",
            "CLAIM_NONE", "CLAIM_NEW", "NOTICE_PREFIX"]
 
 CLAIM_NONE = "<!--claims:none-->"
 CLAIM_NEW = "<!--claims:new-->"
 NOTICE_PREFIX = "[系统提示] "
+CONVERGED_ROWS = 10
 
 _RULES = """你是本机的数据分析助手，为用户读取已授权的表并作答。
 
@@ -27,7 +32,7 @@ _RULES = """你是本机的数据分析助手，为用户读取已授权的表�
 
 成文
 - 最终答复用 Markdown，先给所求结果，再给理解它所需的口径与限制。需要表或图时先让计算产出，再引用。
-- 引用计算产物时在相应位置写 [[p1]] 这样的作者引用（p1 是回包里的 product_ref）。差值、比例、百分比等派生值必须先用 run_analysis 算出并登记，再引用登记结果。
+- 引用计算产物时在相应位置写 [[p1]] 这样的作者引用（p1 是回包里的 product_ref）。不要把回包里的 ref（如 result:... 或 source:...）原样写进答复：那样写不会把表或图附到答复上，用户看不到也下载不了。差值、比例、百分比等派生值必须先用 run_analysis 算出并登记，再引用登记结果。
 - 最后一行单独写主张声明：基于数据形成了新的数值、解释或建议（包括引用计算结果的陈述）时写 <!--claims:new-->；只有纯概念、通用说明、方案类答复，或原样转述已保存的正式答复及其产物而不新增解释时，才写 <!--claims:none-->。"""
 
 
@@ -36,30 +41,96 @@ def system_prompt() -> str:
 
 
 def build_model_view(app, session_id: str, attempt: dict) -> dict:
-    """系统内容、近期规范历史和当前原问；可读取来源以确切版本的简明概况随原问给出。
+    """本轮的系统内容与当前消息：原问，或确认后的用户答复。
 
-    早先正式答复进入历史时，作者引用已换成实际结果引用，续问可按原身份读取。
-    历史先经当前授权投影：已撤销读取的来源所影响的内容不再进入视图。
+    当前消息进入规范历史；可读来源、可读回答复等待答概况不写进历史，由每次派发的 ``model_view`` 按当时权限渲染。
     确认后恢复的尝试以用户的确认答复为当前消息，原问已在历史里。
     """
-    messages = [row["message"] for row in authorized_history(app.store, session_id, read_history(app.store, session_id))]
-    sources = [item for item in list_sources(app.store, session_id) if item["readable"]]
-    answers, pending = session_answers(app.store, session_id), session_cards(app.store, session_id)
     resume = attempt["facts"].get("resume")
-    question = resume_text(resume) if resume else attempt["question"]
+    return {"system": system_prompt(),
+            "current": {"role": "user", "content": resume_text(resume) if resume else attempt["question"]}}
+
+
+def model_view(app, session_id: str, current_seq: int, converge: bool = False) -> list[dict]:
+    """一次派发的消息：当前授权下的规范历史投影，当前消息带上此刻可读的来源、可读回的答复与待答的卡。
+
+    ``converge`` 是基础收敛：近期活动窗口之前已闭合的长回包改为真实预览加原引用，工具调用及其对应返回仍成对。
+    最近几次按需读取属于当前工作，原样保留——模型正是要读这些行。
+    """
+    notes = context_notes(app, session_id)
+    history = authorized_history(app.store, session_id, read_history(app.store, session_id))
+    recent = _recent(history) if converge else set()
+    view = []
+    for row in history:
+        message = row["message"]
+        if converge and message.get("role") == "tool" and row["seq"] not in recent:
+            message = _shortened(message)
+        if row["seq"] == current_seq:
+            message = {**message, "content": message["content"] + notes}
+        view.append(message)
+    return view
+
+
+RECENT_PAGES = 2  # 收敛时原样保留的最近按需读取：刚读的一页和随后翻到的一页
+
+
+def _recent(history: list[dict]) -> set[int]:
+    """近期活动窗口：最近几次可缩短的长回包在历史里的位置。"""
+    long_packets = [row["seq"] for row in history
+                    if row["message"].get("role") == "tool" and _is_long(row["message"])]
+    return set(long_packets[-RECENT_PAGES:])
+
+
+def _is_long(message: dict) -> bool:
+    try:
+        packet = json.loads(message.get("content") or "")
+    except ValueError:
+        return False
+    rows = packet.get("rows") if isinstance(packet, dict) else None
+    return isinstance(rows, list) and len(rows) > CONVERGED_ROWS and isinstance(packet.get("ref"), str)
+
+
+def _shortened(message: dict) -> dict:
+    """已闭合的长回包改为真实预览：只留前若干行并注明省略，完整结果仍按原引用读取。"""
+    if not _is_long(message):
+        return message
+    packet = json.loads(message["content"])
+    rows = packet["rows"]
+    packet = {**packet, "rows": rows[:CONVERGED_ROWS], "returned": CONVERGED_ROWS, "converged": {
+        "omitted": len(rows) - CONVERGED_ROWS,
+        "note": f"本次只带了前 {CONVERGED_ROWS} 行；完整结果用 inspect(kind=\"result\") 按上面的 ref 读取"}}
+    return {**message, "content": compact(packet)}
+
+
+def context_notes(app, session_id: str) -> str:
+    """随当前消息给出的概况：早先正式答复进入历史时作者引用已换成实际结果引用，续问可按原身份读取。"""
+    sources = [item for item in list_sources(app.store, session_id) if item["readable"]]
+    answers = session_answers(app.store, session_id)
+
+    def offered(card: dict) -> bool:  # 卡上的题目是模型据数据写的：绑定的来源版仍可读时才提示
+        return all(_readable(app.store, session_id, binding["source_id"]) for binding in card["bindings"])
+
+    pending = [card for card in session_cards(app.store, session_id) if offered(card)]
+    notes = ""
     if sources:
-        lines = [f"- {item['name']}：{item['ref']}，{item['row_count']} 行，列：{', '.join(item['columns'])}"
-                 for item in sources]
-        question += "\n\n[当前可读取的来源]\n" + "\n".join(lines)
+        notes += "\n\n[当前可读取的来源]\n" + "\n".join(
+            f"- {item['name']}：{item['ref']}，{item['row_count']} 行，列：{', '.join(item['columns'])}" for item in sources)
     if answers:
-        question += ("\n\n[可按身份读回的正式答复]\n" + "\n".join(
+        notes += ("\n\n[可按身份读回的正式答复]\n" + "\n".join(
             f"- answer:{item['answer_id']}（问：{item['question'][:40]}）" for item in answers))
     if pending:
-        question += ("\n\n[仍在等待用户确认的问题]\n" + "\n".join(
+        notes += ("\n\n[仍在等待用户确认的问题]\n" + "\n".join(
             f"- card:{card['card_id']}（问：{card['questions'][0]['question'][:40]}）尚未答复，不要重复提问"
             for card in pending))
-    current = {"role": "user", "content": question}
-    return {"system": system_prompt(), "current": current, "messages": messages + [current]}
+    return notes
+
+
+def _readable(store, session_id: str, source_id: str) -> bool:
+    try:
+        check_read_access(store, session_id, source_id)
+        return True
+    except KratosError:
+        return False
 
 
 def resume_text(resume: dict) -> str:

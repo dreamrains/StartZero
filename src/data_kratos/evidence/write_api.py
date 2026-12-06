@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from time import time
+
 from data_kratos.contracts.ids import result_ref
 from data_kratos.storage.api import put_artifact, read_execution, read_result, register_execution_result
 
@@ -11,7 +13,7 @@ PREVIEW_ROWS = 10
 
 
 def register_result(store, execution: dict, results: list[dict],
-                    artifacts: dict[str, bytes] | None = None) -> dict:
+                    artifacts: dict[str, bytes] | None = None, clock=None) -> dict:
     """``results`` 每项带 ``name``、``kind``、``data``（原件字节）、``depends``（源版身份）、``parents``、``meta``。
 
     ``artifacts`` 是随回执留存但不作为产物的原件（代码、诊断等）。原件先落盘，回执与成员同一事务登记；
@@ -25,9 +27,11 @@ def register_result(store, execution: dict, results: list[dict],
             "depends": list(item.get("depends") or ()), "parents": list(item.get("parents") or ()),
             "meta": item["meta"]})
     register_execution_result(store, execution, prepared)
+    registered_at = (clock or time)()  # 登记事务提交的时刻：运行据它裁决准时还是晚到，不看回包何时返回
     packet = short_packet(read_execution(store, execution["execution_id"]),
                           [read_result(store, item["result_id"]) for item in prepared])
     packet["artifact_shas"] = {name: put_artifact(store, data) for name, data in (artifacts or {}).items()}
+    packet["registered_at"] = registered_at
     return packet
 
 
@@ -53,6 +57,11 @@ def short_packet(execution: dict, records: list[dict]) -> dict:
         elif kind == "value":
             entry.update(kind="value", label=meta.get("label"), value=meta.get("value"),
                          unit=meta.get("unit"), scope=meta.get("scope"))
+            if meta.get("unit_declared"):  # 模型声明的单位在来源说明和用户口径里都没有依据：按未知登记，声明留在回执
+                entry.update(unit_declared=meta["unit_declared"],
+                             unit_note="来源说明和用户口径都没有给出这个单位，单位按未知登记")
+            if meta.get("denominator"):
+                entry["denominator"] = meta["denominator"]
         elif kind == "summary":
             entry.update(kind="summary", title=meta.get("title"), stats=meta.get("stats"), scope=meta.get("scope"))
         else:

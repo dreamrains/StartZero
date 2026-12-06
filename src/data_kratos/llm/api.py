@@ -4,24 +4,25 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Iterator, Protocol
+from typing import Callable, Iterator, Protocol
 
 from data_kratos.llm import _count, _wire
 from data_kratos.llm._config import (GLM_5_3_FLASH, PRESET, PROTOCOL, ModelProfile, ResolvedConfig,
-                                     Unconfigured, default_config_dir, profile_for, resolve_config,
-                                     settings_status, test_and_save)
+                                     Unconfigured, default_config_dir, describe, profile_for, resolve_config,
+                                     restore, settings_status, test_and_save)
 from data_kratos.llm._http import HttpTransport
 from data_kratos.llm._replay import ScriptedTransport, sse
 
 __all__ = ["Transport", "HttpTransport", "ScriptedTransport", "sse", "ModelRequest", "ModelReply",
            "ToolCall", "WireRecord", "ResolvedConfig", "ModelProfile", "Unconfigured",
            "PRESET", "PROTOCOL", "GLM_5_3_FLASH", "profile_for", "default_config_dir",
-           "resolve_config", "settings_status", "test_and_save", "stream_request",
+           "resolve_config", "describe", "restore", "settings_status", "test_and_save", "stream_request",
            "count_input", "assess_capacity"]
 
 
 class Transport(Protocol):
-    def send(self, url: str, body: bytes, headers: dict) -> Iterator[bytes]: ...
+    def send(self, url: str, body: bytes, headers: dict, cancelled: Callable[[], bool] | None = None
+             ) -> Iterator[bytes]: ...
 
 
 ToolCall = _wire.ToolCall
@@ -57,8 +58,9 @@ class ModelReply:
         return self.termination in _wire.COMPLETE_FINISH
 
 
-def stream_request(request: ModelRequest, config: ResolvedConfig,
-                   transport: Transport | None = None) -> ModelReply:
+def stream_request(request: ModelRequest, config: ResolvedConfig, transport: Transport | None = None,
+                   cancelled: Callable[[], bool] | None = None) -> ModelReply:
+    """``cancelled`` 是运行给出的中止信号：在途传输收到后关闭，并如实回报为取消。"""
     transport = transport or HttpTransport()
     body, record = _wire.build_body(
         request.messages, request.tools, model=config.model, max_tokens=request.max_tokens,
@@ -66,7 +68,7 @@ def stream_request(request: ModelRequest, config: ResolvedConfig,
     headers = {"Authorization": f"Bearer {config.credential}", "Content-Type": "application/json",
                "Accept": "text/event-stream"}
     try:
-        outcome = _wire.parse_sse(transport.send(config.endpoint, body, headers))
+        outcome = _wire.parse_sse(transport.send(config.endpoint, body, headers, cancelled))
     except _wire.HttpStatusError as error:
         return ModelReply(error.kind, detail=f"HTTP {error.status}：{error.detail[:200]}", wire=record)
     except _wire.TransportError as error:

@@ -13,7 +13,7 @@ __all__ = ["Store", "count_sessions", "create_session", "write_request", "read_r
            "list_session_sources", "write_source_authorization", "read_source_authorization",
            "write_source_description", "read_source_description",
            "register_execution_result", "read_execution", "read_result", "list_attempt_results",
-           "write_attempt", "read_attempt", "update_attempt", "request_attempts",
+           "write_attempt", "open_attempt", "read_attempt", "update_attempt", "request_attempts",
            "append_history", "read_history", "append_event", "read_events",
            "write_model_call", "list_model_calls",
            "commit_answer", "read_answer", "read_request_answer", "list_session_answers",
@@ -34,6 +34,7 @@ read_execution = _evidence.read_execution
 read_result = _evidence.read_result
 list_attempt_results = _evidence.list_attempt_results
 write_attempt = _run.write_attempt
+open_attempt = _run.open_attempt
 read_attempt = _run.read_attempt
 update_attempt = _run.update_attempt
 request_attempts = _run.request_attempts

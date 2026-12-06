@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from data_kratos.contracts.errors import KratosError
 
 PROTOCOL = "openai-chat-completions"
+LEGACY_FIELDS = ("MODEL_ID", "API_BASE", "API_KEY")  # 显式开发来源只读这三项
 
 
 @dataclass(frozen=True)
@@ -118,15 +119,21 @@ def _check_reasoning(model: str, value: str) -> str:
 
 
 def read_legacy_env(path: Path) -> dict:
-    """只读旧项目 ``.env`` 的三项联调字段，不插值、不回写。"""
+    """只读旧项目 ``.env`` 已获准的三项联调字段，不插值、不回写；文件里的其他字段即使存在也不读。"""
     values = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         name, _, value = line.partition("=")
-        values[name.strip().removeprefix("export ").strip()] = value.strip().strip('"').strip("'")
+        name = name.strip().removeprefix("export ").strip()
+        if name in LEGACY_FIELDS:
+            values[name] = value.strip().strip('"').strip("'")
     return values
+
+
+def _key_version(key: str) -> str:
+    return "explicit:" + sha256(key.encode()).hexdigest()[:12]
 
 
 def resolve_config(config_dir: Path, legacy_env: Path | None = None) -> ResolvedConfig:
@@ -135,15 +142,14 @@ def resolve_config(config_dir: Path, legacy_env: Path | None = None) -> Resolved
         if not legacy_env.exists():
             raise Unconfigured("explicit_missing_file", f"显式开发来源不存在：{legacy_env}")
         env = read_legacy_env(legacy_env)
-        missing = [name for name in ("MODEL_ID", "API_BASE", "API_KEY") if not env.get(name)]
+        missing = [name for name in LEGACY_FIELDS if not env.get(name)]
         if missing:
             raise Unconfigured("explicit_incomplete", f"显式开发来源缺：{', '.join(missing)}")
         model = env["MODEL_ID"].removeprefix("openai/")
         return ResolvedConfig(
-            "explicit", "zhipu", PROTOCOL, _check_url(env["API_BASE"]), model,
-            _check_reasoning(model, env.get("MAIN_REASONING_EFFORT", "")), env["API_KEY"],
+            "explicit", "zhipu", PROTOCOL, _check_url(env["API_BASE"]), model, "", env["API_KEY"],
             "explicit:" + sha256(f"{env['API_BASE']}|{model}".encode()).hexdigest()[:12],
-            "explicit:" + sha256(env["API_KEY"].encode()).hexdigest()[:12], profile_for(model))
+            _key_version(env["API_KEY"]), profile_for(model))
 
     settings_path = _settings_path(config_dir)
     if settings_path.exists():
@@ -163,6 +169,50 @@ def resolve_config(config_dir: Path, legacy_env: Path | None = None) -> Resolved
                               saved["credential_ref"], profile_for(model))
 
     raise Unconfigured("not_configured", "尚未配置模型连接，请在设置页测试并保存")
+
+
+def describe(config: ResolvedConfig) -> dict:
+    """请求开始时固定的连接、模型、推理设置与版本标识，不含凭据。"""
+    return {"source": config.source, "provider": config.provider, "protocol": config.protocol,
+            "base_url": config.base_url, "model": config.model, "reasoning_effort": config.reasoning_effort,
+            "config_version": config.config_version, "credential_version": config.credential_version,
+            "profile": asdict(config.profile)}
+
+
+def restore(descriptor: dict, config_dir: Path, legacy_env: Path | None) -> ResolvedConfig:
+    """按请求开始时的固定记录重建配置；凭据按原引用重新取得。
+
+    原凭据已不可取得或已被更换时反馈凭据不可用，不在同一请求里换用新 Key 或别的连接。
+    """
+    saved = descriptor["source"] == "saved"
+    version = descriptor["credential_version"]
+    key = _stored_credential(config_dir, version) if saved else _explicit_credential(legacy_env)
+    if not key or (not saved and _key_version(key) != version):
+        raise Unconfigured("credential_unavailable", "该请求固定的凭据已不可取得，未换用其他凭据")
+    return ResolvedConfig(descriptor["source"], descriptor["provider"], descriptor["protocol"],
+                          descriptor["base_url"], descriptor["model"], descriptor["reasoning_effort"], key,
+                          descriptor["config_version"], version, _profile(descriptor["profile"]))
+
+
+def _profile(data: dict) -> ModelProfile:
+    return ModelProfile(**{**data, "reasoning_levels": tuple(data["reasoning_levels"])})
+
+
+def _stored_credential(config_dir: Path, credential_ref: str) -> str:
+    path = _credentials_path(config_dir)
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get(credential_ref) or ""
+    except (OSError, ValueError):
+        return ""
+
+
+def _explicit_credential(legacy_env: Path | None) -> str:
+    if legacy_env is None or not legacy_env.exists():
+        return ""
+    try:
+        return read_legacy_env(legacy_env).get("API_KEY") or ""
+    except (OSError, ValueError):
+        return ""
 
 
 def settings_status(config_dir: Path, legacy_env: Path | None = None) -> dict:

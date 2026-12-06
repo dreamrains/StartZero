@@ -315,12 +315,14 @@ def test_mb03_cancel_first_then_commit_first_with_a_lost_notification(app, data_
     app.hooks.clear()
     app.hooks["after_commit"] = lost
     app.transport.steps[:] = analyse_orders()
-    with pytest.raises(RuntimeError):
-        submit_request(app, other, ORDERS_QUESTION, request_id="req_commit")
+    # 提交先成功、通知丢失：按请求身份读回同一正式答复，没有第二次写入
+    committed = submit_request(app, other, ORDERS_QUESTION, request_id="req_commit")
     app.hooks.clear()
     state = request_state(app, "req_commit")
     view = request_answer(app, other, "req_commit")
-    assert (state["state"], view["answer_id"], state["answer_id"]) == ("committed", view["answer_id"], view["answer_id"])
+    assert (committed["state"], committed["answer_id"], state["answer_id"]) == (
+        "committed", view["answer_id"], view["answer_id"])
+    assert [call["attempt_id"] == state["attempt_id"] for call in list_model_calls(app.store, other)] == [True] * 3, "记录归原尝试"
     table = next(ref for ref in view["products"] if ref.endswith(":orders"))
     file = result_file(app, other, table, "csv")
     table_view = read_members(app.store, other, table)

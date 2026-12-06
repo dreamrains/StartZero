@@ -14,16 +14,18 @@ STORAGE_OPS = {
     "app": {"Store"},
     "runtime": {"Store", "create_session", "count_sessions", "write_request", "read_request",
                 "list_requests", "put_artifact",
-                "write_attempt", "read_attempt", "update_attempt", "request_attempts",
+                "write_attempt", "open_attempt", "read_attempt", "update_attempt", "request_attempts",
                 "append_history", "read_history", "append_event", "read_events",
                 "write_model_call", "list_model_calls", "commit_answer", "read_request_answer",
-                "write_card", "read_card", "find_card", "answer_card", "supersede_card", "cancel_card"},
+                "write_card", "read_card", "find_card", "answer_card", "supersede_card", "cancel_card",
+                "read_source_description", "read_source"},
     "read": {"read_attempt", "read_events", "read_answer", "read_request_answer", "read_history", "read_card"},
     "context": {"read_history", "session_cards"},
     "sources": SOURCE_OPS,
     "evidence": {"put_artifact", "get_artifact", "register_execution_result", "read_execution",
                  "read_result", "list_attempt_results", "read_answer", "read_request_answer",
-                 "list_session_answers", "read_card"},
+                 "list_session_answers", "read_card", "read_attempt", "read_source", "read_source_description",
+                 "read_source_authorization", "read_history"},
 }
 
 PUBLIC_ENTRIES = {

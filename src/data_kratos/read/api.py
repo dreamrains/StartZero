@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from data_kratos.contracts.errors import Unavailable
+from data_kratos.contracts.errors import KratosError, Unavailable
 from data_kratos.evidence.read_api import (answer_view, download, read_members, request_answer_view,
                                           session_answers as _session_answers)
-from data_kratos.sources.read_api import detail, list_sources, read_version
+from data_kratos.sources.read_api import check_read_access, detail, list_sources, read_version
 from data_kratos.storage.api import read_attempt, read_card, read_events
 
 __all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
@@ -79,7 +79,10 @@ def session_answers(app, session_id: str) -> list[dict]:
 
 
 def pending_card(app, attempt_id: str) -> dict | None:
-    """仍待答的卡的公开内容：题目、选项与绑定的来源版；没有待答卡时为 None。"""
+    """仍待答的卡的公开内容：题目、选项与绑定的来源版；没有待答卡时为 None。
+
+    卡上的题目与选项是模型据数据写的。绑定的来源版已撤销读取时不再披露它们，只给卡身份、真实状态与原因。
+    """
     attempt = read_attempt(app.store, attempt_id)
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
@@ -87,9 +90,20 @@ def pending_card(app, attempt_id: str) -> dict | None:
     card = read_card(app.store, card_id) if card_id else None
     if card is None or card["state"] != "pending":
         return None
-    return {"card_id": card["card_id"], "attempt_id": card["attempt_id"], "request_id": card["request_id"],
-            "questions": card["questions"], "subjects": [item["ref"] for item in card["bindings"]],
-            "created_at": card["created_at"]}
+    return {**card_public(app, card, attempt["session_id"]), "attempt_id": card["attempt_id"],
+            "request_id": card["request_id"], "created_at": card["created_at"]}
+
+
+def card_public(app, card: dict, session_id: str) -> dict:
+    """卡按绑定来源的当前授权给出的公开内容：仍可读时是题目、选项与来源引用，否则是定位信息与不可用原因。"""
+    try:
+        for binding in card["bindings"]:
+            check_read_access(app.store, session_id, binding["source_id"])
+    except KratosError as error:
+        return {"card_id": card["card_id"], "available": False,
+                "reason": getattr(error, "reason", None) or "unavailable"}
+    return {"card_id": card["card_id"], "available": True, "questions": card["questions"],
+            "subjects": [item["ref"] for item in card["bindings"]]}
 
 
 def session_events(app, session_id: str, after_seq: int = 0) -> list[dict]:
