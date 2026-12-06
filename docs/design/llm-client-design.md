@@ -152,6 +152,8 @@ GLM-5.3-Flash 在已验证的官方托管端点、流式 Chat Completions 和文
 
 [首条链方案](first-runnable-chain.md#真实模型何时接入) · [运行控制 PRD](../product/execution-and-control.md#排队停止和恢复)
 
+V0.2 的短回包 A/B、方法 A/B 和三项提前复验，从已签收的 Windows `80289f4` 及已核配置起步。切换配置来源前核同模型和同有效参数。提前复验与正式 Excel 校准分别记录实际配置和派发。 [开发顺序](v0.2-development-plan.md#三个开工时点) · [提前复验用例](v0.2-development-design.md#三项提前复验用例与判据)
+
 ## 待讨论的取舍
 
 - **适配库。** 按获准 Provider 的实际协议选择原生 SDK 或通用库，以实际传参、终止、重试及取消的回放和真实调用见证为准。

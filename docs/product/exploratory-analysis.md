@@ -80,6 +80,8 @@
 
 核全量分组末项、非空计数与行数差异、空桶与真实零、完整周与末期不完整、重叠日历、单位未知及六源各自交付。
 
+V0.2 基础探索覆盖全部所选数值列的分布和全部所求基础分组。V0.3 联验多来源和对齐，V0.4 承接复杂时序、分组、漏斗、Cohort 及贡献分解。 [版本归属](roadmap.md#十份-prd-的功能归属) · [V02-10 设计](../design/v0.2-development-design.md#v02-03-与-v02-10-探索和两期比较)
+
 [VP 原例](../traceability/vp.md) · [CP 原例](../traceability/cp.md) · [原能力对照](../traceability/capabilities.md) · [首条链的独立预期](../design/module-design.md#71-输入与独立预期)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)

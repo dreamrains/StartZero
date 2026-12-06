@@ -89,6 +89,8 @@
 
 核远距返回、独立咨询、新版有无前序、压缩保有效修订、纯改写零重算、卡冷恢复、父删子读、后续撤权与文件一致。
 
+V0.2 留存含转题、远距回指、同值异源和窗口修订的闭合历史。V0.3 先验跨会话绑定和两类撤权，再用同一真实历史做原文与前段压缩对照，联验分支、冷恢复和明确复用。 [V0.3 验收顺序](roadmap.md#v03-验收顺序)
+
 [原 C01—C12](../traceability/conversation-cases.md) · [CP-AC36](../traceability/cp.md) · [会话设计](../design/module-design.md#5-会话运行上下文与客户端)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)

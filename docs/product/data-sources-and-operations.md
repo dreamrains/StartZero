@@ -111,6 +111,8 @@ V0.2 将成功上传并完成入库的分析文件保存到当前本机用户的
 
 核不同会话同名源、同名换版失败、缺依赖、空与非法预览、个人文件重启读回与跨会话引入、清洗真实计数、多父连接与落盘、只读 SQL 和实际文件格式。
 
+V0.3 先以两工作表、两会话通过 AC-DATA-08／09，再在多源交付阶段联验 AC-DATA-03、只读 SQL 和多父落盘。 [V0.3 验收顺序](roadmap.md#v03-验收顺序)
+
 [输入与处理原能力](../traceability/capabilities.md) · [换版及确认失效 C12](../traceability/conversation-cases.md) · [证据与产物的模块设计](../design/module-design.md#3-证据的生成与流转)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)

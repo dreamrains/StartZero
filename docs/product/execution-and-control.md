@@ -111,6 +111,8 @@
 
 核默认启动、派发前拒绝、预算和停止边界、未知副作用、有效结果与日志以及重复提交。
 
+V0.2 的必要确认提前复验核原尝试和剩余预算，正式预算在真实 Excel 联调后校准。V0.3 在连续会话阶段联验 AC-RUN-02／04／08 的转向、迟到回包、未知副作用和在途输入。 [V0.2 专项设计](../design/v0.2-development-design.md#真实模型专项与观测) · [V0.3 验收顺序](roadmap.md#v03-验收顺序)
+
 [真实模型验证与失败记录](../design/functional-design.md#51-开发中的真实模型反馈) · [工具契约](../design/module-design.md#2-模型工具面) · [IC 追溯](../traceability/ic.md) · [VP 追溯](../traceability/vp.md)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)

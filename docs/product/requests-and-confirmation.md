@@ -119,6 +119,8 @@ flowchart TD
 
 首链回放一条明确不问、一条真歧义单题，以及非法结构、换版、同卡重送和原尝试续跑。多题业务混合和真实模型的完整问答准确率单独签收，真实主链顺带记录明确任务是否出现误问。
 
+V0.2 初期复用成本样本实测明确口径与未决成本范围的差别，核用户通过真实卡回复后的原尝试、剩余预算和实际净额。正式确认对照在首批真实 Excel 与独立配置接通后完成。 [提前复验与正式专项](../design/v0.2-development-design.md#三项提前复验用例与判据)
+
 [首条链的成本样例](../design/module-design.md#71-输入与独立预期) · [IC-Q03—Q06、IC-R01—R10、IC-B03—B06](../traceability/ic.md) · [待答时的独立请求 C11](../traceability/conversation-cases.md)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)

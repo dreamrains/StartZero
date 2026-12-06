@@ -1,6 +1,6 @@
 # 参考项目对照与设计讨论
 
-**状态：讨论稿 · 2026-12-04**
+**状态：讨论稿 · 2026-12-07 补首链后分期对照**
 
 对照 FreeHand、Pi、Codex、Kimi Code 和 PandasAI 的公开源码及配置文档，分析 Data Agent 当前设计中影响实际分析、交付和迭代的缺口。对照的对象是新项目文档及注明的旧实现路径。参考项目的行为提供设计依据，各项收益仍由 Data Agent 的真实场景验证。
 
@@ -37,6 +37,8 @@
 | 模型能力前提 | 首发先测 GLM 实际表现。可重复失败才同条件对照获准的更强模型，按实际失败阶段决定改模型、提示、工具返回还是方法供料。[模型对照](llm-client-design.md#截断恢复与模型对照) · [FreeHand 模型适用说明](https://github.com/microsoft/FreeHand#freehand) |
 
 附件第 3、6 项及第 1 项的首链部分已进入[三项建议](#已采纳的三项建议)。[版本路线图](../product/roadmap.md#已采纳的参考建议)维护各建议的版本归属和进入条件。[专项验收](first-runnable-chain.md#其他参考建议的承接)提供具体判据。
+
+首链后继续用 FreeHand 的模型档位对照提醒固定首发模型，用 PandasAI 的列语义要求检查真实表的字段、单位与粒度。Kimi Code 区分总窗口、独立输入上限及单次输出上限，V0.2 核字段实际生效。DeepSeek Harness 的可重建模型输入和 Pi 的历史投影用于交叉核对 V0.3 的设计，按本项目实际记录保调用与回包成对及授权读回。各项采用范围由本项目用例验证。 [FreeHand](https://github.com/microsoft/FreeHand#results) · [PandasAI](https://docs.pandas-ai.com/v3/semantic-layer/semantic-layer) · [Kimi Code](https://moonshotai.github.io/kimi-code/en/configuration/config-files#models) · [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md) · [Pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/compaction.md)
 
 ## 下一轮适合先决定的问题
 

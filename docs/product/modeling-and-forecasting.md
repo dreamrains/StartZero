@@ -66,6 +66,8 @@
 
 核有序回测与训练边界、三族默认和显式混合曲线、零值／未成熟／权重反例、留存外推未验证、分类原标签及原留出结果。
 
+V0.6 在模型解释接通后先实测两个实际模型可选时的选择和 SHAP 归属。V0.7 沿用 D1—D7 询问 D30 的缺前提样本，实际回测接通后再核观测、外推及启发带表述。 [后续版验证时点](roadmap.md#v04-至-v10-验证时点)
+
 [VP 原例](../traceability/vp.md) · [CP 原例](../traceability/cp.md) · [原能力对照](../traceability/capabilities.md)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)

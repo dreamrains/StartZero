@@ -127,6 +127,8 @@ Web 的可信图表由应用根据已登记数据及结构化图声明渲染。�
 
 核同会话实际图、CSV、刷新、选择来源错误、图或表独立失败、跨源引用、键盘及流程折叠。
 
+V0.2 初期联验 AC-CLIENT-03／04 的明确要图和既有撤权场景，实际打开图和底表下载，并核撤权后原身份与当前可用范围。V0.3 先验 AC-CLIENT-14 的精确绑定与移除来源，再在多源交付阶段完成 AC-CLIENT-11 的多父依赖和按需复现。 [V0.2 用例](../design/v0.2-development-design.md#三项提前复验用例与判据) · [V0.3 验收顺序](roadmap.md#v03-验收顺序)
+
 [VP-U05—U08](../traceability/vp.md) · [CP-AC33—AC37](../traceability/cp.md) · [原图表能力与范围](../traceability/capabilities.md)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)

@@ -143,6 +143,8 @@ flowchart TD
 
 核同值异源、坏引用邻近独立好段、数值与方法口径、原问已答全仍到截止、两次收窄各有独立缺项、保存失败和通知丢失。
 
+V0.2 核当前有效尝试、已支持的精确历史引用、未选反证和局部交付。V0.2 初期用明确要图与撤权续问核对实际交付及当前可读范围。V0.3 连续会话阶段签收完整 AC-PUB-09，V1.0 汇总完整 D12。 [V0.2 提前复验](../design/v0.2-development-design.md#三项提前复验用例与判据) · [版本归属](roadmap.md#十份-prd-的功能归属) · [V0.3 验收顺序](roadmap.md#v03-验收顺序)
+
 [CP 原例](../traceability/cp.md) · [候选审核与正式提交的模块设计](../design/module-design.md#4-分析与发布的接缝)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)

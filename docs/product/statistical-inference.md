@@ -64,6 +64,8 @@ DID现行合同（2026-10-10用户确认）：保留四格均值差中差；缺�
 
 核相关常量和空样本、完整相关矩阵、真实配对与同单位聚合、DID 四格和退化区间、归因被替代解释竞争的对照。核某一合法检验与另一未检验主张的隔离。AC-STAT-03 的四格数字为合成测试输入。
 
+V0.5 的 DID 实际执行与证据接通后，先用 AC-STAT-03 的四格和缺格样本实测方法选择、点估计、未知区间及因果措辞。 [后续版验证时点](roadmap.md#v04-至-v10-验证时点)
+
 [VP 原例](../traceability/vp.md) · [IC 原例](../traceability/ic.md) · [原能力对照](../traceability/capabilities.md)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)
