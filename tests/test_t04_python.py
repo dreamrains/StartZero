@@ -13,7 +13,8 @@ from data_kratos.analysis.api import catalog, modes
 from data_kratos.evidence.read_api import read_ref
 from data_kratos.runtime import _loop
 from data_kratos.runtime._tools import tool_definitions
-from data_kratos.runtime.api import open_session, revoke_source, submit_request, upload_source
+from data_kratos.runtime.api import (confirm_source_description, open_session, revoke_source, submit_request,
+                                     upload_source)
 from data_kratos.sources.read_api import read_version
 from data_kratos.storage.api import get_artifact, read_execution, read_history, read_result
 
@@ -48,6 +49,9 @@ def pid_alive(pid: int) -> bool:
 def test_default_entry_executes_local_python_and_registers(app):
     assert analysis.modes() == ("method", "python"), "工具声明与运行能力一致"
     session = orders(app)
+    # 设计情景：先从来源详情确认“每行一笔订单，金额为实付元”，派生值的单位“笔”在行粒度里有依据
+    confirm_source_description(app, session, "source:orders:v1", 0, {
+        "grain": "每行一笔订单", "columns": {"amount": {"meaning": "实付金额", "unit": "元"}}})
     app.transport.steps[:] = [run_python(),
                               lambda body: final("四天为 2、1、2、1，5 日和 7 日并列。[[p1]] 7 日比 6 日多 1 笔 [[p3]]\n<!--claims:new-->"),
                               lambda body: verdict("b1")]

@@ -92,10 +92,12 @@ def contract() -> dict:
             "emit_table": "emit_table(name, frame, title='', scope='', download='csv') 登记一张表，scope 写明口径",
             "emit_chart": "emit_chart(name, table, kind, x, y, title='', group=None) 按本次已登记的表声明图，kind 为 "
                           + " / ".join(_worker.CHART_KINDS),
-            "emit_value": "emit_value(name, value, unit='', label='', scope='', parents=()) 登记一个有限的 int 或 float"
-                          " 及其口径，parents 写所依据的表名",
+            "emit_value": "emit_value(name, value, unit='', label='', scope='', parents=(), denominator=None) 登记一个"
+                          "有限的 int 或 float 及其口径：parents 写所依据的表或此前已登记的值；比例另用 denominator "
+                          "写作用分母的已登记值（须非零，缺失或为 0 时该比例记为缺项）；单位只写来源说明给出的，"
+                          "来源没有给出时留空，宿主按未知登记",
             "limits": f"超时默认 {TIMEOUT_DEFAULT} 秒（可设 {TIMEOUT_MIN}—{TIMEOUT_MAX}）；表最多 {_worker.MAX_CELLS}"
-                      " 个单元格；每个结果名只能声明一次，某项声明失败不影响同次其他产物",
+                      " 个单元格，含 inf 或 nan 的表不登记；每个结果名只能声明一次，某项声明失败不影响同次其他产物",
             "citations": "登记成功的产物在回包里带 product_ref（如 p1），正文用 [[p1]] 引用；差值、比例等派生值先"
                          " emit_value 再引用"},
         "example": EXAMPLE}

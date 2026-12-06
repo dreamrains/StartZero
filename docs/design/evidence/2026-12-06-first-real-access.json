@@ -1,0 +1,423 @@
+{
+  "purpose": "真实模型沿正常应用接口的闭环见证",
+  "work_version": {
+    "note": "修复后的工作版本以逐文件摘要固定；提交前的复验记录",
+    "git_head": "392a51a",
+    "source_tree_sha256": "f9f9188d55aff1531843ce689a786d3281f8a0ed198bd50220903720583c7637",
+    "source_files": {
+      "src/data_kratos/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/__main__.py": "54cce17925fbcd573f049c6e5df128ef0417e5312e3ee71b0058e888ecf7b029",
+      "src/data_kratos/analysis/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/analysis/_methods.py": "5fb9dd5c824d461a4cbd37868a61cc87e6d6c0a82eb29df01744623c0e47951c",
+      "src/data_kratos/analysis/_python.py": "da0fcc8e7d48f07a61fb5767173460d06d292e0fc12fe06b0fab0f3e92037cee",
+      "src/data_kratos/analysis/_worker.py": "6b8c8dd1102bdab0552bc4641934c77144b758ba66e4bca97970593dfa716397",
+      "src/data_kratos/analysis/api.py": "a1310efa58fa3b243b0e385283fdb3a3365232a30098dd8314d591bebc75cd3f",
+      "src/data_kratos/app.py": "9d39e3c8fe1cfd0a3b60e064ffc9f15e2d5e762a79325bd0bfc45d3f3536619d",
+      "src/data_kratos/clients/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/clients/static/index.html": "5b4b48b5fdc66493b4dc720a7b24ce825c475c68d38953f075d49f48d1263d43",
+      "src/data_kratos/clients/web.py": "4abd2f75bf5496d6c3956c1d62c4e5b789ca178557a4e68d8c59957912a1c108",
+      "src/data_kratos/context/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/context/api.py": "c4471d508d9254515a84468f3a839236f7c9a088f3ae0b8842a1977f4cfa1bb1",
+      "src/data_kratos/contracts/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/contracts/citations.py": "1605945291c046f9dc8fc5649486cf530e6934a5672c6721d2d37dfa994b8c3f",
+      "src/data_kratos/contracts/clock.py": "bce38d3159642bbc52abf7601d8cdbf4794b70fa38b020727896265af4f34b07",
+      "src/data_kratos/contracts/codec.py": "ca7bd32145bfdb413d73a8bcba5296090023323107d25474d2a5fc932e539cdf",
+      "src/data_kratos/contracts/errors.py": "4f519d7108bd991bf8149a59ccc84e9d34347356a03669aa4053fdddb53ef4e9",
+      "src/data_kratos/contracts/ids.py": "84b51186150fc5177c5f5012ea81fa05c19f62db81a28dbfff90be5c8692c9b1",
+      "src/data_kratos/evidence/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/evidence/read_api.py": "0971e520f83e8baae9d7c544fcdff51affd15eabab4ef4ca581fe7d60766be0f",
+      "src/data_kratos/evidence/write_api.py": "8457fe7763798d8cfa29d98f84baac4fb9e06900a7d51aebbf0a5ca67247e37e",
+      "src/data_kratos/llm/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/llm/_config.py": "cb850bda24d7e21db5036cae9d4e9633f576326d04725bcb34409bfac7f7627a",
+      "src/data_kratos/llm/_count.py": "4158b0edd37747661b9dfdb408f34b98112c33edb256a9bcefa4ef2eca46d840",
+      "src/data_kratos/llm/_http.py": "1d23fa6de22882306093f81e018144c52f788856c5c4d5dd717d5e7ace1e389d",
+      "src/data_kratos/llm/_replay.py": "95872bed750cc0de8af9654fffa5acdd57e281b814c2d71ae8025e369ab29b41",
+      "src/data_kratos/llm/_wire.py": "c5435afa28deb8153ea39ee885a41dd2ea36ab941516d4777f3629220e653c30",
+      "src/data_kratos/llm/api.py": "cb7eff2f055de8b8f1867ba134386ab9d8a81c00004104a5a22f7c5dfd452a7c",
+      "src/data_kratos/llm/assets/glm-5.3-flash/chat_template.jinja": "2614a3c896d53e265f564c23701173c0049f985dacfbae79fc4bcd9f5ba083f4",
+      "src/data_kratos/llm/assets/glm-5.3-flash/manifest.json": "57ecc4b56cc0ef5267d2fbcf6a0db4483bca64067e53c47b50bf3ad6e6e2a783",
+      "src/data_kratos/llm/assets/glm-5.3-flash/tokenizer.json": "19e773648cb4e65de8660ea6365e10acca112d42a854923df93db4a6f333a82d",
+      "src/data_kratos/publication/api.py": "db754ef54f844f06466d14b8f8d446f61fe0457641970b2349e5fc8010338ad5",
+      "src/data_kratos/read/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/read/api.py": "84154f8f94bae3904d3a747ccc88b324f1ad56c1d5a83c5af6e956b15b5f5bed",
+      "src/data_kratos/runtime/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/runtime/_loop.py": "c37f4ff89bac5f5d761a7de4391242cca18d90c7577048bbc358ddee966f6882",
+      "src/data_kratos/runtime/_publish.py": "4f2d7ce7a06dd1f611cd97b2f580a74179283fc50d6998dd3584ee8ae3ba8764",
+      "src/data_kratos/runtime/_run.py": "e30fe2a954920dfd52e7026c66560c161d07cc3976d5f4b4b4b0daba6a64122b",
+      "src/data_kratos/runtime/_tools.py": "5f313ccc703837ffe8d31d5d2a055a3ead16dff527840776701aca440a42e090",
+      "src/data_kratos/runtime/api.py": "21822acab7decb5583ffb6572523056d4cc88fa805b9d399245013fb24ac880f",
+      "src/data_kratos/sources/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/sources/_table.py": "7b05ce322baeaebcaeb007746dfbc0f8c6ba8817d2d8575ad633cac4d69647ce",
+      "src/data_kratos/sources/api.py": "0c8737c6fc4e9bbf9ca64557f7468917c455dfc8d02bb040a7db2e802a819063",
+      "src/data_kratos/sources/read_api.py": "e15ac664a3abd29bd6b4c7f08d20d1d06a83890e77271fab63e1659b1474882f",
+      "src/data_kratos/storage/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/storage/_answers.py": "8335a9dbb156da6ef32bd02a840c948a977ff1a479fc9d500c22ab82e53ebdcc",
+      "src/data_kratos/storage/_artifacts.py": "03f28fe9f9ca27cd15a4843cc8ba2915bab35d49d61b0e6c43bc9b836a1cd154",
+      "src/data_kratos/storage/_cards.py": "51de5f83bc905ff8440b780d125b779ea023212014bfbac3e6c95ba9ed668cbc",
+      "src/data_kratos/storage/_engine.py": "aa7173327364cff64205e67d0252d7333e598a38fe41dfdf3268d912b6a59e8c",
+      "src/data_kratos/storage/_evidence.py": "203a0b2f9b6e9b71b2aea898c10073ba0c9dc0bef3cb4b54329c941959f6515f",
+      "src/data_kratos/storage/_run.py": "487a875666f1c63b7f4ae9a10662ff79bd63a88a80ad7086676438712d8ab241",
+      "src/data_kratos/storage/_sources.py": "e3f9e3d39b5eef98949eea6c6ba5dbb015ad10db997f1d7db62cfe1354b4cb42",
+      "src/data_kratos/storage/api.py": "f746510e2e79802098371c6c6186ba3edfd66684a39f8275116dec63e0746a14"
+    },
+    "tests_tree_sha256": "fc2e3cd6dc933ff574a61820d42a817a621ac78eaa5109f82f258b68a24da78b",
+    "tests_files": {
+      "tests/conftest.py": "f2fbf95d038550cb8f2564d924ec136cbb90226664cb8f0b11400f1fb6a875cf",
+      "tests/fixtures/ledger.csv": "4fe4a14159c926ec052dce1b0e6ce52d3aeb420cf7fffbb7ba3720b6843a9354",
+      "tests/fixtures/orders.csv": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+      "tests/import_guard.py": "a16922b297cfbf56537541d192ac9ef4b3bd656ea6738feaa43bb1b4cd32a86e",
+      "tests/import_rules.py": "657a70abd62a1a2141d97b5f5ed127d1be532587948ad225dd403abd6219ef7b",
+      "tests/test_fix_checklist.py": "dad57ad7b844ce7e1ad13ff31e6ad38ef506f6bab3ec8ac3eeb9ba502b64e287",
+      "tests/test_import_guard.py": "5de31402487f620d3581817551de494ad650678a54455f240bed29a0e8ed4b72",
+      "tests/test_t01_app.py": "54fb5c8aa0aa321e3570f154a62236200ecbb13f1e5ff0747fac8cf02b1d83be",
+      "tests/test_t01_fixtures.py": "52feb30058023547e1504855630efac49dbdca89de2971a26a34426b3f9f32b8",
+      "tests/test_t01_llm.py": "7589c950894c9fbeb1fe47f781dbe6f2f9b41165b5443bdb1073b30e3dc0dcf5",
+      "tests/test_t02_settings.py": "3ea28cb46aca92de95d93c80792ae5e648285d7f758391e7fe2cd2dc041b1aae",
+      "tests/test_t03_sources.py": "951d4445ebdbcf2e27905bd857e974dd22d43e1aa5054038d8ae062f2c293691",
+      "tests/test_t04_python.py": "41f1bcbbb5e5990ea4e6e310b878834344811d77f81f6e89a03933cf2d60f60c",
+      "tests/test_t05_evidence.py": "0909bb5a448df708d3a5147ab1f8bfdd8eb8ea2428599c622c1c56966f59385f",
+      "tests/test_t06_loop.py": "b25b509cb6d8758f1557023975bd011276406ff4b353bf7a2022cdf74728be44",
+      "tests/test_t08_files.py": "8fc37331d8992f7bd1d075eb2098c19a0cd5c7373bc08e5d0f7b08cd3222c8b5",
+      "tests/test_t09_publication.py": "5685cf2a78f4de94e0152d112b22c7f48ae73016a308f41ff347f5049f6838e8",
+      "tests/test_t11_web.py": "87d4b307a0787040b6c9dea477f7bff44256ee4b8f2167b5d224389f6ac132a8",
+      "tests/test_t12_method.py": "722823989fa397966ecbc530dc31c8f138fe4ee2bf4520b55e6ab5474a339199",
+      "tests/test_t13_confirmation.py": "7d720802456d5c1acf13ad0886b7af42c9ebfbf5971c9f07e0faf49c26672528",
+      "tests/test_t15_freeze.py": "48044a7576b82e2b0a2dd4898dc7e7558e4bdc327cf7aca4fef796ba8c8f8a99"
+    },
+    "lock_sha256": "8497fd156976bb8f4e23f53f4fc0443e86ae8ff01623b2075d661a54ac32d117",
+    "pyproject_sha256": "e59f7974c687e19459d6fdf1d4dcdbb1e568f8b791a10d8e2cb2285bb7a880e4"
+  },
+  "config": {
+    "source": "explicit",
+    "provider": "zhipu",
+    "protocol": "openai-chat-completions",
+    "base_url": "https://open.bigmodel.cn/api/paas/v4",
+    "model": "GLM-5.3-Flash",
+    "config_version": "explicit:0cc444e01386",
+    "credential_version": "explicit:…",
+    "reasoning_effort_saved": "",
+    "output_limits": {
+      "analysis": 4096,
+      "review": 4096,
+      "connection_test": 1024
+    }
+  },
+  "budget": {
+    "max_calls": 12,
+    "timeout_s": 300.0,
+    "reserve_calls": 2,
+    "warn_calls": 3,
+    "reserve_time_s": 60.0
+  },
+  "input": {
+    "filename": "orders.csv",
+    "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+    "rows": 6,
+    "columns": [
+      "order_id",
+      "order_date",
+      "amount"
+    ],
+    "description": null
+  },
+  "question": "四分位距是什么意思？",
+  "identities": {
+    "session_id": "sess_6da96da702ee",
+    "request_id": "req_dcb9a221267c",
+    "attempt_id": "att_4e4e629d7fbb",
+    "answer_id": "ans_6f4fb9d68cc4"
+  },
+  "outcome": {
+    "state": "committed",
+    "stop_reason": null,
+    "calls": 1,
+    "executions": 0,
+    "answer_id": "ans_6f4fb9d68cc4",
+    "delivery": "full",
+    "review": "none"
+  },
+  "facts": {
+    "data_seen": false,
+    "executions": 0,
+    "reused": [],
+    "descriptions": null
+  },
+  "model_calls": [
+    {
+      "call_id": "call_595773a16364",
+      "step": 1,
+      "purpose": "analysis",
+      "wire": {
+        "body_bytes": 5966,
+        "body_sha256": "8acffea7d73b04fddb9356ec8397651ba070261f884a329be989b8d1edbdfa2d",
+        "max_tokens": 4096,
+        "message_count": 2,
+        "model": "GLM-5.3-Flash",
+        "reasoning_effort": null,
+        "reasoning_effort_sent": false,
+        "stream": true,
+        "tool_count": 3
+      },
+      "capacity": {
+        "bytes_exceeded": false,
+        "bytes_target": 196608,
+        "context_tokens": 1000000,
+        "decision": "ok",
+        "input_bytes": 5966,
+        "input_tokens": 1594,
+        "limit": 895904,
+        "max_tokens": 4096,
+        "soft_exceeded": false,
+        "soft_target": 65536
+      },
+      "termination": "stop",
+      "detail": "",
+      "usage": {
+        "completion_tokens": 620,
+        "completion_tokens_details": {
+          "reasoning_tokens": 190
+        },
+        "prompt_tokens": 1594,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 2214
+      },
+      "returned_model": "glm-5.3-flash",
+      "upstream_id": "202612061819363550123de2af452b",
+      "started_at": "2026-12-06T10:19:19.363+00:00",
+      "finished_at": "2026-12-06T10:19:51.657+00:00",
+      "reply": {
+        "calls": [],
+        "text": "## 四分位距（Interquartile Range, IQR）\n\n**四分位距 = 第三四分位数 Q3 − 第一四分位数 Q1**，也就是数据中间 50% 部分的跨度。\n\n### 直观理解\n\n把数据从小到大排序后切成四等份，会得到三个分割点：\n\n- **Q1（下四分位数）**：25% 的数据落在它之下\n- **Q2（中位数）**：50% 的数据落在它之下\n- **Q3（上四分位数）**：75% 的数据落在它之下\n\nIQR 就是 Q3 和 Q1 之间的距离，描述的是\"中间那一半数据\"有多分散。\n\n### 举个例子\n\n假设 7 笔订单金额为：`10, 20, 30, 40, 50, 60, 100`\n\n- Q1 = 20，Q3 = 60\n- IQR = 60 − 20 = **40**\n\n意思是中间 50% 的订单金额分布在 40 的宽度内。\n\n### 为什么常用它\n\n1. **抗极端值（稳健性）**：最大值和最小值不影响 IQR。上面的例子中即使最大值是 10000，IQR 仍然是 40；而普通极差（最大值−最小值）会被拉到 9990。\n2. **异常值检测**：常用规则是低于 Q1 − 1.5×IQR 或高于 Q3 + 1.5×IQR 的点视为潜在异常值——这正是箱线图上\"须\"的画法依据。\n3. **比较分散程度**：在分布偏斜、有离群值的数据里，IQR 比标准差更能反映典型数据的波动。\n\n### 注意\n\n不同工具计算 Q1、Q3 的插值方法略有差异（如\"含中位数\"与\"不含中位数\"的切法），样本量小时结果可能稍有不同，跨工具对比时需留意口径。\n\n<!--claims:none-->"
+      },
+      "request_messages": [
+        {
+          "role": "system",
+          "content": "你是本机的数据分析助手，为用户读取已授权的表并作答。\n\n依据\n- 只把工具实际返回或按引用读到的内容当作数据事实；没有读取或计算过的数值不要写进答复。\n- 用户问的是数据的值、比较、分布、表或图时，必须用 run_analysis 实际计算，再依据回包作答。纯概念、方法解释或方案可以直接回答。\n- 数字、日期和结论要与回包一致；回包只是短预览时，用 inspect(kind=\"result\", ref=...) 读取需要的完整行。\n- 用户要看回之前的答复、表或图时，用 inspect(kind=\"answer\", ref=...) 按身份读回并沿用其产物，不要重算。\n\n提问\n- 只有当两个以上合理解释会实质改变口径或结论、且用户能裁定时才用 ask_user 提问；用户已明确的口径直接执行，技术问题自行修正。\n- 先完成当轮能独立完成的工作再提问，默认只问一题：写清具体问题、各选择的实际影响和可区分的选项，并用 subjects 给出涉及的确切来源引用。\n\n成文\n- 最终答复用 Markdown，先给所求结果，再给理解它所需的口径与限制。需要表或图时先让计算产出，再引用。\n- 引用计算产物时在相应位置写 [[p1]] 这样的作者引用（p1 是回包里的 product_ref）。不要把回包里的 ref（如 result:... 或 source:...）原样写进答复：那样写不会把表或图附到答复上，用户看不到也下载不了。差值、比例、百分比等派生值必须先用 run_analysis 算出并登记，再引用登记结果。\n- 最后一行单独写主张声明：基于数据形成了新的数值、解释或建议（包括引用计算结果的陈述）时写 <!--claims:new-->；只有纯概念、通用说明、方案类答复，或原样转述已保存的正式答复及其产物而不新增解释时，才写 <!--claims:none-->。"
+        },
+        {
+          "content": "四分位距是什么意思？\n\n[当前可读取的来源]\n- orders：source:orders:v1，6 行，列：order_id, order_date, amount",
+          "role": "user"
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "seq": 1,
+      "attempt_id": "att_4e4e629d7fbb",
+      "request_id": "req_dcb9a221267c",
+      "role": "user",
+      "created_at": "2026-12-06T10:19:18.798+00:00",
+      "message": {
+        "content": "四分位距是什么意思？",
+        "role": "user"
+      }
+    },
+    {
+      "seq": 2,
+      "attempt_id": "att_4e4e629d7fbb",
+      "request_id": "req_dcb9a221267c",
+      "role": "assistant",
+      "created_at": "2026-12-06T10:19:51.702+00:00",
+      "message": {
+        "content": "## 四分位距（Interquartile Range, IQR）\n\n**四分位距 = 第三四分位数 Q3 − 第一四分位数 Q1**，也就是数据中间 50% 部分的跨度。\n\n### 直观理解\n\n把数据从小到大排序后切成四等份，会得到三个分割点：\n\n- **Q1（下四分位数）**：25% 的数据落在它之下\n- **Q2（中位数）**：50% 的数据落在它之下\n- **Q3（上四分位数）**：75% 的数据落在它之下\n\nIQR 就是 Q3 和 Q1 之间的距离，描述的是\"中间那一半数据\"有多分散。\n\n### 举个例子\n\n假设 7 笔订单金额为：`10, 20, 30, 40, 50, 60, 100`\n\n- Q1 = 20，Q3 = 60\n- IQR = 60 − 20 = **40**\n\n意思是中间 50% 的订单金额分布在 40 的宽度内。\n\n### 为什么常用它\n\n1. **抗极端值（稳健性）**：最大值和最小值不影响 IQR。上面的例子中即使最大值是 10000，IQR 仍然是 40；而普通极差（最大值−最小值）会被拉到 9990。\n2. **异常值检测**：常用规则是低于 Q1 − 1.5×IQR 或高于 Q3 + 1.5×IQR 的点视为潜在异常值——这正是箱线图上\"须\"的画法依据。\n3. **比较分散程度**：在分布偏斜、有离群值的数据里，IQR 比标准差更能反映典型数据的波动。\n\n### 注意\n\n不同工具计算 Q1、Q3 的插值方法略有差异（如\"含中位数\"与\"不含中位数\"的切法），样本量小时结果可能稍有不同，跨工具对比时需留意口径。",
+        "role": "assistant"
+      }
+    }
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "attempt_id": "att_4e4e629d7fbb",
+      "kind": "progress",
+      "payload": {
+        "stage": "queued"
+      },
+      "created_at": "2026-12-06T10:19:18.204+00:00"
+    },
+    {
+      "seq": 2,
+      "attempt_id": "att_4e4e629d7fbb",
+      "kind": "progress",
+      "payload": {
+        "stage": "processing"
+      },
+      "created_at": "2026-12-06T10:19:18.786+00:00"
+    },
+    {
+      "seq": 3,
+      "attempt_id": "att_4e4e629d7fbb",
+      "kind": "answer_committed",
+      "payload": {
+        "answer_id": "ans_6f4fb9d68cc4",
+        "attempt_id": "att_4e4e629d7fbb",
+        "delivery": "full",
+        "request_id": "req_dcb9a221267c",
+        "state": "committed"
+      },
+      "created_at": "2026-12-06T10:19:51.718+00:00"
+    },
+    {
+      "seq": 4,
+      "attempt_id": "att_4e4e629d7fbb",
+      "kind": "turn_ended",
+      "payload": {
+        "answer_id": "ans_6f4fb9d68cc4",
+        "reason": null,
+        "state": "committed"
+      },
+      "created_at": "2026-12-06T10:19:51.730+00:00"
+    }
+  ],
+  "candidate": {
+    "body": "## 四分位距（Interquartile Range, IQR）\n\n**四分位距 = 第三四分位数 Q3 − 第一四分位数 Q1**，也就是数据中间 50% 部分的跨度。\n\n### 直观理解\n\n把数据从小到大排序后切成四等份，会得到三个分割点：\n\n- **Q1（下四分位数）**：25% 的数据落在它之下\n- **Q2（中位数）**：50% 的数据落在它之下\n- **Q3（上四分位数）**：75% 的数据落在它之下\n\nIQR 就是 Q3 和 Q1 之间的距离，描述的是\"中间那一半数据\"有多分散。\n\n### 举个例子\n\n假设 7 笔订单金额为：`10, 20, 30, 40, 50, 60, 100`\n\n- Q1 = 20，Q3 = 60\n- IQR = 60 − 20 = **40**\n\n意思是中间 50% 的订单金额分布在 40 的宽度内。\n\n### 为什么常用它\n\n1. **抗极端值（稳健性）**：最大值和最小值不影响 IQR。上面的例子中即使最大值是 10000，IQR 仍然是 40；而普通极差（最大值−最小值）会被拉到 9990。\n2. **异常值检测**：常用规则是低于 Q1 − 1.5×IQR 或高于 Q3 + 1.5×IQR 的点视为潜在异常值——这正是箱线图上\"须\"的画法依据。\n3. **比较分散程度**：在分布偏斜、有离群值的数据里，IQR 比标准差更能反映典型数据的波动。\n\n### 注意\n\n不同工具计算 Q1、Q3 的插值方法略有差异（如\"含中位数\"与\"不含中位数\"的切法），样本量小时结果可能稍有不同，跨工具对比时需留意口径。",
+    "call_id": "call_595773a16364",
+    "claimed_new": "none",
+    "saved_at": "2026-12-06T10:19:51.679+00:00"
+  },
+  "answer": {
+    "answer_id": "ans_6f4fb9d68cc4",
+    "request_id": "req_dcb9a221267c",
+    "attempt_id": "att_4e4e629d7fbb",
+    "status": "complete",
+    "delivery": "full",
+    "created_at": "2026-12-06T10:19:51.702+00:00",
+    "body": "## 四分位距（Interquartile Range, IQR）\n\n**四分位距 = 第三四分位数 Q3 − 第一四分位数 Q1**，也就是数据中间 50% 部分的跨度。\n\n### 直观理解\n\n把数据从小到大排序后切成四等份，会得到三个分割点：\n\n- **Q1（下四分位数）**：25% 的数据落在它之下\n- **Q2（中位数）**：50% 的数据落在它之下\n- **Q3（上四分位数）**：75% 的数据落在它之下\n\nIQR 就是 Q3 和 Q1 之间的距离，描述的是\"中间那一半数据\"有多分散。\n\n### 举个例子\n\n假设 7 笔订单金额为：`10, 20, 30, 40, 50, 60, 100`\n\n- Q1 = 20，Q3 = 60\n- IQR = 60 − 20 = **40**\n\n意思是中间 50% 的订单金额分布在 40 的宽度内。\n\n### 为什么常用它\n\n1. **抗极端值（稳健性）**：最大值和最小值不影响 IQR。上面的例子中即使最大值是 10000，IQR 仍然是 40；而普通极差（最大值−最小值）会被拉到 9990。\n2. **异常值检测**：常用规则是低于 Q1 − 1.5×IQR 或高于 Q3 + 1.5×IQR 的点视为潜在异常值——这正是箱线图上\"须\"的画法依据。\n3. **比较分散程度**：在分布偏斜、有离群值的数据里，IQR 比标准差更能反映典型数据的波动。\n\n### 注意\n\n不同工具计算 Q1、Q3 的插值方法略有差异（如\"含中位数\"与\"不含中位数\"的切法），样本量小时结果可能稍有不同，跨工具对比时需留意口径。",
+    "blocks": [
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b1",
+        "refs": [],
+        "text": "## 四分位距（Interquartile Range, IQR）"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b2",
+        "refs": [],
+        "text": "**四分位距 = 第三四分位数 Q3 − 第一四分位数 Q1**，也就是数据中间 50% 部分的跨度。"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b3",
+        "refs": [],
+        "text": "### 直观理解"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b4",
+        "refs": [],
+        "text": "把数据从小到大排序后切成四等份，会得到三个分割点："
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b5",
+        "refs": [],
+        "text": "- **Q1（下四分位数）**：25% 的数据落在它之下\n- **Q2（中位数）**：50% 的数据落在它之下\n- **Q3（上四分位数）**：75% 的数据落在它之下"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b6",
+        "refs": [],
+        "text": "IQR 就是 Q3 和 Q1 之间的距离，描述的是\"中间那一半数据\"有多分散。"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b7",
+        "refs": [],
+        "text": "### 举个例子"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b8",
+        "refs": [],
+        "text": "假设 7 笔订单金额为：`10, 20, 30, 40, 50, 60, 100`"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b9",
+        "refs": [],
+        "text": "- Q1 = 20，Q3 = 60\n- IQR = 60 − 20 = **40**"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b10",
+        "refs": [],
+        "text": "意思是中间 50% 的订单金额分布在 40 的宽度内。"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b11",
+        "refs": [],
+        "text": "### 为什么常用它"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b12",
+        "refs": [],
+        "text": "1. **抗极端值（稳健性）**：最大值和最小值不影响 IQR。上面的例子中即使最大值是 10000，IQR 仍然是 40；而普通极差（最大值−最小值）会被拉到 9990。\n2. **异常值检测**：常用规则是低于 Q1 − 1.5×IQR 或高于 Q3 + 1.5×IQR 的点视为潜在异常值——这正是箱线图上\"须\"的画法依据。\n3. **比较分散程度**：在分布偏斜、有离群值的数据里，IQR 比标准差更能反映典型数据的波动。"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b13",
+        "refs": [],
+        "text": "### 注意"
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b14",
+        "refs": [],
+        "text": "不同工具计算 Q1、Q3 的插值方法略有差异（如\"含中位数\"与\"不含中位数\"的切法），样本量小时结果可能稍有不同，跨工具对比时需留意口径。"
+      }
+    ],
+    "products": [],
+    "product_views": [],
+    "sources": [],
+    "review": {
+      "state": "none",
+      "withheld": 0
+    },
+    "redacted": false,
+    "citations": {}
+  },
+  "run": {
+    "attempt_id": "att_4e4e629d7fbb",
+    "request_id": "req_dcb9a221267c",
+    "session_id": "sess_6da96da702ee",
+    "state": "committed",
+    "stage": "committed",
+    "stop_reason": null,
+    "executions": 0,
+    "dispatches": 1,
+    "answer_id": "ans_6f4fb9d68cc4",
+    "delivery": "full",
+    "card_id": null,
+    "review": "none",
+    "budget": {
+      "max_calls": 12,
+      "reserve_calls": 2,
+      "reserve_time_s": 60.0,
+      "timeout_s": 300.0,
+      "warn_calls": 3
+    }
+  },
+  "files": [],
+  "executions": [],
+  "results": [],
+  "review_basis": null
+}

@@ -102,10 +102,13 @@ def write_source_description(store: Store, source_id: str, expected_revision: in
     return "applied"
 
 
-def read_source_description(store: Store, source_id: str) -> dict | None:
+def read_source_description(store: Store, source_id: str, revision: int | None = None) -> dict | None:
+    """已确认说明：给出修订号时取该确切修订，否则取当前生效修订。"""
+    exact = " AND revision = ?" if revision is not None else ""
     with store._read() as conn:
-        row = conn.execute("SELECT * FROM source_descriptions WHERE source_id = ? ORDER BY revision DESC"
-                           " LIMIT 1", [source_id]).fetchone()
+        row = conn.execute("SELECT * FROM source_descriptions WHERE source_id = ?" + exact
+                           + " ORDER BY revision DESC LIMIT 1", [source_id, revision] if revision is not None
+                           else [source_id]).fetchone()
     if row is None:
         return None
     return {"revision": row["revision"], "digest": row["digest"], "confirmed_at": row["confirmed_at"],

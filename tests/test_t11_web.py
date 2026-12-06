@@ -1,5 +1,6 @@
 """T11：最薄 Web。页面只转发应用接口；进度、正式答复和文件都按身份从持久记录读取。"""
 
+import subprocess
 import threading
 from urllib.parse import quote
 
@@ -100,7 +101,8 @@ def test_cold_read_follow_up_reuses_the_formal_answer_without_new_analysis(web, 
     def read_back(body):
         return tool("r1", "inspect", kind="answer", ref=f"answer:{analysed['answer']['answer_id']}")
 
-    app.transport.steps[:] = [read_back, lambda body: final("上一答复如下，表和图沿用原件。\n<!--claims:none-->")]
+    # 真实模型读回旧答时沿用其作者引用；只有候选明确引用的旧产物才随新答复交付
+    app.transport.steps[:] = [read_back, lambda body: final("上一答复如下，表和图沿用原件。[[p1]] [[p2]]\n<!--claims:none-->")]
     started = httpx.post(f"{web}/api/sessions/{session}/requests", json={"question": "把刚才的表和图再给我一次"}).json()
     assert started["state"] == "queued"
     answer = _wait_answer(web, session, started["request_id"])
@@ -109,6 +111,54 @@ def test_cold_read_follow_up_reuses_the_formal_answer_without_new_analysis(web, 
     assert answer["products"] == analysed["answer"]["products"], "产物按原身份沿用"
     assert answer["answer_id"] != analysed["answer"]["answer_id"]
     assert httpx.post(f"{web}/api/sessions/{session}/requests", json={"question": " "}).status_code == 400
+
+
+def test_reload_orders_turns_by_when_each_request_was_asked(web, app, analysed):
+    """刷新后回合按请求提出的先后：待答卡属于更晚的请求，应排在已有答复之后，不随读面返回的先后。"""
+    session = analysed["session"]
+    app.transport.steps[:] = [lambda body: tool("c9", "ask_user", subjects=["source:orders:v1"], questions=[{
+        "id": "caliber", "question": "口径按哪一种？", "impact": "两种口径的笔数不同",
+        "options": [{"id": "a", "label": "甲"}, {"id": "b", "label": "乙"}]}])]
+    waiting = httpx.post(f"{web}/api/sessions/{session}/requests", json={"question": "口径未定，先看订单"}).json()
+    for _ in range(200):
+        state = httpx.get(f"{web}/api/requests/{waiting['request_id']}").json()
+        if state["state"] == "awaiting_confirmation":
+            break
+        threading.Event().wait(0.05)
+    listed = httpx.get(f"{web}/api/sessions/{session}/answers").json()
+    assert listed[0]["asked_at"] < state["asked_at"], "答复列表与请求状态给出可比较的提出时刻"
+    page = httpx.get(f"{web}/").text
+    script = page.split("<script>", 1)[1]
+    assert script.index("function orderTurns()") < script.index("orderTurns();") < script.index("await resume();")
+    assert "asked_at)" in script.split("async function loadConversation")[1].split("function orderTurns")[0]
+    assert script.split("async function restoreCards")[1].count("request.asked_at)") == 1, "待答卡按其请求的提出时刻排列"
+
+
+def test_page_drops_a_failed_notice_once_reading_succeeds(web):
+    """断线时的失败提示在下一次成功读取后撤下，不等它自动消失。"""
+    script = httpx.get(f"{web}/").text.split("<script>", 1)[1]
+    tick = script.split("async function tick()")[1].split("async function startTicker")[0]
+    read = tick.split("const events = await api(")[1].split("const request = await api(")[0]
+    assert "recoverNotice();" in read, "事件读取成功之后才撤下提示"
+    assert "notice.failed = true" in script.split("function fail(error)")[1].splitlines()[0]
+
+
+def test_a_failed_settings_save_shows_the_reason_the_service_gave(web):
+    """设置测试未通过时服务返回 400 和一条说明；页面显示这条说明，而不是把整个响应体当成文字。"""
+    script = httpx.get(f"{web}/").text.split("<script>", 1)[1]
+    request = script.split("async function api(method, path, body) {")[1].split("\n}\n")[0]
+    harness = """
+async function api(method, path, body) {%s}
+globalThis.fetch = async () => ({ ok: false, status: 400,
+  headers: { get: () => "application/json" },
+  json: async () => ({ ok: false, message: "测试未通过（network）：ConnectError", settings: null }) });
+try { await api("POST", "/api/settings/test-and-save", "{}"); console.log("RESOLVED"); }
+catch (error) { console.log("MESSAGE=" + error.message + ";STATUS=" + error.status); }
+""" % request
+    run = subprocess.run(["node", "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "MESSAGE=测试未通过（network）：ConnectError;STATUS=400", \
+        "页面上显示的是服务给出的失败原因"
 
 
 def test_cancel_route_reports_the_real_state(web, app):

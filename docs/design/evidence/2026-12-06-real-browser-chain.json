@@ -1,0 +1,2691 @@
+{
+  "purpose": "修复后候选的真实模型浏览器业务链收据：从空配置目录经设置页接入 GLM-5.3-Flash（只发固定测试文本），在页面上传合成订单后完成首问、折线图续问、刷新、重启与冷读。含每次调用的模型回复与工具回包。",
+  "settings": {
+    "configured": true,
+    "source": "saved",
+    "provider": "zhipu",
+    "base_url": "https://open.bigmodel.cn/api/paas/v4",
+    "model": "glm-5.3-flash",
+    "display_name": "GLM-5.3-Flash",
+    "reasoning_effort": "",
+    "reasoning_levels": [
+      "low",
+      "high",
+      "max"
+    ],
+    "credential_configured": true,
+    "config_version": "local-v1",
+    "credential_version": "cred-efd2…"
+  },
+  "sources": [
+    {
+      "ref": "source:orders:v1",
+      "name": "orders",
+      "version": 1,
+      "filename": "orders.csv",
+      "row_count": 6,
+      "columns": [
+        "order_id",
+        "order_date",
+        "amount"
+      ],
+      "readable": true
+    }
+  ],
+  "connection_tests": {
+    "count": 1,
+    "fixed_text_only": true
+  },
+  "dispatches": [
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 1024,
+      "reasoning_effort": null,
+      "tools": 0,
+      "roles": [
+        "user"
+      ],
+      "first_user": "连接测试，请只回复 OK"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user"
+      ],
+      "first_user": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。\n\n[当前可读取的来源]\n- orders：source:o"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "first_user": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。\n\n[当前可读取的来源]\n- orders：source:o"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool"
+      ],
+      "first_user": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。\n\n[当前可读取的来源]\n- orders：source:o"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool"
+      ],
+      "first_user": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。\n\n[当前可读取的来源]\n- orders：source:o"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": "low",
+      "tools": 0,
+      "roles": [
+        "system",
+        "user"
+      ],
+      "first_user": "{\"question\": \"每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。\", \"candidate\": "
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "first_user": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "first_user": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": "low",
+      "tools": 0,
+      "roles": [
+        "system",
+        "user"
+      ],
+      "first_user": "{\"question\": \"把每天的订单笔数画成一张折线图。\", \"candidate\": [{\"id\": \"b1\", "
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "first_user": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "first_user": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。"
+    }
+  ],
+  "requests": [
+    {
+      "question": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。",
+      "request_id": "req_6577aff31036",
+      "attempt_id": "att_ce57e903ba12",
+      "attempt_number": 1,
+      "state": "committed",
+      "stop_reason": null,
+      "answer_id": "ans_09eea50f8476",
+      "delivery": "full",
+      "review": "passed",
+      "executions": 1,
+      "calls": {
+        "analysis": 4,
+        "review": 1
+      },
+      "review_basis": "{\"question\": \"每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。\", \"candidate\": [{\"id\": \"b1\", \"text\": \"**每天的订单笔数**如下 [E1]，图中可直观对比 [E2]：\"}, {\"id\": \"b2\", \"text\": \"| 订单日期 | 订单笔数 |\\n|---|---|\\n| 2026-01-05 | 2 |\\n| 2026-01-06 | 1 |\\n| 2026-01-07 | 2 |\\n| 2026-01-08 | 1 |\"}, {\"id\": \"b3\", \"text\": \"**并列最多的是 2026-01-05 和 2026-01-07 两天** [E5]，单日均为 2 笔 [E3]，共 2 天并列 [E4]。\"}, {\"id\": \"b4\", \"text\": \"口径说明：每行计为一笔订单（共 6 笔），按 `order_date` 分组计行数；其中 1 笔（o4）的金额缺失，但不影响笔数统计。\"}], \"evidence\": [{\"id\": \"E1\", \"kind\": \"table\", \"cited\": true, \"title\": \"每日订单笔数\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"columns\": [\"order_date\", \"order_count\"], \"row_count\": 4, \"scope\": \"每行一笔订单，按 order_date 分组计行数\", \"profile\": {\"order_date\": {\"non_null\": 4}, \"order_count\": {\"non_null\": 4, \"min\": 1, \"max\": 2}}, \"rows\": [{\"order_date\": \"2026-01-05\", \"order_count\": 2}, {\"order_date\": \"2026-01-06\", \"order_count\": 1}, {\"order_date\": \"2026-01-07\", \"order_count\": 2}, {\"order_date\": \"2026-01-08\", \"order_count\": 1}], \"sampled\": {\"head\": 4, \"matched\": 0, \"extremes\": 0}, \"omitted\": 0}, {\"id\": \"E2\", \"kind\": \"chart\", \"cited\": true, \"title\": \"每日订单笔数\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_3d1f8cbe7884:daily_counts\"], \"chart\": {\"kind\": \"bar\", \"x\": \"order_date\", \"y\": \"order_count\"}, \"data_ref\": \"result:exec_3d1f8cbe7884:daily_counts\"}, {\"id\": \"E3\", \"kind\": \"value\", \"cited\": true, \"title\": \"单日最多订单笔数\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_3d1f8cbe7884:daily_counts\"], \"label\": \"单日最多订单笔数\", \"value\": 2, \"unit\": \"笔\", \"scope\": \"每日订单行数的最大值\", \"unit_basis\": \"question\"}, {\"id\": \"E4\", \"kind\": \"value\", \"cited\": true, \"title\": \"并列最多的天数\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_3d1f8cbe7884:daily_counts\"], \"label\": \"并列最多的天数\", \"value\": 2, \"unit\": \"\", \"scope\": \"订单笔数等于最大值的日期个数\", \"unit_declared\": \"天\"}, {\"id\": \"E5\", \"kind\": \"table\", \"cited\": true, \"title\": \"并列最多的日期\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"columns\": [\"order_date\", \"order_count\"], \"row_count\": 2, \"scope\": \"订单笔数等于单日最大值的日期\", \"profile\": {\"order_date\": {\"non_null\": 2}, \"order_count\": {\"non_null\": 2, \"min\": 2, \"max\": 2}}, \"rows\": [{\"order_date\": \"2026-01-05\", \"order_count\": 2}, {\"order_date\": \"2026-01-07\", \"order_count\": 2}], \"sampled\": {\"head\": 2, \"matched\": 0, \"extremes\": 0}, \"omitted\": 0}, {\"id\": \"E6\", \"kind\": \"preview\", \"cited\": false, \"title\": \"orders 的前 6 行\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"columns\": [\"order_id\", \"order_date\", \"amount\"], \"rows\": [{\"order_id\": \"o1\", \"order_date\": \"2026-01-05\", \"amount\": 10.0}, {\"order_id\": \"o2\", \"order_date\": \"2026-01-05\", \"amount\": 20.0}, {\"order_id\": \"o3\", \"order_date\": \"2026-01-06\", \"amount\": 0.0}, {\"order_id\": \"o4\", \"order_date\": \"2026-01-07\", \"amount\": null}, {\"order_id\": \"o5\", \"order_date\": \"2026-01-07\", \"amount\": 30.0}, {\"order_id\": \"o6\", \"order_date\": \"2026-01-08\", \"amount\": 40.0}], \"row_count\": 6, \"offset\": 0}], \"citations\": {\"p1\": \"E1\", \"p2\": \"E2\", \"p3\": \"E3\", \"p4\": \"E4\", \"p5\": \"E5\"}, \"sources\": [{\"ref\": \"source:orders:v1\", \"name\": \"orders\", \"row_count\": 6, \"columns\": [\"order_id\", \"order_date\", \"amount\"], \"description\": null, \"description_revision\": null}], \"executions\": [{\"execution_id\": \"exec_3d1f8cbe7884\", \"mode\": \"python\", \"method\": null, \"status\": \"completed\", \"limits\": [], \"failed\": []}]}",
+      "stages": [
+        "queued",
+        "processing",
+        "computing",
+        "computed",
+        "reviewing"
+      ],
+      "card": null,
+      "config": {
+        "source": "saved",
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "config_version": "local-v1",
+        "credential_version": "cred-efd2…"
+      },
+      "call_versions": [
+        "local-v1 / cred-efd2…"
+      ],
+      "products": [
+        {
+          "ref": "result:exec_3d1f8cbe7884:daily_counts",
+          "kind": "table",
+          "meta": {
+            "columns": [
+              "order_date",
+              "order_count"
+            ],
+            "download": [
+              "csv"
+            ],
+            "row_count": 4,
+            "scope": "每行一笔订单，按 order_date 分组计行数",
+            "title": "每日订单笔数"
+          },
+          "rows": [
+            [
+              "2026-01-05",
+              2
+            ],
+            [
+              "2026-01-06",
+              1
+            ],
+            [
+              "2026-01-07",
+              2
+            ],
+            [
+              "2026-01-08",
+              1
+            ]
+          ],
+          "csv": [
+            [
+              "order_date",
+              "order_count"
+            ],
+            [
+              "2026-01-05",
+              "2"
+            ],
+            [
+              "2026-01-06",
+              "1"
+            ],
+            [
+              "2026-01-07",
+              "2"
+            ],
+            [
+              "2026-01-08",
+              "1"
+            ]
+          ],
+          "csv_sha256": "ecf3bd096b937b88c102705d08140a9a3ed8c80a8310b56d50be303c260ab702",
+          "csv_bytes": 78
+        },
+        {
+          "ref": "result:exec_3d1f8cbe7884:daily_chart",
+          "kind": "chart",
+          "meta": {
+            "chart": {
+              "kind": "bar",
+              "x": "order_date",
+              "y": "order_count"
+            },
+            "data_ref": "result:exec_3d1f8cbe7884:daily_counts",
+            "title": "每日订单笔数"
+          },
+          "data_ref": "result:exec_3d1f8cbe7884:daily_counts",
+          "points": [
+            [
+              "2026-01-05",
+              "2026-01-06",
+              "2026-01-07",
+              "2026-01-08"
+            ],
+            [
+              2,
+              1,
+              2,
+              1
+            ]
+          ]
+        },
+        {
+          "ref": "result:exec_3d1f8cbe7884:max_count",
+          "kind": "value",
+          "meta": {
+            "label": "单日最多订单笔数",
+            "scope": "每日订单行数的最大值",
+            "unit": "笔",
+            "unit_basis": "question",
+            "value": 2
+          }
+        },
+        {
+          "ref": "result:exec_3d1f8cbe7884:tied_days",
+          "kind": "value",
+          "meta": {
+            "label": "并列最多的天数",
+            "scope": "订单笔数等于最大值的日期个数",
+            "unit": "",
+            "unit_declared": "天",
+            "value": 2
+          }
+        },
+        {
+          "ref": "result:exec_3d1f8cbe7884:top_days",
+          "kind": "table",
+          "meta": {
+            "columns": [
+              "order_date",
+              "order_count"
+            ],
+            "download": [
+              "csv"
+            ],
+            "row_count": 2,
+            "scope": "订单笔数等于单日最大值的日期",
+            "title": "并列最多的日期"
+          },
+          "rows": [
+            [
+              "2026-01-05",
+              2
+            ],
+            [
+              "2026-01-07",
+              2
+            ]
+          ],
+          "csv": [
+            [
+              "order_date",
+              "order_count"
+            ],
+            [
+              "2026-01-05",
+              "2"
+            ],
+            [
+              "2026-01-07",
+              "2"
+            ]
+          ],
+          "csv_sha256": "311542a5940eaeb2e2a2fedf82b61fa7c1a88119efaedef7821ad69c0577f7ed",
+          "csv_bytes": 52
+        }
+      ],
+      "body": "**每天的订单笔数**如下 [[p1]]，图中可直观对比 [[p2]]：\n\n| 订单日期 | 订单笔数 |\n|---|---|\n| 2026-01-05 | 2 |\n| 2026-01-06 | 1 |\n| 2026-01-07 | 2 |\n| 2026-01-08 | 1 |\n\n**并列最多的是 2026-01-05 和 2026-01-07 两天** [[p5]]，单日均为 2 笔 [[p3]]，共 2 天并列 [[p4]]。\n\n口径说明：每行计为一笔订单（共 6 笔），按 `order_date` 分组计行数；其中 1 笔（o4）的金额缺失，但不影响笔数统计。",
+      "citations": {
+        "p1": "result:exec_3d1f8cbe7884:daily_counts",
+        "p2": "result:exec_3d1f8cbe7884:daily_chart",
+        "p3": "result:exec_3d1f8cbe7884:max_count",
+        "p4": "result:exec_3d1f8cbe7884:tied_days",
+        "p5": "result:exec_3d1f8cbe7884:top_days"
+      },
+      "status": "complete"
+    },
+    {
+      "question": "把每天的订单笔数画成一张折线图。",
+      "request_id": "req_b9cfcaf4c13e",
+      "attempt_id": "att_a48de440d4cf",
+      "attempt_number": 1,
+      "state": "committed",
+      "stop_reason": null,
+      "answer_id": "ans_4505616a61d9",
+      "delivery": "full",
+      "review": "passed",
+      "executions": 1,
+      "calls": {
+        "analysis": 2,
+        "review": 1
+      },
+      "review_basis": "{\"question\": \"把每天的订单笔数画成一张折线图。\", \"candidate\": [{\"id\": \"b1\", \"text\": \"折线图已画好 [E2]，数据取自每日订单笔数表 [E1]。\"}, {\"id\": \"b2\", \"text\": \"走势：从 2026-01-05 的 2 笔降到 01-06 的 1 笔，01-07 回升到 2 笔，01-08 又降到 1 笔，整体在 1—2 笔之间交替波动，两天峰值（01-05、01-07）与之前算出的并列最多日一致。\"}, {\"id\": \"b3\", \"text\": \"口径不变：每行计为一笔订单（共 6 笔），按 `order_date` 分组计行数。\"}], \"evidence\": [{\"id\": \"E1\", \"kind\": \"table\", \"cited\": true, \"title\": \"每日订单笔数\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"columns\": [\"order_date\", \"order_count\"], \"row_count\": 4, \"scope\": \"每行一笔订单，按 order_date 分组计行数\", \"profile\": {\"order_date\": {\"non_null\": 4}, \"order_count\": {\"non_null\": 4, \"min\": 1, \"max\": 2}}, \"rows\": [{\"order_date\": \"2026-01-05\", \"order_count\": 2}, {\"order_date\": \"2026-01-06\", \"order_count\": 1}, {\"order_date\": \"2026-01-07\", \"order_count\": 2}, {\"order_date\": \"2026-01-08\", \"order_count\": 1}], \"sampled\": {\"head\": 4, \"matched\": 0, \"extremes\": 0}, \"omitted\": 0}, {\"id\": \"E2\", \"kind\": \"chart\", \"cited\": true, \"title\": \"每日订单笔数（折线图）\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_5d960f4ad87e:daily_counts_line\"], \"chart\": {\"kind\": \"line\", \"x\": \"order_date\", \"y\": \"order_count\"}, \"data_ref\": \"result:exec_5d960f4ad87e:daily_counts_line\"}], \"citations\": {\"p1\": \"E1\", \"p2\": \"E2\"}, \"sources\": [{\"ref\": \"source:orders:v1\", \"name\": \"orders\", \"row_count\": 6, \"columns\": [\"order_id\", \"order_date\", \"amount\"], \"description\": null, \"description_revision\": null}], \"executions\": [{\"execution_id\": \"exec_5d960f4ad87e\", \"mode\": \"python\", \"method\": null, \"status\": \"completed\", \"limits\": [], \"failed\": []}]}",
+      "stages": [
+        "queued",
+        "processing",
+        "computing",
+        "computed",
+        "reviewing"
+      ],
+      "card": null,
+      "config": {
+        "source": "saved",
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "config_version": "local-v1",
+        "credential_version": "cred-efd2…"
+      },
+      "call_versions": [
+        "local-v1 / cred-efd2…"
+      ],
+      "products": [
+        {
+          "ref": "result:exec_5d960f4ad87e:daily_counts_line",
+          "kind": "table",
+          "meta": {
+            "columns": [
+              "order_date",
+              "order_count"
+            ],
+            "download": [
+              "csv"
+            ],
+            "row_count": 4,
+            "scope": "每行一笔订单，按 order_date 分组计行数",
+            "title": "每日订单笔数"
+          },
+          "rows": [
+            [
+              "2026-01-05",
+              2
+            ],
+            [
+              "2026-01-06",
+              1
+            ],
+            [
+              "2026-01-07",
+              2
+            ],
+            [
+              "2026-01-08",
+              1
+            ]
+          ],
+          "csv": [
+            [
+              "order_date",
+              "order_count"
+            ],
+            [
+              "2026-01-05",
+              "2"
+            ],
+            [
+              "2026-01-06",
+              "1"
+            ],
+            [
+              "2026-01-07",
+              "2"
+            ],
+            [
+              "2026-01-08",
+              "1"
+            ]
+          ],
+          "csv_sha256": "ecf3bd096b937b88c102705d08140a9a3ed8c80a8310b56d50be303c260ab702",
+          "csv_bytes": 78
+        },
+        {
+          "ref": "result:exec_5d960f4ad87e:daily_line_chart",
+          "kind": "chart",
+          "meta": {
+            "chart": {
+              "kind": "line",
+              "x": "order_date",
+              "y": "order_count"
+            },
+            "data_ref": "result:exec_5d960f4ad87e:daily_counts_line",
+            "title": "每日订单笔数（折线图）"
+          },
+          "data_ref": "result:exec_5d960f4ad87e:daily_counts_line",
+          "points": [
+            [
+              "2026-01-05",
+              "2026-01-06",
+              "2026-01-07",
+              "2026-01-08"
+            ],
+            [
+              2,
+              1,
+              2,
+              1
+            ]
+          ]
+        }
+      ],
+      "body": "折线图已画好 [[p2]]，数据取自每日订单笔数表 [[p1]]。\n\n走势：从 2026-01-05 的 2 笔降到 01-06 的 1 笔，01-07 回升到 2 笔，01-08 又降到 1 笔，整体在 1—2 笔之间交替波动；01-05、01-07 是本期数据中的两天峰值 [[p1]]。\n\n口径不变：每行计为一笔订单（共 6 笔），按 `order_date` 分组计行数。",
+      "citations": {
+        "p1": "result:exec_5d960f4ad87e:daily_counts_line",
+        "p2": "result:exec_5d960f4ad87e:daily_line_chart"
+      },
+      "status": "complete"
+    },
+    {
+      "question": "请把最开始那份每日订单笔数的答复原样再说一遍，不要重新计算。",
+      "request_id": "req_d88768c33dae",
+      "attempt_id": "att_76eff1df907c",
+      "attempt_number": 1,
+      "state": "committed",
+      "stop_reason": null,
+      "answer_id": "ans_a5d2e586ce39",
+      "delivery": "full",
+      "review": "none",
+      "executions": 0,
+      "calls": {
+        "analysis": 2,
+        "review": 0
+      },
+      "review_basis": null,
+      "stages": [
+        "queued",
+        "processing"
+      ],
+      "card": null,
+      "config": {
+        "source": "saved",
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "config_version": "local-v1",
+        "credential_version": "cred-efd2…"
+      },
+      "call_versions": [
+        "local-v1 / cred-efd2…"
+      ],
+      "products": [
+        {
+          "ref": "result:exec_3d1f8cbe7884:daily_counts",
+          "kind": "table",
+          "meta": {
+            "columns": [
+              "order_date",
+              "order_count"
+            ],
+            "download": [
+              "csv"
+            ],
+            "row_count": 4,
+            "scope": "每行一笔订单，按 order_date 分组计行数",
+            "title": "每日订单笔数"
+          },
+          "rows": [
+            [
+              "2026-01-05",
+              2
+            ],
+            [
+              "2026-01-06",
+              1
+            ],
+            [
+              "2026-01-07",
+              2
+            ],
+            [
+              "2026-01-08",
+              1
+            ]
+          ],
+          "csv": [
+            [
+              "order_date",
+              "order_count"
+            ],
+            [
+              "2026-01-05",
+              "2"
+            ],
+            [
+              "2026-01-06",
+              "1"
+            ],
+            [
+              "2026-01-07",
+              "2"
+            ],
+            [
+              "2026-01-08",
+              "1"
+            ]
+          ],
+          "csv_sha256": "ecf3bd096b937b88c102705d08140a9a3ed8c80a8310b56d50be303c260ab702",
+          "csv_bytes": 78
+        },
+        {
+          "ref": "result:exec_3d1f8cbe7884:daily_chart",
+          "kind": "chart",
+          "meta": {
+            "chart": {
+              "kind": "bar",
+              "x": "order_date",
+              "y": "order_count"
+            },
+            "data_ref": "result:exec_3d1f8cbe7884:daily_counts",
+            "title": "每日订单笔数"
+          },
+          "data_ref": "result:exec_3d1f8cbe7884:daily_counts",
+          "points": [
+            [
+              "2026-01-05",
+              "2026-01-06",
+              "2026-01-07",
+              "2026-01-08"
+            ],
+            [
+              2,
+              1,
+              2,
+              1
+            ]
+          ]
+        },
+        {
+          "ref": "result:exec_3d1f8cbe7884:max_count",
+          "kind": "value",
+          "meta": {
+            "label": "单日最多订单笔数",
+            "scope": "每日订单行数的最大值",
+            "unit": "笔",
+            "unit_basis": "question",
+            "value": 2
+          }
+        },
+        {
+          "ref": "result:exec_3d1f8cbe7884:tied_days",
+          "kind": "value",
+          "meta": {
+            "label": "并列最多的天数",
+            "scope": "订单笔数等于最大值的日期个数",
+            "unit": "",
+            "unit_declared": "天",
+            "value": 2
+          }
+        },
+        {
+          "ref": "result:exec_3d1f8cbe7884:top_days",
+          "kind": "table",
+          "meta": {
+            "columns": [
+              "order_date",
+              "order_count"
+            ],
+            "download": [
+              "csv"
+            ],
+            "row_count": 2,
+            "scope": "订单笔数等于单日最大值的日期",
+            "title": "并列最多的日期"
+          },
+          "rows": [
+            [
+              "2026-01-05",
+              2
+            ],
+            [
+              "2026-01-07",
+              2
+            ]
+          ],
+          "csv": [
+            [
+              "order_date",
+              "order_count"
+            ],
+            [
+              "2026-01-05",
+              "2"
+            ],
+            [
+              "2026-01-07",
+              "2"
+            ]
+          ],
+          "csv_sha256": "311542a5940eaeb2e2a2fedf82b61fa7c1a88119efaedef7821ad69c0577f7ed",
+          "csv_bytes": 52
+        }
+      ],
+      "body": "**每天的订单笔数**如下 [[p1]]，图中可直观对比 [[p2]]：\n\n| 订单日期 | 订单笔数 |\n|---|---|\n| 2026-01-05 | 2 |\n| 2026-01-06 | 1 |\n| 2026-01-07 | 2 |\n| 2026-01-08 | 1 |\n\n**并列最多的是 2026-01-05 和 2026-01-07 两天** [[p5]]，单日均为 2 笔 [[p3]]，共 2 天并列 [[p4]]。\n\n口径说明：每行计为一笔订单（共 6 笔），按 `order_date` 分组计行数；其中 1 笔（o4）的金额缺失，但不影响笔数统计。\n\n（以上为按身份读回的原答复，未重新计算。）",
+      "citations": {
+        "p1": "result:exec_3d1f8cbe7884:daily_counts",
+        "p2": "result:exec_3d1f8cbe7884:daily_chart",
+        "p3": "result:exec_3d1f8cbe7884:max_count",
+        "p4": "result:exec_3d1f8cbe7884:tied_days",
+        "p5": "result:exec_3d1f8cbe7884:top_days"
+      },
+      "status": "complete"
+    }
+  ],
+  "answers_read_back": {
+    "ans_09eea50f8476": true,
+    "ans_4505616a61d9": true,
+    "ans_a5d2e586ce39": true
+  },
+  "model_calls": [
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "step": 1,
+      "attempt_id": "att_ce57e903ba12",
+      "request_id": "req_6577aff31036",
+      "reply": {
+        "calls": [
+          {
+            "arguments": "{\"kind\":\"source\",\"limit\":10,\"ref\":\"source:orders:v1\"}",
+            "complete": true,
+            "id": "call_63ef832389bb4a099d24e956",
+            "name": "inspect"
+          }
+        ],
+        "text": ""
+      },
+      "tool_packets": [],
+      "usage": {
+        "completion_tokens": 70,
+        "completion_tokens_details": {
+          "reasoning_tokens": 44
+        },
+        "prompt_tokens": 1607,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 1677
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 1607,
+        "input_bytes": 6026
+      }
+    },
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "step": 2,
+      "attempt_id": "att_ce57e903ba12",
+      "request_id": "req_6577aff31036",
+      "reply": {
+        "calls": [
+          {
+            "arguments": "{\"kind\":\"method\",\"ref\":\"python@1\"}",
+            "complete": true,
+            "id": "call_49d98aa35e0f490eadc18026",
+            "name": "inspect"
+          }
+        ],
+        "text": ""
+      },
+      "tool_packets": [
+        {
+          "tool_call_id": "call_63ef832389bb4a099d24e956",
+          "packet": {
+            "ref": "source:orders:v1",
+            "name": "orders",
+            "version": 1,
+            "filename": "orders.csv",
+            "row_count": 6,
+            "columns": [
+              "order_id",
+              "order_date",
+              "amount"
+            ],
+            "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+            "dtypes": [
+              {
+                "name": "order_id",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "order_date",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "amount",
+                "dtype": "float64",
+                "non_null": 5
+              }
+            ],
+            "description": null,
+            "rows": [
+              [
+                "o1",
+                "2026-01-05",
+                10.0
+              ],
+              [
+                "o2",
+                "2026-01-05",
+                20.0
+              ],
+              [
+                "o3",
+                "2026-01-06",
+                0.0
+              ],
+              [
+                "o4",
+                "2026-01-07",
+                null
+              ],
+              [
+                "o5",
+                "2026-01-07",
+                30.0
+              ],
+              [
+                "o6",
+                "2026-01-08",
+                40.0
+              ]
+            ],
+            "offset": 0,
+            "returned": 6
+          }
+        }
+      ],
+      "usage": {
+        "completion_tokens": 228,
+        "completion_tokens_details": {
+          "reasoning_tokens": 210
+        },
+        "prompt_tokens": 1873,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 2101
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 1873,
+        "input_bytes": 6978
+      }
+    },
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "step": 3,
+      "attempt_id": "att_ce57e903ba12",
+      "request_id": "req_6577aff31036",
+      "reply": {
+        "calls": [
+          {
+            "arguments": "{\"code\":\"orders = data('orders')\\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date').reset_index(drop=True)\\nemit_table('daily_counts', daily, title='每日订单笔数', scope='每行一笔订单，按 order_date 分组计行数')\\nemit_chart('daily_chart', table='daily_counts', kind='bar', x='order_date', y='order_count', title='每日订单笔数')\\nmx = int(daily['order_count'].max())\\ntop = daily[daily['order_count'] == mx]['order_date'].tolist()\\nemit_value('max_count', mx, unit='笔', label='单日最多订单笔数', scope='每日订单行数的最大值', parents=['daily_counts'])\\nemit_value('tied_days', len(top), unit='天', label='并列最多的天数', scope='订单笔数等于最大值的日期个数', parents=['daily_counts'])\\nemit_table('top_days', daily[daily['order_count'] == mx].reset_index(drop=True), title='并列最多的日期', scope='订单笔数等于单日最大值的日期')\",\"inputs\":[{\"name\": \"orders\", \"ref\": \"source:orders:v1\"}],\"mode\":\"python\"}",
+            "complete": true,
+            "id": "call_fbaf04cf1ca6433da0bbf0e5",
+            "name": "run_analysis"
+          }
+        ],
+        "text": ""
+      },
+      "tool_packets": [
+        {
+          "tool_call_id": "call_63ef832389bb4a099d24e956",
+          "packet": {
+            "ref": "source:orders:v1",
+            "name": "orders",
+            "version": 1,
+            "filename": "orders.csv",
+            "row_count": 6,
+            "columns": [
+              "order_id",
+              "order_date",
+              "amount"
+            ],
+            "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+            "dtypes": [
+              {
+                "name": "order_id",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "order_date",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "amount",
+                "dtype": "float64",
+                "non_null": 5
+              }
+            ],
+            "description": null,
+            "rows": [
+              [
+                "o1",
+                "2026-01-05",
+                10.0
+              ],
+              [
+                "o2",
+                "2026-01-05",
+                20.0
+              ],
+              [
+                "o3",
+                "2026-01-06",
+                0.0
+              ],
+              [
+                "o4",
+                "2026-01-07",
+                null
+              ],
+              [
+                "o5",
+                "2026-01-07",
+                30.0
+              ],
+              [
+                "o6",
+                "2026-01-08",
+                40.0
+              ]
+            ],
+            "offset": 0,
+            "returned": 6
+          }
+        },
+        {
+          "tool_call_id": "call_49d98aa35e0f490eadc18026",
+          "packet": {
+            "id": "python@1",
+            "title": "本地 Python 自由计算",
+            "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+            "applicable": "标准方法未覆盖的计算：分组计数、筛选、多列派生、差值比较，以及表和图。",
+            "not_applicable": "这是运行环境说明，不是可执行方法：调用时用 mode=\"python\" 且不填 method。单列数值分布已有 describe.numeric@1。",
+            "environment": {
+              "data": "data('<输入别名>') 返回该输入的 pandas DataFrame；只能取本次 run_analysis.inputs 里绑定的别名",
+              "names": "已可直接使用：Decimal, Fraction, date, datetime, json, math, np, pd, statistics, time, timedelta, timezone",
+              "imports": "允许 import：calendar, datetime, decimal, fractions, json, math, numpy, pandas, statistics；其他模块、文件与网络不可用",
+              "builtins": "可用内置：False, None, True, abs, all, any, bool, dict, enumerate, filter, float, format, int, isinstance, len, list, map, max, min, print, range, repr, round, set, sorted, str, sum, tuple, type, zip",
+              "emit_table": "emit_table(name, frame, title='', scope='', download='csv') 登记一张表，scope 写明口径",
+              "emit_chart": "emit_chart(name, table, kind, x, y, title='', group=None) 按本次已登记的表声明图，kind 为 line / bar / scatter / pie",
+              "emit_value": "emit_value(name, value, unit='', label='', scope='', parents=(), denominator=None) 登记一个有限的 int 或 float 及其口径：parents 写所依据的表或此前已登记的值；比例另用 denominator 写作用分母的已登记值（须非零，缺失或为 0 时该比例记为缺项）；单位只写来源说明给出的，来源没有给出时留空，宿主按未知登记",
+              "limits": "超时默认 30 秒（可设 1—30）；表最多 200000 个单元格，含 inf 或 nan 的表不登记；每个结果名只能声明一次，某项声明失败不影响同次其他产物",
+              "citations": "登记成功的产物在回包里带 product_ref（如 p1），正文用 [[p1]] 引用；差值、比例等派生值先 emit_value 再引用"
+            },
+            "example": {
+              "mode": "python",
+              "inputs": [
+                {
+                  "name": "orders",
+                  "ref": "source:orders:v1"
+                }
+              ],
+              "code": "orders = data('orders')\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date')\nemit_table('daily', daily, title='每日订单笔数', scope='每行一笔订单，按日期计行')\nemit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_count', title='每日订单笔数')\nemit_value('max_daily', int(daily['order_count'].max()), unit='笔', label='单日最多订单笔数',\n           scope='每日订单行数的最大值', parents=['daily'])"
+            }
+          }
+        }
+      ],
+      "usage": {
+        "completion_tokens": 275,
+        "completion_tokens_details": {
+          "reasoning_tokens": 1
+        },
+        "prompt_tokens": 2578,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 2853
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 2578,
+        "input_bytes": 10036
+      }
+    },
+    {
+      "purpose": "analysis",
+      "termination": "stop",
+      "step": 4,
+      "attempt_id": "att_ce57e903ba12",
+      "request_id": "req_6577aff31036",
+      "reply": {
+        "calls": [],
+        "text": "**每天的订单笔数**如下 [[p1]]，图中可直观对比 [[p2]]：\n\n| 订单日期 | 订单笔数 |\n|---|---|\n| 2026-01-05 | 2 |\n| 2026-01-06 | 1 |\n| 2026-01-07 | 2 |\n| 2026-01-08 | 1 |\n\n**并列最多的是 2026-01-05 和 2026-01-07 两天** [[p5]]，单日均为 2 笔 [[p3]]，共 2 天并列 [[p4]]。\n\n口径说明：每行计为一笔订单（共 6 笔），按 `order_date` 分组计行数；其中 1 笔（o4）的金额缺失，但不影响笔数统计。\n\n<!--claims:new-->"
+      },
+      "tool_packets": [
+        {
+          "tool_call_id": "call_63ef832389bb4a099d24e956",
+          "packet": {
+            "ref": "source:orders:v1",
+            "name": "orders",
+            "version": 1,
+            "filename": "orders.csv",
+            "row_count": 6,
+            "columns": [
+              "order_id",
+              "order_date",
+              "amount"
+            ],
+            "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+            "dtypes": [
+              {
+                "name": "order_id",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "order_date",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "amount",
+                "dtype": "float64",
+                "non_null": 5
+              }
+            ],
+            "description": null,
+            "rows": [
+              [
+                "o1",
+                "2026-01-05",
+                10.0
+              ],
+              [
+                "o2",
+                "2026-01-05",
+                20.0
+              ],
+              [
+                "o3",
+                "2026-01-06",
+                0.0
+              ],
+              [
+                "o4",
+                "2026-01-07",
+                null
+              ],
+              [
+                "o5",
+                "2026-01-07",
+                30.0
+              ],
+              [
+                "o6",
+                "2026-01-08",
+                40.0
+              ]
+            ],
+            "offset": 0,
+            "returned": 6
+          }
+        },
+        {
+          "tool_call_id": "call_49d98aa35e0f490eadc18026",
+          "packet": {
+            "id": "python@1",
+            "title": "本地 Python 自由计算",
+            "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+            "applicable": "标准方法未覆盖的计算：分组计数、筛选、多列派生、差值比较，以及表和图。",
+            "not_applicable": "这是运行环境说明，不是可执行方法：调用时用 mode=\"python\" 且不填 method。单列数值分布已有 describe.numeric@1。",
+            "environment": {
+              "data": "data('<输入别名>') 返回该输入的 pandas DataFrame；只能取本次 run_analysis.inputs 里绑定的别名",
+              "names": "已可直接使用：Decimal, Fraction, date, datetime, json, math, np, pd, statistics, time, timedelta, timezone",
+              "imports": "允许 import：calendar, datetime, decimal, fractions, json, math, numpy, pandas, statistics；其他模块、文件与网络不可用",
+              "builtins": "可用内置：False, None, True, abs, all, any, bool, dict, enumerate, filter, float, format, int, isinstance, len, list, map, max, min, print, range, repr, round, set, sorted, str, sum, tuple, type, zip",
+              "emit_table": "emit_table(name, frame, title='', scope='', download='csv') 登记一张表，scope 写明口径",
+              "emit_chart": "emit_chart(name, table, kind, x, y, title='', group=None) 按本次已登记的表声明图，kind 为 line / bar / scatter / pie",
+              "emit_value": "emit_value(name, value, unit='', label='', scope='', parents=(), denominator=None) 登记一个有限的 int 或 float 及其口径：parents 写所依据的表或此前已登记的值；比例另用 denominator 写作用分母的已登记值（须非零，缺失或为 0 时该比例记为缺项）；单位只写来源说明给出的，来源没有给出时留空，宿主按未知登记",
+              "limits": "超时默认 30 秒（可设 1—30）；表最多 200000 个单元格，含 inf 或 nan 的表不登记；每个结果名只能声明一次，某项声明失败不影响同次其他产物",
+              "citations": "登记成功的产物在回包里带 product_ref（如 p1），正文用 [[p1]] 引用；差值、比例等派生值先 emit_value 再引用"
+            },
+            "example": {
+              "mode": "python",
+              "inputs": [
+                {
+                  "name": "orders",
+                  "ref": "source:orders:v1"
+                }
+              ],
+              "code": "orders = data('orders')\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date')\nemit_table('daily', daily, title='每日订单笔数', scope='每行一笔订单，按日期计行')\nemit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_count', title='每日订单笔数')\nemit_value('max_daily', int(daily['order_count'].max()), unit='笔', label='单日最多订单笔数',\n           scope='每日订单行数的最大值', parents=['daily'])"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_fbaf04cf1ca6433da0bbf0e5",
+          "packet": {
+            "execution_id": "exec_3d1f8cbe7884",
+            "status": "completed",
+            "mode": "python",
+            "results": [
+              {
+                "ref": "result:exec_3d1f8cbe7884:stdout",
+                "kind": "stdout",
+                "note": "print 输出；单值不升级为已核事实"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "product_ref": "p1",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-06",
+                    1
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ],
+                  [
+                    "2026-01-08",
+                    1
+                  ]
+                ],
+                "row_count": 4,
+                "scope": "每行一笔订单，按 order_date 分组计行数",
+                "downloads": [
+                  "csv"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_chart",
+                "product_ref": "p2",
+                "kind": "chart",
+                "title": "每日订单笔数",
+                "data_ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "downloads": [
+                  "html"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:max_count",
+                "product_ref": "p3",
+                "kind": "value",
+                "label": "单日最多订单笔数",
+                "value": 2,
+                "unit": "笔",
+                "scope": "每日订单行数的最大值"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:tied_days",
+                "product_ref": "p4",
+                "kind": "value",
+                "label": "并列最多的天数",
+                "value": 2,
+                "unit": "",
+                "scope": "订单笔数等于最大值的日期个数",
+                "unit_declared": "天",
+                "unit_note": "来源说明和用户口径都没有给出这个单位，单位按未知登记"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:top_days",
+                "product_ref": "p5",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ]
+                ],
+                "row_count": 2,
+                "scope": "订单笔数等于单日最大值的日期",
+                "downloads": [
+                  "csv"
+                ]
+              }
+            ],
+            "artifact_shas": {
+              "code": "75ab178d0d36b40b3d27979ffdcdfc3c0cf52cb17b8eae49dd1480ebf146dde4"
+            },
+            "registered_at": 1796550968.8766866
+          }
+        }
+      ],
+      "usage": {
+        "completion_tokens": 285,
+        "completion_tokens_details": {
+          "reasoning_tokens": 101
+        },
+        "prompt_tokens": 3370,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 3655
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 3370,
+        "input_bytes": 13058
+      }
+    },
+    {
+      "purpose": "review",
+      "termination": "stop",
+      "step": 5,
+      "attempt_id": "att_ce57e903ba12",
+      "request_id": "req_6577aff31036",
+      "reply": {
+        "calls": [],
+        "text": "{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"引用的表格与图表证据一致\", \"text\": \"\"}, {\"id\": \"b2\", \"action\": \"keep\", \"reason\": \"表格数值与 E1 完全一致\", \"text\": \"\"}, {\"id\": \"b3\", \"action\": \"keep\", \"reason\": \"并列日期、最大值 2、并列天数 2 均与 E3/E4/E5 一致\", \"text\": \"\"}, {\"id\": \"b4\", \"action\": \"keep\", \"reason\": \"6 行、按 order_date 计行数、o4 金额缺失均与源和 E6 一致\", \"text\": \"\"}], \"missing\": []}"
+      },
+      "tool_packets": [],
+      "usage": {
+        "completion_tokens": 187,
+        "completion_tokens_details": {
+          "reasoning_tokens": 20
+        },
+        "prompt_tokens": 1859,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 2046
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 1859,
+        "input_bytes": 6609
+      }
+    },
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "step": 1,
+      "attempt_id": "att_a48de440d4cf",
+      "request_id": "req_b9cfcaf4c13e",
+      "reply": {
+        "calls": [
+          {
+            "arguments": "{\"code\":\"orders = data('orders')\\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date').reset_index(drop=True)\\nemit_table('daily_counts_line', daily, title='每日订单笔数', scope='每行一笔订单，按 order_date 分组计行数')\\nemit_chart('daily_line_chart', table='daily_counts_line', kind='line', x='order_date', y='order_count', title='每日订单笔数（折线图）')\",\"inputs\":[{\"name\": \"orders\", \"ref\": \"source:orders:v1\"}],\"mode\":\"python\"}",
+            "complete": true,
+            "id": "call_1892d95176894bbaa5e9f842",
+            "name": "run_analysis"
+          }
+        ],
+        "text": ""
+      },
+      "tool_packets": [
+        {
+          "tool_call_id": "call_63ef832389bb4a099d24e956",
+          "packet": {
+            "ref": "source:orders:v1",
+            "name": "orders",
+            "version": 1,
+            "filename": "orders.csv",
+            "row_count": 6,
+            "columns": [
+              "order_id",
+              "order_date",
+              "amount"
+            ],
+            "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+            "dtypes": [
+              {
+                "name": "order_id",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "order_date",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "amount",
+                "dtype": "float64",
+                "non_null": 5
+              }
+            ],
+            "description": null,
+            "rows": [
+              [
+                "o1",
+                "2026-01-05",
+                10.0
+              ],
+              [
+                "o2",
+                "2026-01-05",
+                20.0
+              ],
+              [
+                "o3",
+                "2026-01-06",
+                0.0
+              ],
+              [
+                "o4",
+                "2026-01-07",
+                null
+              ],
+              [
+                "o5",
+                "2026-01-07",
+                30.0
+              ],
+              [
+                "o6",
+                "2026-01-08",
+                40.0
+              ]
+            ],
+            "offset": 0,
+            "returned": 6
+          }
+        },
+        {
+          "tool_call_id": "call_49d98aa35e0f490eadc18026",
+          "packet": {
+            "id": "python@1",
+            "title": "本地 Python 自由计算",
+            "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+            "applicable": "标准方法未覆盖的计算：分组计数、筛选、多列派生、差值比较，以及表和图。",
+            "not_applicable": "这是运行环境说明，不是可执行方法：调用时用 mode=\"python\" 且不填 method。单列数值分布已有 describe.numeric@1。",
+            "environment": {
+              "data": "data('<输入别名>') 返回该输入的 pandas DataFrame；只能取本次 run_analysis.inputs 里绑定的别名",
+              "names": "已可直接使用：Decimal, Fraction, date, datetime, json, math, np, pd, statistics, time, timedelta, timezone",
+              "imports": "允许 import：calendar, datetime, decimal, fractions, json, math, numpy, pandas, statistics；其他模块、文件与网络不可用",
+              "builtins": "可用内置：False, None, True, abs, all, any, bool, dict, enumerate, filter, float, format, int, isinstance, len, list, map, max, min, print, range, repr, round, set, sorted, str, sum, tuple, type, zip",
+              "emit_table": "emit_table(name, frame, title='', scope='', download='csv') 登记一张表，scope 写明口径",
+              "emit_chart": "emit_chart(name, table, kind, x, y, title='', group=None) 按本次已登记的表声明图，kind 为 line / bar / scatter / pie",
+              "emit_value": "emit_value(name, value, unit='', label='', scope='', parents=(), denominator=None) 登记一个有限的 int 或 float 及其口径：parents 写所依据的表或此前已登记的值；比例另用 denominator 写作用分母的已登记值（须非零，缺失或为 0 时该比例记为缺项）；单位只写来源说明给出的，来源没有给出时留空，宿主按未知登记",
+              "limits": "超时默认 30 秒（可设 1—30）；表最多 200000 个单元格，含 inf 或 nan 的表不登记；每个结果名只能声明一次，某项声明失败不影响同次其他产物",
+              "citations": "登记成功的产物在回包里带 product_ref（如 p1），正文用 [[p1]] 引用；差值、比例等派生值先 emit_value 再引用"
+            },
+            "example": {
+              "mode": "python",
+              "inputs": [
+                {
+                  "name": "orders",
+                  "ref": "source:orders:v1"
+                }
+              ],
+              "code": "orders = data('orders')\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date')\nemit_table('daily', daily, title='每日订单笔数', scope='每行一笔订单，按日期计行')\nemit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_count', title='每日订单笔数')\nemit_value('max_daily', int(daily['order_count'].max()), unit='笔', label='单日最多订单笔数',\n           scope='每日订单行数的最大值', parents=['daily'])"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_fbaf04cf1ca6433da0bbf0e5",
+          "packet": {
+            "execution_id": "exec_3d1f8cbe7884",
+            "status": "completed",
+            "mode": "python",
+            "results": [
+              {
+                "ref": "result:exec_3d1f8cbe7884:stdout",
+                "kind": "stdout",
+                "note": "print 输出；单值不升级为已核事实"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "product_ref": "p1",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-06",
+                    1
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ],
+                  [
+                    "2026-01-08",
+                    1
+                  ]
+                ],
+                "row_count": 4,
+                "scope": "每行一笔订单，按 order_date 分组计行数",
+                "downloads": [
+                  "csv"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_chart",
+                "product_ref": "p2",
+                "kind": "chart",
+                "title": "每日订单笔数",
+                "data_ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "downloads": [
+                  "html"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:max_count",
+                "product_ref": "p3",
+                "kind": "value",
+                "label": "单日最多订单笔数",
+                "value": 2,
+                "unit": "笔",
+                "scope": "每日订单行数的最大值"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:tied_days",
+                "product_ref": "p4",
+                "kind": "value",
+                "label": "并列最多的天数",
+                "value": 2,
+                "unit": "",
+                "scope": "订单笔数等于最大值的日期个数",
+                "unit_declared": "天",
+                "unit_note": "来源说明和用户口径都没有给出这个单位，单位按未知登记"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:top_days",
+                "product_ref": "p5",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ]
+                ],
+                "row_count": 2,
+                "scope": "订单笔数等于单日最大值的日期",
+                "downloads": [
+                  "csv"
+                ]
+              }
+            ],
+            "artifact_shas": {
+              "code": "75ab178d0d36b40b3d27979ffdcdfc3c0cf52cb17b8eae49dd1480ebf146dde4"
+            },
+            "registered_at": 1796550968.8766866
+          }
+        }
+      ],
+      "usage": {
+        "completion_tokens": 623,
+        "completion_tokens_details": {
+          "reasoning_tokens": 479
+        },
+        "prompt_tokens": 3682,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 4305
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 3682,
+        "input_bytes": 13972
+      }
+    },
+    {
+      "purpose": "analysis",
+      "termination": "stop",
+      "step": 2,
+      "attempt_id": "att_a48de440d4cf",
+      "request_id": "req_b9cfcaf4c13e",
+      "reply": {
+        "calls": [],
+        "text": "折线图已画好 [[p2]]，数据取自每日订单笔数表 [[p1]]。\n\n走势：从 2026-01-05 的 2 笔降到 01-06 的 1 笔，01-07 回升到 2 笔，01-08 又降到 1 笔，整体在 1—2 笔之间交替波动，两天峰值（01-05、01-07）与之前算出的并列最多日一致。\n\n口径不变：每行计为一笔订单（共 6 笔），按 `order_date` 分组计行数。"
+      },
+      "tool_packets": [
+        {
+          "tool_call_id": "call_63ef832389bb4a099d24e956",
+          "packet": {
+            "ref": "source:orders:v1",
+            "name": "orders",
+            "version": 1,
+            "filename": "orders.csv",
+            "row_count": 6,
+            "columns": [
+              "order_id",
+              "order_date",
+              "amount"
+            ],
+            "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+            "dtypes": [
+              {
+                "name": "order_id",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "order_date",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "amount",
+                "dtype": "float64",
+                "non_null": 5
+              }
+            ],
+            "description": null,
+            "rows": [
+              [
+                "o1",
+                "2026-01-05",
+                10.0
+              ],
+              [
+                "o2",
+                "2026-01-05",
+                20.0
+              ],
+              [
+                "o3",
+                "2026-01-06",
+                0.0
+              ],
+              [
+                "o4",
+                "2026-01-07",
+                null
+              ],
+              [
+                "o5",
+                "2026-01-07",
+                30.0
+              ],
+              [
+                "o6",
+                "2026-01-08",
+                40.0
+              ]
+            ],
+            "offset": 0,
+            "returned": 6
+          }
+        },
+        {
+          "tool_call_id": "call_49d98aa35e0f490eadc18026",
+          "packet": {
+            "id": "python@1",
+            "title": "本地 Python 自由计算",
+            "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+            "applicable": "标准方法未覆盖的计算：分组计数、筛选、多列派生、差值比较，以及表和图。",
+            "not_applicable": "这是运行环境说明，不是可执行方法：调用时用 mode=\"python\" 且不填 method。单列数值分布已有 describe.numeric@1。",
+            "environment": {
+              "data": "data('<输入别名>') 返回该输入的 pandas DataFrame；只能取本次 run_analysis.inputs 里绑定的别名",
+              "names": "已可直接使用：Decimal, Fraction, date, datetime, json, math, np, pd, statistics, time, timedelta, timezone",
+              "imports": "允许 import：calendar, datetime, decimal, fractions, json, math, numpy, pandas, statistics；其他模块、文件与网络不可用",
+              "builtins": "可用内置：False, None, True, abs, all, any, bool, dict, enumerate, filter, float, format, int, isinstance, len, list, map, max, min, print, range, repr, round, set, sorted, str, sum, tuple, type, zip",
+              "emit_table": "emit_table(name, frame, title='', scope='', download='csv') 登记一张表，scope 写明口径",
+              "emit_chart": "emit_chart(name, table, kind, x, y, title='', group=None) 按本次已登记的表声明图，kind 为 line / bar / scatter / pie",
+              "emit_value": "emit_value(name, value, unit='', label='', scope='', parents=(), denominator=None) 登记一个有限的 int 或 float 及其口径：parents 写所依据的表或此前已登记的值；比例另用 denominator 写作用分母的已登记值（须非零，缺失或为 0 时该比例记为缺项）；单位只写来源说明给出的，来源没有给出时留空，宿主按未知登记",
+              "limits": "超时默认 30 秒（可设 1—30）；表最多 200000 个单元格，含 inf 或 nan 的表不登记；每个结果名只能声明一次，某项声明失败不影响同次其他产物",
+              "citations": "登记成功的产物在回包里带 product_ref（如 p1），正文用 [[p1]] 引用；差值、比例等派生值先 emit_value 再引用"
+            },
+            "example": {
+              "mode": "python",
+              "inputs": [
+                {
+                  "name": "orders",
+                  "ref": "source:orders:v1"
+                }
+              ],
+              "code": "orders = data('orders')\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date')\nemit_table('daily', daily, title='每日订单笔数', scope='每行一笔订单，按日期计行')\nemit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_count', title='每日订单笔数')\nemit_value('max_daily', int(daily['order_count'].max()), unit='笔', label='单日最多订单笔数',\n           scope='每日订单行数的最大值', parents=['daily'])"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_fbaf04cf1ca6433da0bbf0e5",
+          "packet": {
+            "execution_id": "exec_3d1f8cbe7884",
+            "status": "completed",
+            "mode": "python",
+            "results": [
+              {
+                "ref": "result:exec_3d1f8cbe7884:stdout",
+                "kind": "stdout",
+                "note": "print 输出；单值不升级为已核事实"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "product_ref": "p1",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-06",
+                    1
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ],
+                  [
+                    "2026-01-08",
+                    1
+                  ]
+                ],
+                "row_count": 4,
+                "scope": "每行一笔订单，按 order_date 分组计行数",
+                "downloads": [
+                  "csv"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_chart",
+                "product_ref": "p2",
+                "kind": "chart",
+                "title": "每日订单笔数",
+                "data_ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "downloads": [
+                  "html"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:max_count",
+                "product_ref": "p3",
+                "kind": "value",
+                "label": "单日最多订单笔数",
+                "value": 2,
+                "unit": "笔",
+                "scope": "每日订单行数的最大值"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:tied_days",
+                "product_ref": "p4",
+                "kind": "value",
+                "label": "并列最多的天数",
+                "value": 2,
+                "unit": "",
+                "scope": "订单笔数等于最大值的日期个数",
+                "unit_declared": "天",
+                "unit_note": "来源说明和用户口径都没有给出这个单位，单位按未知登记"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:top_days",
+                "product_ref": "p5",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ]
+                ],
+                "row_count": 2,
+                "scope": "订单笔数等于单日最大值的日期",
+                "downloads": [
+                  "csv"
+                ]
+              }
+            ],
+            "artifact_shas": {
+              "code": "75ab178d0d36b40b3d27979ffdcdfc3c0cf52cb17b8eae49dd1480ebf146dde4"
+            },
+            "registered_at": 1796550968.8766866
+          }
+        },
+        {
+          "tool_call_id": "call_1892d95176894bbaa5e9f842",
+          "packet": {
+            "execution_id": "exec_5d960f4ad87e",
+            "status": "completed",
+            "mode": "python",
+            "results": [
+              {
+                "ref": "result:exec_5d960f4ad87e:stdout",
+                "kind": "stdout",
+                "note": "print 输出；单值不升级为已核事实"
+              },
+              {
+                "ref": "result:exec_5d960f4ad87e:daily_counts_line",
+                "product_ref": "p1",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-06",
+                    1
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ],
+                  [
+                    "2026-01-08",
+                    1
+                  ]
+                ],
+                "row_count": 4,
+                "scope": "每行一笔订单，按 order_date 分组计行数",
+                "downloads": [
+                  "csv"
+                ]
+              },
+              {
+                "ref": "result:exec_5d960f4ad87e:daily_line_chart",
+                "product_ref": "p2",
+                "kind": "chart",
+                "title": "每日订单笔数（折线图）",
+                "data_ref": "result:exec_5d960f4ad87e:daily_counts_line",
+                "downloads": [
+                  "html"
+                ]
+              }
+            ],
+            "artifact_shas": {
+              "code": "a53615fdc9db96ff03b85390e1db3efa1be4fae637d9d658d2e60dac0648888a"
+            },
+            "registered_at": 1796551030.7469337
+          }
+        }
+      ],
+      "usage": {
+        "completion_tokens": 144,
+        "completion_tokens_details": {
+          "reasoning_tokens": 13
+        },
+        "prompt_tokens": 4133,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 4277
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 4133,
+        "input_bytes": 15665
+      }
+    },
+    {
+      "purpose": "review",
+      "termination": "stop",
+      "step": 3,
+      "attempt_id": "att_a48de440d4cf",
+      "request_id": "req_b9cfcaf4c13e",
+      "reply": {
+        "calls": [],
+        "text": "{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"折线图 E2 确实存在，数据引用 E1，与原问一致。\", \"text\": \"\"}, {\"id\": \"b2\", \"action\": \"limit\", \"reason\": \"各日期数值与 E1 一致，但'与之前算出的并列最多日一致'引用了证据之外的先前结果。\", \"text\": \"走势：从 2026-01-05 的 2 笔降到 01-06 的 1 笔，01-07 回升到 2 笔，01-08 又降到 1 笔，整体在 1—2 笔之间交替波动；01-05、01-07 是本期数据中的两天峰值 [E1]。\"}, {\"id\": \"b3\", \"action\": \"keep\", \"reason\": \"口径与 E1 scope 一致，源表 orders:v1 共 6 行，总数 6 笔有据。\", \"text\": \"\"}], \"missing\": []}"
+      },
+      "tool_packets": [],
+      "usage": {
+        "completion_tokens": 334,
+        "completion_tokens_details": {
+          "reasoning_tokens": 104
+        },
+        "prompt_tokens": 1149,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 1483
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 1149,
+        "input_bytes": 4464
+      }
+    },
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "step": 1,
+      "attempt_id": "att_76eff1df907c",
+      "request_id": "req_d88768c33dae",
+      "reply": {
+        "calls": [
+          {
+            "arguments": "{\"kind\":\"answer\",\"ref\":\"answer:ans_09eea50f8476\"}",
+            "complete": true,
+            "id": "call_a27f4d4c90a74706902ae107",
+            "name": "inspect"
+          }
+        ],
+        "text": ""
+      },
+      "tool_packets": [
+        {
+          "tool_call_id": "call_63ef832389bb4a099d24e956",
+          "packet": {
+            "ref": "source:orders:v1",
+            "name": "orders",
+            "version": 1,
+            "filename": "orders.csv",
+            "row_count": 6,
+            "columns": [
+              "order_id",
+              "order_date",
+              "amount"
+            ],
+            "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+            "dtypes": [
+              {
+                "name": "order_id",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "order_date",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "amount",
+                "dtype": "float64",
+                "non_null": 5
+              }
+            ],
+            "description": null,
+            "rows": [
+              [
+                "o1",
+                "2026-01-05",
+                10.0
+              ],
+              [
+                "o2",
+                "2026-01-05",
+                20.0
+              ],
+              [
+                "o3",
+                "2026-01-06",
+                0.0
+              ],
+              [
+                "o4",
+                "2026-01-07",
+                null
+              ],
+              [
+                "o5",
+                "2026-01-07",
+                30.0
+              ],
+              [
+                "o6",
+                "2026-01-08",
+                40.0
+              ]
+            ],
+            "offset": 0,
+            "returned": 6
+          }
+        },
+        {
+          "tool_call_id": "call_49d98aa35e0f490eadc18026",
+          "packet": {
+            "id": "python@1",
+            "title": "本地 Python 自由计算",
+            "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+            "applicable": "标准方法未覆盖的计算：分组计数、筛选、多列派生、差值比较，以及表和图。",
+            "not_applicable": "这是运行环境说明，不是可执行方法：调用时用 mode=\"python\" 且不填 method。单列数值分布已有 describe.numeric@1。",
+            "environment": {
+              "data": "data('<输入别名>') 返回该输入的 pandas DataFrame；只能取本次 run_analysis.inputs 里绑定的别名",
+              "names": "已可直接使用：Decimal, Fraction, date, datetime, json, math, np, pd, statistics, time, timedelta, timezone",
+              "imports": "允许 import：calendar, datetime, decimal, fractions, json, math, numpy, pandas, statistics；其他模块、文件与网络不可用",
+              "builtins": "可用内置：False, None, True, abs, all, any, bool, dict, enumerate, filter, float, format, int, isinstance, len, list, map, max, min, print, range, repr, round, set, sorted, str, sum, tuple, type, zip",
+              "emit_table": "emit_table(name, frame, title='', scope='', download='csv') 登记一张表，scope 写明口径",
+              "emit_chart": "emit_chart(name, table, kind, x, y, title='', group=None) 按本次已登记的表声明图，kind 为 line / bar / scatter / pie",
+              "emit_value": "emit_value(name, value, unit='', label='', scope='', parents=(), denominator=None) 登记一个有限的 int 或 float 及其口径：parents 写所依据的表或此前已登记的值；比例另用 denominator 写作用分母的已登记值（须非零，缺失或为 0 时该比例记为缺项）；单位只写来源说明给出的，来源没有给出时留空，宿主按未知登记",
+              "limits": "超时默认 30 秒（可设 1—30）；表最多 200000 个单元格，含 inf 或 nan 的表不登记；每个结果名只能声明一次，某项声明失败不影响同次其他产物",
+              "citations": "登记成功的产物在回包里带 product_ref（如 p1），正文用 [[p1]] 引用；差值、比例等派生值先 emit_value 再引用"
+            },
+            "example": {
+              "mode": "python",
+              "inputs": [
+                {
+                  "name": "orders",
+                  "ref": "source:orders:v1"
+                }
+              ],
+              "code": "orders = data('orders')\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date')\nemit_table('daily', daily, title='每日订单笔数', scope='每行一笔订单，按日期计行')\nemit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_count', title='每日订单笔数')\nemit_value('max_daily', int(daily['order_count'].max()), unit='笔', label='单日最多订单笔数',\n           scope='每日订单行数的最大值', parents=['daily'])"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_fbaf04cf1ca6433da0bbf0e5",
+          "packet": {
+            "execution_id": "exec_3d1f8cbe7884",
+            "status": "completed",
+            "mode": "python",
+            "results": [
+              {
+                "ref": "result:exec_3d1f8cbe7884:stdout",
+                "kind": "stdout",
+                "note": "print 输出；单值不升级为已核事实"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "product_ref": "p1",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-06",
+                    1
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ],
+                  [
+                    "2026-01-08",
+                    1
+                  ]
+                ],
+                "row_count": 4,
+                "scope": "每行一笔订单，按 order_date 分组计行数",
+                "downloads": [
+                  "csv"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_chart",
+                "product_ref": "p2",
+                "kind": "chart",
+                "title": "每日订单笔数",
+                "data_ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "downloads": [
+                  "html"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:max_count",
+                "product_ref": "p3",
+                "kind": "value",
+                "label": "单日最多订单笔数",
+                "value": 2,
+                "unit": "笔",
+                "scope": "每日订单行数的最大值"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:tied_days",
+                "product_ref": "p4",
+                "kind": "value",
+                "label": "并列最多的天数",
+                "value": 2,
+                "unit": "",
+                "scope": "订单笔数等于最大值的日期个数",
+                "unit_declared": "天",
+                "unit_note": "来源说明和用户口径都没有给出这个单位，单位按未知登记"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:top_days",
+                "product_ref": "p5",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ]
+                ],
+                "row_count": 2,
+                "scope": "订单笔数等于单日最大值的日期",
+                "downloads": [
+                  "csv"
+                ]
+              }
+            ],
+            "artifact_shas": {
+              "code": "75ab178d0d36b40b3d27979ffdcdfc3c0cf52cb17b8eae49dd1480ebf146dde4"
+            },
+            "registered_at": 1796550968.8766866
+          }
+        },
+        {
+          "tool_call_id": "call_1892d95176894bbaa5e9f842",
+          "packet": {
+            "execution_id": "exec_5d960f4ad87e",
+            "status": "completed",
+            "mode": "python",
+            "results": [
+              {
+                "ref": "result:exec_5d960f4ad87e:stdout",
+                "kind": "stdout",
+                "note": "print 输出；单值不升级为已核事实"
+              },
+              {
+                "ref": "result:exec_5d960f4ad87e:daily_counts_line",
+                "product_ref": "p1",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-06",
+                    1
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ],
+                  [
+                    "2026-01-08",
+                    1
+                  ]
+                ],
+                "row_count": 4,
+                "scope": "每行一笔订单，按 order_date 分组计行数",
+                "downloads": [
+                  "csv"
+                ]
+              },
+              {
+                "ref": "result:exec_5d960f4ad87e:daily_line_chart",
+                "product_ref": "p2",
+                "kind": "chart",
+                "title": "每日订单笔数（折线图）",
+                "data_ref": "result:exec_5d960f4ad87e:daily_counts_line",
+                "downloads": [
+                  "html"
+                ]
+              }
+            ],
+            "artifact_shas": {
+              "code": "a53615fdc9db96ff03b85390e1db3efa1be4fae637d9d658d2e60dac0648888a"
+            },
+            "registered_at": 1796551030.7469337
+          }
+        }
+      ],
+      "usage": {
+        "completion_tokens": 89,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        },
+        "prompt_tokens": 4356,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 4445
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 4356,
+        "input_bytes": 16392
+      }
+    },
+    {
+      "purpose": "analysis",
+      "termination": "stop",
+      "step": 2,
+      "attempt_id": "att_76eff1df907c",
+      "request_id": "req_d88768c33dae",
+      "reply": {
+        "calls": [],
+        "text": "**每天的订单笔数**如下 [[p1]]，图中可直观对比 [[p2]]：\n\n| 订单日期 | 订单笔数 |\n|---|---|\n| 2026-01-05 | 2 |\n| 2026-01-06 | 1 |\n| 2026-01-07 | 2 |\n| 2026-01-08 | 1 |\n\n**并列最多的是 2026-01-05 和 2026-01-07 两天** [[p5]]，单日均为 2 笔 [[p3]]，共 2 天并列 [[p4]]。\n\n口径说明：每行计为一笔订单（共 6 笔），按 `order_date` 分组计行数；其中 1 笔（o4）的金额缺失，但不影响笔数统计。\n\n（以上为按身份读回的原答复，未重新计算。）\n\n<!--claims:none-->"
+      },
+      "tool_packets": [
+        {
+          "tool_call_id": "call_63ef832389bb4a099d24e956",
+          "packet": {
+            "ref": "source:orders:v1",
+            "name": "orders",
+            "version": 1,
+            "filename": "orders.csv",
+            "row_count": 6,
+            "columns": [
+              "order_id",
+              "order_date",
+              "amount"
+            ],
+            "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+            "dtypes": [
+              {
+                "name": "order_id",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "order_date",
+                "dtype": "str",
+                "non_null": 6
+              },
+              {
+                "name": "amount",
+                "dtype": "float64",
+                "non_null": 5
+              }
+            ],
+            "description": null,
+            "rows": [
+              [
+                "o1",
+                "2026-01-05",
+                10.0
+              ],
+              [
+                "o2",
+                "2026-01-05",
+                20.0
+              ],
+              [
+                "o3",
+                "2026-01-06",
+                0.0
+              ],
+              [
+                "o4",
+                "2026-01-07",
+                null
+              ],
+              [
+                "o5",
+                "2026-01-07",
+                30.0
+              ],
+              [
+                "o6",
+                "2026-01-08",
+                40.0
+              ]
+            ],
+            "offset": 0,
+            "returned": 6
+          }
+        },
+        {
+          "tool_call_id": "call_49d98aa35e0f490eadc18026",
+          "packet": {
+            "id": "python@1",
+            "title": "本地 Python 自由计算",
+            "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+            "applicable": "标准方法未覆盖的计算：分组计数、筛选、多列派生、差值比较，以及表和图。",
+            "not_applicable": "这是运行环境说明，不是可执行方法：调用时用 mode=\"python\" 且不填 method。单列数值分布已有 describe.numeric@1。",
+            "environment": {
+              "data": "data('<输入别名>') 返回该输入的 pandas DataFrame；只能取本次 run_analysis.inputs 里绑定的别名",
+              "names": "已可直接使用：Decimal, Fraction, date, datetime, json, math, np, pd, statistics, time, timedelta, timezone",
+              "imports": "允许 import：calendar, datetime, decimal, fractions, json, math, numpy, pandas, statistics；其他模块、文件与网络不可用",
+              "builtins": "可用内置：False, None, True, abs, all, any, bool, dict, enumerate, filter, float, format, int, isinstance, len, list, map, max, min, print, range, repr, round, set, sorted, str, sum, tuple, type, zip",
+              "emit_table": "emit_table(name, frame, title='', scope='', download='csv') 登记一张表，scope 写明口径",
+              "emit_chart": "emit_chart(name, table, kind, x, y, title='', group=None) 按本次已登记的表声明图，kind 为 line / bar / scatter / pie",
+              "emit_value": "emit_value(name, value, unit='', label='', scope='', parents=(), denominator=None) 登记一个有限的 int 或 float 及其口径：parents 写所依据的表或此前已登记的值；比例另用 denominator 写作用分母的已登记值（须非零，缺失或为 0 时该比例记为缺项）；单位只写来源说明给出的，来源没有给出时留空，宿主按未知登记",
+              "limits": "超时默认 30 秒（可设 1—30）；表最多 200000 个单元格，含 inf 或 nan 的表不登记；每个结果名只能声明一次，某项声明失败不影响同次其他产物",
+              "citations": "登记成功的产物在回包里带 product_ref（如 p1），正文用 [[p1]] 引用；差值、比例等派生值先 emit_value 再引用"
+            },
+            "example": {
+              "mode": "python",
+              "inputs": [
+                {
+                  "name": "orders",
+                  "ref": "source:orders:v1"
+                }
+              ],
+              "code": "orders = data('orders')\ndaily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date')\nemit_table('daily', daily, title='每日订单笔数', scope='每行一笔订单，按日期计行')\nemit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_count', title='每日订单笔数')\nemit_value('max_daily', int(daily['order_count'].max()), unit='笔', label='单日最多订单笔数',\n           scope='每日订单行数的最大值', parents=['daily'])"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_fbaf04cf1ca6433da0bbf0e5",
+          "packet": {
+            "execution_id": "exec_3d1f8cbe7884",
+            "status": "completed",
+            "mode": "python",
+            "results": [
+              {
+                "ref": "result:exec_3d1f8cbe7884:stdout",
+                "kind": "stdout",
+                "note": "print 输出；单值不升级为已核事实"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "product_ref": "p1",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-06",
+                    1
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ],
+                  [
+                    "2026-01-08",
+                    1
+                  ]
+                ],
+                "row_count": 4,
+                "scope": "每行一笔订单，按 order_date 分组计行数",
+                "downloads": [
+                  "csv"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_chart",
+                "product_ref": "p2",
+                "kind": "chart",
+                "title": "每日订单笔数",
+                "data_ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "downloads": [
+                  "html"
+                ]
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:max_count",
+                "product_ref": "p3",
+                "kind": "value",
+                "label": "单日最多订单笔数",
+                "value": 2,
+                "unit": "笔",
+                "scope": "每日订单行数的最大值"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:tied_days",
+                "product_ref": "p4",
+                "kind": "value",
+                "label": "并列最多的天数",
+                "value": 2,
+                "unit": "",
+                "scope": "订单笔数等于最大值的日期个数",
+                "unit_declared": "天",
+                "unit_note": "来源说明和用户口径都没有给出这个单位，单位按未知登记"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:top_days",
+                "product_ref": "p5",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ]
+                ],
+                "row_count": 2,
+                "scope": "订单笔数等于单日最大值的日期",
+                "downloads": [
+                  "csv"
+                ]
+              }
+            ],
+            "artifact_shas": {
+              "code": "75ab178d0d36b40b3d27979ffdcdfc3c0cf52cb17b8eae49dd1480ebf146dde4"
+            },
+            "registered_at": 1796550968.8766866
+          }
+        },
+        {
+          "tool_call_id": "call_1892d95176894bbaa5e9f842",
+          "packet": {
+            "execution_id": "exec_5d960f4ad87e",
+            "status": "completed",
+            "mode": "python",
+            "results": [
+              {
+                "ref": "result:exec_5d960f4ad87e:stdout",
+                "kind": "stdout",
+                "note": "print 输出；单值不升级为已核事实"
+              },
+              {
+                "ref": "result:exec_5d960f4ad87e:daily_counts_line",
+                "product_ref": "p1",
+                "kind": "table",
+                "columns": [
+                  "order_date",
+                  "order_count"
+                ],
+                "preview": [
+                  [
+                    "2026-01-05",
+                    2
+                  ],
+                  [
+                    "2026-01-06",
+                    1
+                  ],
+                  [
+                    "2026-01-07",
+                    2
+                  ],
+                  [
+                    "2026-01-08",
+                    1
+                  ]
+                ],
+                "row_count": 4,
+                "scope": "每行一笔订单，按 order_date 分组计行数",
+                "downloads": [
+                  "csv"
+                ]
+              },
+              {
+                "ref": "result:exec_5d960f4ad87e:daily_line_chart",
+                "product_ref": "p2",
+                "kind": "chart",
+                "title": "每日订单笔数（折线图）",
+                "data_ref": "result:exec_5d960f4ad87e:daily_counts_line",
+                "downloads": [
+                  "html"
+                ]
+              }
+            ],
+            "artifact_shas": {
+              "code": "a53615fdc9db96ff03b85390e1db3efa1be4fae637d9d658d2e60dac0648888a"
+            },
+            "registered_at": 1796551030.7469337
+          }
+        },
+        {
+          "tool_call_id": "call_a27f4d4c90a74706902ae107",
+          "packet": {
+            "answer_id": "ans_09eea50f8476",
+            "status": "complete",
+            "delivery": "full",
+            "body": "**每天的订单笔数**如下 [[p1]]，图中可直观对比 [[p2]]：\n\n| 订单日期 | 订单笔数 |\n|---|---|\n| 2026-01-05 | 2 |\n| 2026-01-06 | 1 |\n| 2026-01-07 | 2 |\n| 2026-01-08 | 1 |\n\n**并列最多的是 2026-01-05 和 2026-01-07 两天** [[p5]]，单日均为 2 笔 [[p3]]，共 2 天并列 [[p4]]。\n\n口径说明：每行计为一笔订单（共 6 笔），按 `order_date` 分组计行数；其中 1 笔（o4）的金额缺失，但不影响笔数统计。",
+            "citations": {
+              "p1": "result:exec_3d1f8cbe7884:daily_counts",
+              "p2": "result:exec_3d1f8cbe7884:daily_chart",
+              "p3": "result:exec_3d1f8cbe7884:max_count",
+              "p4": "result:exec_3d1f8cbe7884:tied_days",
+              "p5": "result:exec_3d1f8cbe7884:top_days"
+            },
+            "redacted": false,
+            "products": [
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_counts",
+                "kind": "table",
+                "title": "每日订单笔数"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:daily_chart",
+                "kind": "chart",
+                "title": "每日订单笔数"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:max_count",
+                "kind": "value",
+                "title": "单日最多订单笔数"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:tied_days",
+                "kind": "value",
+                "title": "并列最多的天数"
+              },
+              {
+                "ref": "result:exec_3d1f8cbe7884:top_days",
+                "kind": "table",
+                "title": "并列最多的日期"
+              }
+            ],
+            "created_at": "2026-12-06T09:56:20.538+00:00"
+          }
+        }
+      ],
+      "usage": {
+        "completion_tokens": 277,
+        "completion_tokens_details": {
+          "reasoning_tokens": 78
+        },
+        "prompt_tokens": 4895,
+        "prompt_tokens_details": {
+          "cached_tokens": 4352
+        },
+        "total_tokens": 5172
+      },
+      "config_version": "local-v1",
+      "credential_version": "cred-efd2…",
+      "capacity": {
+        "input_tokens": 4895,
+        "input_bytes": 18118
+      }
+    }
+  ],
+  "work_version": {
+    "note": "修复后的工作版本以逐文件摘要固定；提交前的复验记录",
+    "git_head": "392a51a",
+    "source_tree_sha256": "f9f9188d55aff1531843ce689a786d3281f8a0ed198bd50220903720583c7637",
+    "source_files": {
+      "src/data_kratos/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/__main__.py": "54cce17925fbcd573f049c6e5df128ef0417e5312e3ee71b0058e888ecf7b029",
+      "src/data_kratos/analysis/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/analysis/_methods.py": "5fb9dd5c824d461a4cbd37868a61cc87e6d6c0a82eb29df01744623c0e47951c",
+      "src/data_kratos/analysis/_python.py": "da0fcc8e7d48f07a61fb5767173460d06d292e0fc12fe06b0fab0f3e92037cee",
+      "src/data_kratos/analysis/_worker.py": "6b8c8dd1102bdab0552bc4641934c77144b758ba66e4bca97970593dfa716397",
+      "src/data_kratos/analysis/api.py": "a1310efa58fa3b243b0e385283fdb3a3365232a30098dd8314d591bebc75cd3f",
+      "src/data_kratos/app.py": "9d39e3c8fe1cfd0a3b60e064ffc9f15e2d5e762a79325bd0bfc45d3f3536619d",
+      "src/data_kratos/clients/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/clients/static/index.html": "5b4b48b5fdc66493b4dc720a7b24ce825c475c68d38953f075d49f48d1263d43",
+      "src/data_kratos/clients/web.py": "4abd2f75bf5496d6c3956c1d62c4e5b789ca178557a4e68d8c59957912a1c108",
+      "src/data_kratos/context/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/context/api.py": "c4471d508d9254515a84468f3a839236f7c9a088f3ae0b8842a1977f4cfa1bb1",
+      "src/data_kratos/contracts/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/contracts/citations.py": "1605945291c046f9dc8fc5649486cf530e6934a5672c6721d2d37dfa994b8c3f",
+      "src/data_kratos/contracts/clock.py": "bce38d3159642bbc52abf7601d8cdbf4794b70fa38b020727896265af4f34b07",
+      "src/data_kratos/contracts/codec.py": "ca7bd32145bfdb413d73a8bcba5296090023323107d25474d2a5fc932e539cdf",
+      "src/data_kratos/contracts/errors.py": "4f519d7108bd991bf8149a59ccc84e9d34347356a03669aa4053fdddb53ef4e9",
+      "src/data_kratos/contracts/ids.py": "84b51186150fc5177c5f5012ea81fa05c19f62db81a28dbfff90be5c8692c9b1",
+      "src/data_kratos/evidence/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/evidence/read_api.py": "0971e520f83e8baae9d7c544fcdff51affd15eabab4ef4ca581fe7d60766be0f",
+      "src/data_kratos/evidence/write_api.py": "8457fe7763798d8cfa29d98f84baac4fb9e06900a7d51aebbf0a5ca67247e37e",
+      "src/data_kratos/llm/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/llm/_config.py": "cb850bda24d7e21db5036cae9d4e9633f576326d04725bcb34409bfac7f7627a",
+      "src/data_kratos/llm/_count.py": "4158b0edd37747661b9dfdb408f34b98112c33edb256a9bcefa4ef2eca46d840",
+      "src/data_kratos/llm/_http.py": "1d23fa6de22882306093f81e018144c52f788856c5c4d5dd717d5e7ace1e389d",
+      "src/data_kratos/llm/_replay.py": "95872bed750cc0de8af9654fffa5acdd57e281b814c2d71ae8025e369ab29b41",
+      "src/data_kratos/llm/_wire.py": "c5435afa28deb8153ea39ee885a41dd2ea36ab941516d4777f3629220e653c30",
+      "src/data_kratos/llm/api.py": "cb7eff2f055de8b8f1867ba134386ab9d8a81c00004104a5a22f7c5dfd452a7c",
+      "src/data_kratos/llm/assets/glm-5.3-flash/chat_template.jinja": "2614a3c896d53e265f564c23701173c0049f985dacfbae79fc4bcd9f5ba083f4",
+      "src/data_kratos/llm/assets/glm-5.3-flash/manifest.json": "57ecc4b56cc0ef5267d2fbcf6a0db4483bca64067e53c47b50bf3ad6e6e2a783",
+      "src/data_kratos/llm/assets/glm-5.3-flash/tokenizer.json": "19e773648cb4e65de8660ea6365e10acca112d42a854923df93db4a6f333a82d",
+      "src/data_kratos/publication/api.py": "db754ef54f844f06466d14b8f8d446f61fe0457641970b2349e5fc8010338ad5",
+      "src/data_kratos/read/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/read/api.py": "84154f8f94bae3904d3a747ccc88b324f1ad56c1d5a83c5af6e956b15b5f5bed",
+      "src/data_kratos/runtime/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/runtime/_loop.py": "c37f4ff89bac5f5d761a7de4391242cca18d90c7577048bbc358ddee966f6882",
+      "src/data_kratos/runtime/_publish.py": "4f2d7ce7a06dd1f611cd97b2f580a74179283fc50d6998dd3584ee8ae3ba8764",
+      "src/data_kratos/runtime/_run.py": "e30fe2a954920dfd52e7026c66560c161d07cc3976d5f4b4b4b0daba6a64122b",
+      "src/data_kratos/runtime/_tools.py": "5f313ccc703837ffe8d31d5d2a055a3ead16dff527840776701aca440a42e090",
+      "src/data_kratos/runtime/api.py": "21822acab7decb5583ffb6572523056d4cc88fa805b9d399245013fb24ac880f",
+      "src/data_kratos/sources/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/sources/_table.py": "7b05ce322baeaebcaeb007746dfbc0f8c6ba8817d2d8575ad633cac4d69647ce",
+      "src/data_kratos/sources/api.py": "0c8737c6fc4e9bbf9ca64557f7468917c455dfc8d02bb040a7db2e802a819063",
+      "src/data_kratos/sources/read_api.py": "e15ac664a3abd29bd6b4c7f08d20d1d06a83890e77271fab63e1659b1474882f",
+      "src/data_kratos/storage/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/data_kratos/storage/_answers.py": "8335a9dbb156da6ef32bd02a840c948a977ff1a479fc9d500c22ab82e53ebdcc",
+      "src/data_kratos/storage/_artifacts.py": "03f28fe9f9ca27cd15a4843cc8ba2915bab35d49d61b0e6c43bc9b836a1cd154",
+      "src/data_kratos/storage/_cards.py": "51de5f83bc905ff8440b780d125b779ea023212014bfbac3e6c95ba9ed668cbc",
+      "src/data_kratos/storage/_engine.py": "aa7173327364cff64205e67d0252d7333e598a38fe41dfdf3268d912b6a59e8c",
+      "src/data_kratos/storage/_evidence.py": "203a0b2f9b6e9b71b2aea898c10073ba0c9dc0bef3cb4b54329c941959f6515f",
+      "src/data_kratos/storage/_run.py": "487a875666f1c63b7f4ae9a10662ff79bd63a88a80ad7086676438712d8ab241",
+      "src/data_kratos/storage/_sources.py": "e3f9e3d39b5eef98949eea6c6ba5dbb015ad10db997f1d7db62cfe1354b4cb42",
+      "src/data_kratos/storage/api.py": "f746510e2e79802098371c6c6186ba3edfd66684a39f8275116dec63e0746a14"
+    },
+    "tests_tree_sha256": "fc2e3cd6dc933ff574a61820d42a817a621ac78eaa5109f82f258b68a24da78b",
+    "tests_files": {
+      "tests/conftest.py": "f2fbf95d038550cb8f2564d924ec136cbb90226664cb8f0b11400f1fb6a875cf",
+      "tests/fixtures/ledger.csv": "4fe4a14159c926ec052dce1b0e6ce52d3aeb420cf7fffbb7ba3720b6843a9354",
+      "tests/fixtures/orders.csv": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+      "tests/import_guard.py": "a16922b297cfbf56537541d192ac9ef4b3bd656ea6738feaa43bb1b4cd32a86e",
+      "tests/import_rules.py": "657a70abd62a1a2141d97b5f5ed127d1be532587948ad225dd403abd6219ef7b",
+      "tests/test_fix_checklist.py": "dad57ad7b844ce7e1ad13ff31e6ad38ef506f6bab3ec8ac3eeb9ba502b64e287",
+      "tests/test_import_guard.py": "5de31402487f620d3581817551de494ad650678a54455f240bed29a0e8ed4b72",
+      "tests/test_t01_app.py": "54fb5c8aa0aa321e3570f154a62236200ecbb13f1e5ff0747fac8cf02b1d83be",
+      "tests/test_t01_fixtures.py": "52feb30058023547e1504855630efac49dbdca89de2971a26a34426b3f9f32b8",
+      "tests/test_t01_llm.py": "7589c950894c9fbeb1fe47f781dbe6f2f9b41165b5443bdb1073b30e3dc0dcf5",
+      "tests/test_t02_settings.py": "3ea28cb46aca92de95d93c80792ae5e648285d7f758391e7fe2cd2dc041b1aae",
+      "tests/test_t03_sources.py": "951d4445ebdbcf2e27905bd857e974dd22d43e1aa5054038d8ae062f2c293691",
+      "tests/test_t04_python.py": "41f1bcbbb5e5990ea4e6e310b878834344811d77f81f6e89a03933cf2d60f60c",
+      "tests/test_t05_evidence.py": "0909bb5a448df708d3a5147ab1f8bfdd8eb8ea2428599c622c1c56966f59385f",
+      "tests/test_t06_loop.py": "b25b509cb6d8758f1557023975bd011276406ff4b353bf7a2022cdf74728be44",
+      "tests/test_t08_files.py": "8fc37331d8992f7bd1d075eb2098c19a0cd5c7373bc08e5d0f7b08cd3222c8b5",
+      "tests/test_t09_publication.py": "5685cf2a78f4de94e0152d112b22c7f48ae73016a308f41ff347f5049f6838e8",
+      "tests/test_t11_web.py": "87d4b307a0787040b6c9dea477f7bff44256ee4b8f2167b5d224389f6ac132a8",
+      "tests/test_t12_method.py": "722823989fa397966ecbc530dc31c8f138fe4ee2bf4520b55e6ab5474a339199",
+      "tests/test_t13_confirmation.py": "7d720802456d5c1acf13ad0886b7af42c9ebfbf5971c9f07e0faf49c26672528",
+      "tests/test_t15_freeze.py": "48044a7576b82e2b0a2dd4898dc7e7558e4bdc327cf7aca4fef796ba8c8f8a99"
+    },
+    "lock_sha256": "8497fd156976bb8f4e23f53f4fc0443e86ae8ff01623b2075d661a54ac32d117",
+    "pyproject_sha256": "e59f7974c687e19459d6fdf1d4dcdbb1e568f8b791a10d8e2cb2285bb7a880e4"
+  },
+  "browser": {
+    "how": "内置浏览器对真实模型服务的实际操作；密钥只在设置页填写，未写入任何记录",
+    "service": "scripts/replay_serve.py serve --root <空目录> --port 8794 --live（配置只来自设置页）",
+    "first_access": {
+      "empty_config_start": true,
+      "settings_page_test_and_save": true,
+      "fixed_text_only": true,
+      "model_id_used": "GLM-5.3-Flash",
+      "note": "旧开发配置里的模型 ID 带路由前缀；应用读取开发来源时会规范化，设置页需要填规范化后的值"
+    },
+    "restart_uses_saved_connection": {
+      "configured": true,
+      "source": "saved"
+    },
+    "session": "sess_dfa6534c1c7d",
+    "requests": [
+      {
+        "answer_id": "ans_09eea50f8476",
+        "question": "每行是一笔订单。请算每天的订单笔数，并告诉我哪几天并列最多。",
+        "delivery": "full",
+        "review": "passed",
+        "products": [
+          "表 每日订单笔数",
+          "图 每日订单笔数",
+          "派生值 单日最多 2 笔",
+          "派生值 并列天数 2",
+          "表 并列最多的日期"
+        ],
+        "daily_counts": [
+          2,
+          1,
+          2,
+          1
+        ],
+        "tied_days": [
+          "2026-01-05",
+          "2026-01-07"
+        ],
+        "unit_basis": {
+          "笔": "question",
+          "天": null
+        },
+        "unit_note": "用户原话“每行是一笔订单”给出了单位“笔”，出处记为原问；“天”用户没有说过，按未知登记"
+      },
+      {
+        "answer_id": "ans_4505616a61d9",
+        "question": "把每天的订单笔数画成一张折线图。",
+        "delivery": "full",
+        "review": "passed",
+        "products": [
+          "表 每日订单笔数",
+          "图 每日订单笔数（折线图）"
+        ],
+        "author_citations": [
+          "p1",
+          "p2"
+        ],
+        "raw_result_refs_in_body": 0,
+        "chart_points": [
+          2,
+          1,
+          2,
+          1
+        ],
+        "note": "上一候选在同一问题上照抄了回包里的结果引用，图没有挂到答复上；提示词明确后模型写的是作者引用，图与下载入口正常出现"
+      },
+      {
+        "answer_id": "ans_a5d2e586ce39",
+        "question": "请把最开始那份每日订单笔数的答复原样再说一遍，不要重新计算。",
+        "delivery": "full",
+        "review": "none",
+        "executions": 0,
+        "products_same_as_first": true,
+        "reused_execution": "exec_3d1f8cbe7884"
+      }
+    ],
+    "executions_in_session": 2,
+    "download": {
+      "csv_bytes": 78,
+      "csv_sha256_prefix": "ecf3bd096b937b88",
+      "csv_same_as_registered_table": true,
+      "chart_points": [
+        2,
+        1,
+        2,
+        1
+      ],
+      "chart_points_equal_registered_table": true
+    },
+    "reload_same_identities": {
+      "answer_ids": [
+        "ans_09eea50f8476",
+        "ans_4505616a61d9"
+      ],
+      "same": true
+    },
+    "restart_same_identities": {
+      "new_instance_read_back": {
+        "ans_09eea50f8476": true,
+        "ans_4505616a61d9": true
+      }
+    },
+    "cold_read_on_new_instance": {
+      "answer_id": "ans_a5d2e586ce39",
+      "executions": 0,
+      "review": "none",
+      "products": 5,
+      "reused_execution": "exec_3d1f8cbe7884"
+    },
+    "settings_page_defect_fixed": "设置测试未通过时页面原先只显示 [object Object]；现在显示服务给出的原因",
+    "screenshots": []
+  },
+  "screenshots": []
+}

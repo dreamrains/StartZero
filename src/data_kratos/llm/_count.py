@@ -12,9 +12,11 @@ from hashlib import sha256
 from pathlib import Path
 
 from data_kratos.contracts.errors import Unavailable
+from data_kratos.llm import _wire
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 SOFT_TARGET = 65_536
+BYTES_TARGET = 196_608  # 请求体的 UTF-8 字节软目标；与 token 软目标分别比较，文本占比高的请求由它先触发
 MARGIN_RATIO = 10
 
 
@@ -60,11 +62,18 @@ def count_input(tokenizer_name: str | None, messages: list[dict], tools: list[di
 
 def assess(config, messages: list[dict], tools: list[dict] | None, reasoning_effort: str | None,
            max_tokens: int) -> dict:
-    """全请求计量：扣除本次输出预留与 10% 余量后比较窗口。区分已证实超限与无法确认。"""
+    """全请求计量：扣除本次输出预留与 10% 余量后比较窗口。区分已证实超限与无法确认。
+
+    另记实际拟发请求体的 UTF-8 字节数：它与 token 软目标分别比较，任一越过即触发收敛，不与 token 上限相加。
+    """
     window = config.profile.context_tokens
     count = count_input(config.profile.tokenizer, messages, tools, reasoning_effort)
+    body_bytes = _wire.build_body(
+        messages, tools, model=config.model, max_tokens=max_tokens, reasoning_effort=reasoning_effort
+    )[1].body_bytes
     report = {"input_tokens": count, "max_tokens": max_tokens, "context_tokens": window,
-              "soft_target": SOFT_TARGET}
+              "soft_target": SOFT_TARGET, "bytes_target": BYTES_TARGET, "input_bytes": body_bytes,
+              "bytes_exceeded": body_bytes > BYTES_TARGET}
     if not window or count is None:
         return {**report, "decision": "unconfirmed",
                 "reason": "缺少匹配的计数资产或模型窗口资料，无法确认容量"}

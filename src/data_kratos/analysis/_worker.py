@@ -83,8 +83,17 @@ class Task:
                 return member
         raise MemberError(f"须引用本次已声明的表，收到 {name!r}；可用：{self._names('table') or '无'}")
 
-    def _names(self, kind):
-        return ", ".join(member["name"] for member in self.members if member["kind"] == kind)
+    def _value(self, name):
+        for member in self.members:
+            if member["name"] == name and member["kind"] == "value":
+                return member
+        raise MemberError(f"须引用本次已登记的值，收到 {name!r}；可用：{self._names('value') or '无'}")
+
+    def _declared(self, name, *kinds) -> bool:
+        return any(member["name"] == name and member["kind"] in kinds for member in self.members)
+
+    def _names(self, *kinds):
+        return ", ".join(member["name"] for member in self.members if member["kind"] in kinds)
 
     def _claim(self, name, kind):
         if not isinstance(name, str) or not MEMBER_NAME.match(name):
@@ -105,6 +114,10 @@ class Task:
         if any(item not in DOWNLOADS for item in download):
             raise MemberError(f"download 只支持 {DOWNLOADS}")
         columns, rows = jsonable(frame)
+        unbounded = sorted({column for row in rows for cell, column in zip(row, columns)
+                            if type(cell) is float and not math.isfinite(cell)})
+        if unbounded:  # 非有限值不是可核的观测：该表不登记，同次其他产物不受影响
+            raise MemberError(f"表含非有限数值（inf 或 nan），列：{', '.join(unbounded)}；请先处理为缺失或筛选后再登记")
         member.update(columns=columns, rows=rows, row_count=len(rows), download=list(download),
                       title=str(title or name), scope=str(scope or ""))
         if len(json.dumps(member, ensure_ascii=False, default=str).encode("utf-8")) > MAX_MEMBER_BYTES:
@@ -124,14 +137,23 @@ class Task:
         member.update(table=table, title=str(title or name),
                       chart={"kind": kind, "x": x, "y": y, **({"group": group} if group else {})})
 
-    def emit_value(self, name, value, unit="", label="", scope="", parents=()):
+    def emit_value(self, name, value, unit="", label="", scope="", parents=(), denominator=None):
         member = self._claim(name, "value")
+        if denominator is not None:  # 比例的必要分母：须是此前已登记的非零值，缺失或为零时该比例未知
+            try:
+                base = self._value(denominator)
+            except MemberError as error:
+                raise MemberError(f"分母不可用（{error}），比例未知") from None
+            if base["value"] == 0:
+                raise MemberError(f"分母 {denominator!r} 为 0，比例未知，未登记")
+            member["denominator"] = denominator
         if type(value) not in (int, float) or not math.isfinite(value):
-            raise MemberError("emit_value 只接受有限的 int 或 float（布尔、缺失、文本不算数值）")
+            raise MemberError("emit_value 只接受有限的 int 或 float（布尔、缺失、文本不算数值）；"
+                              "结果为 inf 或 nan 时该值未知，未登记")
         parents = list(parents)
         for parent in parents:
-            if parent not in self.frames and parent not in self._names("table").split(", "):
-                raise MemberError(f"父依据 {parent!r} 须是本次已声明的表或已绑定的输入")
+            if parent not in self.frames and not self._declared(parent, "table", "value"):
+                raise MemberError(f"父依据 {parent!r} 须是本次已声明的表、此前已登记的值或已绑定的输入")
         member.update(value=value, unit=str(unit or ""), label=str(label or name), scope=str(scope or ""),
                       parents=parents)
 

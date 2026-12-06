@@ -15,7 +15,7 @@ from data_kratos.contracts.ids import new_id
 from data_kratos.evidence.read_api import answer_view, read_members, read_ref
 from data_kratos.llm.api import ToolCall
 from data_kratos.sources.read_api import detail, list_sources, read_version
-from data_kratos.storage.api import find_card, write_card
+from data_kratos.storage.api import find_card, read_source_description, write_card
 
 __all__ = ["tool_definitions", "dispatch", "error_packet", "dumps"]
 
@@ -75,7 +75,7 @@ def tool_definitions(modes: tuple[str, ...], hints: list[dict]) -> list[dict]:
                         "id": {"type": "string", "description": "题位标识，答复按它对应"},
                         "question": {"type": "string", "description": "具体问题"},
                         "impact": {"type": "string", "description": "不同选择的实际差异"},
-                        "options": {"type": "array", "minItems": 2, "maxItems": 6, "items": {
+                        "options": {"type": "array", "minItems": 2, "items": {
                             "type": "object", "properties": {"id": {"type": "string"}, "label": {"type": "string"}},
                             "required": ["id", "label"], "additionalProperties": False}}},
                     "required": ["id", "question", "impact", "options"], "additionalProperties": False}}},
@@ -101,7 +101,7 @@ def dispatch(app, attempt: dict, call: ToolCall, call_id: str, cancelled=None, r
         if call.name == "inspect":
             return inspect(app, attempt, args)
         if call.name == "run_analysis":
-            return run_analysis(app, attempt, args, call_id, cancelled), True
+            return run_analysis(app, attempt, args, call_id, cancelled, (remaining or {}).get("clock")), True
         if call.name == "ask_user":
             return ask_user(app, attempt, args, call_id, remaining or {}), False
         raise Invalid(f"未知工具：{call.name}")
@@ -137,7 +137,10 @@ def _waiting(card: dict) -> dict:
 
 
 def _questions(value) -> list[dict]:
-    """宿主只核结构：1—4 题，题位可唯一定位，问题非空，每题 2—6 个可区分的选项。题义由模型负责。"""
+    """宿主只核可验证的结构：1—4 题，题位可唯一定位，问题非空，每题至少两个可区分的选项。
+
+    题位标识的长短、选项的多少没有设计依据，宿主不设额外上限；题义由模型负责。
+    """
     path = ["questions"]
     if not isinstance(value, list) or not 1 <= len(value) <= 4:
         raise Invalid("questions 须为 1—4 题", path)
@@ -147,8 +150,8 @@ def _questions(value) -> list[dict]:
         if not isinstance(item, dict) or set(item) - {"id", "question", "impact", "options"}:
             raise Invalid("每题须为对象，只含 id、question、impact、options", here)
         question_id = item.get("id")
-        if not isinstance(question_id, str) or not question_id.strip() or len(question_id) > 40:
-            raise Invalid("题位 id 须为非空字符串（最长 40 字符）", here + ["id"])
+        if not isinstance(question_id, str) or not question_id.strip():
+            raise Invalid("题位 id 须为非空字符串", here + ["id"])
         if question_id in ids:
             raise Invalid(f"题位重复：{question_id}", here + ["id"])
         ids.add(question_id)
@@ -157,8 +160,8 @@ def _questions(value) -> list[dict]:
         if not isinstance(item.get("impact"), str):
             raise Invalid("impact 须为文本", here + ["impact"])
         options = item.get("options")
-        if not isinstance(options, list) or not 2 <= len(options) <= 6:
-            raise Invalid("每题须有 2—6 个选项", here + ["options"])
+        if not isinstance(options, list) or len(options) < 2:
+            raise Invalid("每题须有至少 2 个选项", here + ["options"])
         seen = set()
         for option in options:
             if (not isinstance(option, dict) or set(option) != {"id", "label"}
@@ -206,7 +209,18 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
         ref = args.get("ref")
         if not isinstance(ref, str) or not ref:
             raise Invalid("kind=source 需要 ref", ["ref"])
-        return detail(read_version(app.store, session_id, ref), args.get("limit")), args.get("limit") is not None
+        view = read_version(app.store, session_id, ref)
+        _bind(attempt, view)  # 再次读取来源详情即明确采用此刻的已确认说明
+        inspected = attempt["facts"].setdefault("inspected", [])
+        if view.source_id not in inspected:  # 读过详情的来源，其说明与口径进入本次审核的依据
+            inspected.append(view.source_id)
+        limit = args.get("limit")
+        if limit is not None:  # 读到了真实预览行：记下页的位置，审核按同一位置从仍可读的来源取行
+            previews = attempt["facts"].setdefault("previews", [])
+            page = {"source_id": view.source_id, "limit": limit}
+            if page not in previews:
+                previews.append(page)
+        return detail(view, limit), limit is not None
     if kind == "method":
         ref, query = args.get("ref"), args.get("query")
         if ref:
@@ -253,7 +267,7 @@ def _reused(attempt: dict, refs: list[str]) -> None:
     seen += [ref for ref in refs if ref not in seen]
 
 
-def run_analysis(app, attempt: dict, args: dict, call_id: str, cancelled=None) -> dict:
+def run_analysis(app, attempt: dict, args: dict, call_id: str, cancelled=None, clock=None) -> dict:
     inputs = args.get("inputs")
     if (not isinstance(inputs, list) or any(
             not isinstance(item, dict) or set(item) != {"name", "ref"} or not isinstance(item["name"], str)
@@ -265,23 +279,55 @@ def run_analysis(app, attempt: dict, args: dict, call_id: str, cancelled=None) -
     bound = []
     for index, item in enumerate(inputs):
         try:
-            bound.append({"name": item["name"], **_input(app, attempt["session_id"], item["ref"])})
+            bound.append({"name": item["name"], **_input(app, attempt, item["ref"])})
         except KratosError as error:
             error.path = ["inputs", index, "ref"]
             raise
-    context = {key: attempt[key] for key in ("session_id", "request_id", "attempt_id")} | {"call_id": call_id}
-    return analysis_execute(app, context, args, bound, cancelled)
+    context = {key: attempt[key] for key in ("session_id", "request_id", "attempt_id")}
+    context.update(call_id=call_id, caliber=_caliber(attempt))
+    try:
+        return analysis_execute(app, context, args, bound, cancelled, clock)
+    except KratosError:
+        raise
+    except Exception as error:  # 已启动的计算在登记等环节意外失败：回给同一调用，整轮仍可完成独立部分
+        return {"error": type(error).__name__, "registration_failed": True,
+                "message": f"本次计算的结果未能登记：{type(error).__name__}: {error}。没有可用的结果引用，"
+                           "可重试或基于已有结果作答。"}
 
 
-def _input(app, session_id: str, ref: str) -> dict:
-    """来源引用给真实输入；表结果引用让 Python 或方法消费已核的登记产物，并带上父结果身份。"""
+def _caliber(attempt: dict) -> list[dict]:
+    """用户在本次请求里明说的口径：原问，以及确认卡上选中的选项或自由回复。"""
+    resume = attempt["facts"].get("resume") or {}
+    labels = {option["id"]: option["label"] for question in resume.get("questions", []) for option in question["options"]}
+    replies = [labels[item["option_id"]] if "option_id" in item else item["text"]
+               for item in (resume.get("reply") or {}).get("answers", [])]
+    return [{"kind": "question", "text": attempt["question"]},
+            *({"kind": "confirmation", "text": text} for text in replies)]
+
+
+def _bind(attempt: dict, view) -> None:
+    """记下当前工作实际采用的来源说明修订：首次使用某个来源时绑定它当时的已确认说明。"""
+    adopted = attempt["facts"].setdefault("descriptions", {})
+    adopted[view.source_id] = view.description["revision"] if view.description else None
+
+
+def _input(app, attempt: dict, ref: str) -> dict:
+    """来源引用给真实输入；表结果引用让 Python 或方法消费已核的登记产物，并带上父结果身份。
+
+    来源输入同时带上本次采用的已确认说明及其修订，执行回执据此回指口径。
+    """
     if ref.startswith("result:"):
-        view = read_ref(app.store, session_id, ref)
+        view = read_ref(app.store, attempt["session_id"], ref)
         if view["status"] != "available":
             raise Denied(view["status"], view["reason"] or f"结果当前不可用（{view['status']}）")
         if view["kind"] != "table":
             raise Invalid("只有表结果可以作为计算输入", ["ref"])
         return {"ref": ref, "result_id": ref, "row_count": view["row_count"], "table": view["data"]}
-    view = read_version(app.store, session_id, ref)
+    view = read_version(app.store, attempt["session_id"], ref)
+    if view.source_id not in attempt["facts"].get("descriptions", {}):
+        _bind(attempt, view)
+    revision = attempt["facts"]["descriptions"][view.source_id]
+    description = read_source_description(app.store, view.source_id, revision) if revision else None
     return {"ref": view.ref, "source_id": view.source_id, "sha256": view.sha256,
-            "row_count": view.row_count, "frame": view.frame}
+            "row_count": view.row_count, "frame": view.frame, "description_revision": revision,
+            "description": {key: description[key] for key in ("grain", "columns")} if description else None}

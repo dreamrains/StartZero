@@ -178,7 +178,8 @@ async function api(method, path, body) {
   const type = response.headers.get("content-type") || "";
   const payload = type.includes("json") ? await response.json() : await response.text();
   if (!response.ok) {
-    const error = new Error((payload && payload.detail) || payload || `HTTP ${response.status}`);
+    const reason = payload && typeof payload === "object" ? (payload.detail || payload.message) : payload;
+    const error = new Error(reason || `HTTP ${response.status}`);
     error.status = response.status;
     throw error;
   }
@@ -195,7 +196,14 @@ function notice(text) {
   notice.timer = setTimeout(() => { banner.hidden = true; }, 6000);
 }
 
-function fail(error) { notice(error.message || String(error)); }
+function fail(error) { notice(error.message || String(error)); notice.failed = true; }
+
+function recoverNotice() {  // 断线或读回失败后，下一次成功读取即撤下失败提示，不等它自动消失
+  if (!notice.failed) return;
+  clearTimeout(notice.timer);
+  $("banner").hidden = true;
+  notice.failed = false;
+}
 
 async function ensureSession() {
   if (!state.session) {
@@ -345,8 +353,9 @@ function descriptionForm(detail) {  // 保存失败时保留用户未提交的�
   return form;
 }
 
-function addTurn(question, pending) {
+function addTurn(question, pending, askedAt) {
   const article = el("article", "turn");
+  article.dataset.askedAt = askedAt || "";  // 请求提出的时刻：刷新后各回合按它排列
   const answer = el("div", "answer");
   article.append(el("div", "question", question), answer);
   $("turns").append(article);
@@ -448,6 +457,7 @@ async function tick() {
       if (event.attempt_id !== current.attempt_id || state.terminal || !event.payload.stage) continue;  // 其他尝试或迟到的旧阶段不应用
       showStage(current.card, event.payload.stage);
     }
+    recoverNotice();
     localStorage.setItem(KEY.cursor, state.cursor);
     const request = await api("GET", `/api/requests/${current.request_id}`);
     if (request.state === "awaiting_confirmation" && request.card) {
@@ -473,16 +483,16 @@ async function resume() {  // 刷新或断线后：一并读取运行和答复�
   const request = await api("GET", `/api/requests/${saved.request_id}`).catch(() => null);
   if (request && request.state === "awaiting_confirmation" && request.card) {
     const record = rememberCard({ ...saved, card: request.card });
-    renderCard(addTurn(saved.question, false), record);
+    renderCard(addTurn(saved.question, false, request.asked_at), record);
     localStorage.removeItem(KEY.current);
     return;
   }
   if (!request || TERMINAL.includes(request.state)) {  // 已提交的答复由会话列表按身份读回；其余终态如实显示
-    if (request && request.state !== "committed" && !state.shown.has(saved.request_id)) renderStopped(addTurn(saved.question, false), request);
+    if (request && request.state !== "committed" && !state.shown.has(saved.request_id)) renderStopped(addTurn(saved.question, false, request.asked_at), request);
     localStorage.removeItem(KEY.current);
     return;
   }
-  state.current = { ...saved, card: addTurn(saved.question, true) };
+  state.current = { ...saved, card: addTurn(saved.question, true, request.asked_at) };
   state.terminal = false; setBusy(true);
   const run = await api("GET", `/api/runs/${saved.attempt_id}`).catch(() => null);
   if (run && run.stage !== "queued") showStage(state.current.card, run.stage);
@@ -494,9 +504,15 @@ async function loadConversation() {
   state.shown = new Set();
   for (const item of [...list].reverse()) {  // 列表最新在前
     const view = await api("GET", `${base()}/answers/${path(item.answer_id)}`);
-    renderAnswer(addTurn(item.question, false), view);
+    renderAnswer(addTurn(item.question, false, item.asked_at), view);
     state.shown.add(item.request_id);
   }
+}
+
+function orderTurns() {  // 刷新或断线后：回合按各请求提出的先后排列，不随对话、待答卡等读面返回的先后
+  const turns = $("turns");
+  [...turns.children].sort((a, b) => (a.dataset.askedAt || "").localeCompare(b.dataset.askedAt || ""))
+    .forEach((node) => turns.append(node));
 }
 
 async function send() {
@@ -544,6 +560,12 @@ function renderCard(turn, record) {  // 卡上的选项与自由回复只经卡�
   turn.answer.querySelector(".confirmation")?.remove();
   const confirmation = record.card;
   const box = el("div", "confirmation");
+  if (confirmation.available === false) {  // 卡绑定的来源已撤销读取：题目与选项不再披露，本轮不能按原绑定继续
+    box.append(el("p", "note", "这张确认卡所涉及的数据已撤销读取，本轮不能按原来的口径继续。"));
+    turn.answer.append(box);
+    articleDone(turn);
+    return;
+  }
   const chosen = {}, inputs = [], message = el("div", "error");
   box.append(el("p", "note", "需要你确认口径后本轮才会继续；也可以先在下方提别的问题。"));
   for (const question of confirmation.questions) {
@@ -593,7 +615,7 @@ async function restoreCards() {  // 刷新或断线后：仍在待答的卡从�
   for (const record of Object.values(state.cards)) {
     const request = await api("GET", `/api/requests/${record.request_id}`).catch(() => null);
     if (request && request.state === "awaiting_confirmation" && request.card) {
-      renderCard(addTurn(record.question, false), { ...record, card: request.card });
+      renderCard(addTurn(record.question, false, request.asked_at), { ...record, card: request.card });
     } else {
       delete state.cards[record.request_id];
     }
@@ -630,6 +652,7 @@ async function init() {
     await ensureSession();
     await loadSettings();
     await Promise.all([loadSources(), loadConversation(), restoreCards()]);
+    orderTurns();
     await resume();
   } catch (error) {
     if (state.session && [400, 404].includes(error.status)) {  // 记住的会话已不在当前数据目录

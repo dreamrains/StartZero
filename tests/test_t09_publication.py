@@ -225,11 +225,13 @@ def test_lost_notification_reads_back_the_same_identity(app):
 
     app.hooks["after_commit"] = lost
     app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
-    with pytest.raises(RuntimeError):
-        submit_request(app, session, QUESTION, request_id="req_lost")
+    # 事务已成功、通知丢失：调用方按请求身份读回同一正式答复，不把它显示成保存失败
+    result = submit_request(app, session, QUESTION, request_id="req_lost")
     state = request_state(app, "req_lost")
     view = request_answer(app, session, "req_lost")
-    assert (state["state"], view["answer_id"]) == ("committed", state["answer_id"])
+    assert (result["state"], result["answer_id"], state["answer_id"]) == (
+        "committed", view["answer_id"], view["answer_id"])
+    assert read_events(app.store, session)[-1]["payload"]["state"] == "committed"
     assert "10/20/30" in view["body"] and read_run(app, state["attempt_id"])["stage"] == "committed"
 
     app.hooks.clear()

@@ -1,6 +1,7 @@
 """分析循环：构造视图、许可派发、执行工具并把回包送回同一循环，直到终稿或硬停。
 
-每次派发前核对取消、整轮余量与完整拟发请求的容量。硬停后新增模型派发、工具执行和重算均为零。
+每次派发都按当前授权重新投影历史，核对取消、整轮余量与完整拟发请求的容量，计量之后再核一次才发出。
+硬停后新增模型派发、工具执行和重算均为零；截止后才到达的回包只按原尝试记账。
 """
 
 from __future__ import annotations
@@ -8,52 +9,73 @@ from __future__ import annotations
 from time import time
 
 from data_kratos.analysis.api import catalog, modes
-from data_kratos.context.api import build_model_view, parse_candidate, with_notices
+from data_kratos.context.api import build_model_view, model_view, parse_candidate, with_notices
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import compact, encode
 from data_kratos.contracts.ids import new_id
-from data_kratos.llm.api import ModelRequest, assess_capacity, stream_request
+from data_kratos.llm.api import ModelRequest, Unconfigured, assess_capacity, stream_request
 from data_kratos.runtime import _publish, _run, _tools
-from data_kratos.storage.api import (append_event, append_history, list_model_calls, put_artifact,
+from data_kratos.storage.api import (append_event, append_history, cancel_card, list_model_calls, put_artifact,
                                      read_attempt, read_card, update_attempt, write_model_call)
 
 PRODUCTS = ("table", "chart", "value", "summary")
+LATE = "回包在整轮运行时间用尽后到达，只按原尝试记录，未进入工具执行或提交"
 
 
 def run(app, attempt: dict) -> dict:
     store, session_id, attempt_id, request_id = (app.store, attempt["session_id"], attempt["attempt_id"],
                                                  attempt["request_id"])
-    config = app.config()
     facts, budget = attempt["facts"], attempt["budget"]
     facts.setdefault("deadline_epoch", time() + budget["timeout_s"])
     if _set_state(app, attempt, "running") == "changed":
         return _close(app, attempt, attempt["state"], "cancelled", update=False)
     _emit(app, attempt, "progress", {"stage": "processing"})
+    try:
+        config = _run.pinned_config(app, attempt)  # 请求开始时固定的配置，整轮沿用它
+    except Unconfigured as error:
+        return _close(app, attempt, "failed", error.reason, error.detail)
     view = build_model_view(app, session_id, attempt)
-    append_history(store, session_id, attempt_id, request_id, [view["current"]])
-    messages = [{"role": "system", "content": view["system"]}, *view["messages"]]
+    current_seq = append_history(store, session_id, attempt_id, request_id, [view["current"]])[0]
+    system = {"role": "system", "content": view["system"]}
     tools = _tools.tool_definitions(modes(), catalog())
     effort, max_tokens = config.effective_reasoning("analysis"), config.output_limit("analysis")
     notices: list[str] = []
     while True:
         used = len(list_model_calls(store, session_id, request_id=request_id))
         left = budget["max_calls"] - used
-        remaining = facts["deadline_epoch"] - time()
-        if _run.is_cancelled(app, attempt_id):
-            return _close(app, attempt, "cancelled", "cancelled", update=False)
-        if left <= 0 or remaining <= 0:
-            return _close(app, attempt, "stopped", "budget_exhausted",
-                          f"模型调用剩余 {left} 次，运行时间剩余 {remaining:.0f} 秒")
-        if remaining < budget["reserve_time_s"]:
-            notices.append(f"剩余运行时间约 {remaining:.0f} 秒，请基于已有结果尽快成文。")
-        outgoing, notices = with_notices(messages, notices), []
-        capacity = assess_capacity(config, outgoing, tools, effort, max_tokens)  # 针对实际要发出的完整请求
+        refused = _refused(app, attempt, left)
+        if refused:
+            return _close(app, attempt, *refused)
+        if facts["deadline_epoch"] - time() < budget["reserve_time_s"]:
+            notices.append(f"剩余运行时间约 {facts['deadline_epoch'] - time():.0f} 秒，请基于已有结果尽快成文。")
+        view = [system, *model_view(app, session_id, current_seq)]
+        capacity = assess_capacity(config, with_notices(view, notices), tools, effort, max_tokens)  # 完整拟发请求
+        # 逼近可用上限：距上限已不足本次输出预留。容量无法确认时没有上限可比，不触发
+        near = capacity.get("limit") is not None and capacity["input_tokens"] > capacity["limit"] - max_tokens
+        # 基础收敛：越过 token 或字节软目标，或逼近、超过可用上限
+        if capacity.get("soft_exceeded") or capacity.get("bytes_exceeded") or near:
+            shorter = [system, *model_view(app, session_id, current_seq, converge=True)]
+            rechecked = assess_capacity(config, with_notices(shorter, notices), tools, effort, max_tokens)
+            if (rechecked.get("input_tokens") or 0) < (capacity.get("input_tokens") or 0):
+                reason = ("soft_target" if capacity.get("soft_exceeded")
+                          else "bytes_target" if capacity.get("bytes_exceeded") else "near_limit")
+                capacity = {**rechecked, "converged": {
+                    "reason": reason,
+                    "input_tokens_before": capacity["input_tokens"], "input_bytes_before": capacity["input_bytes"],
+                    "packets": sum(1 for was, now in zip(view, shorter)
+                                   if was["role"] == "tool" and was["content"] != now["content"])}}
+                view = shorter
+        outgoing, notices = with_notices(view, notices), []
         if capacity["decision"] != "ok":
             reason = "over_capacity" if capacity["decision"] == "over" else "capacity_unconfirmed"
             return _close(app, attempt, "stopped", reason, capacity.get("reason")
                           or f"拟发输入 {capacity['input_tokens']} token，可容纳上限 {capacity['limit']}")
+        refused = _refused(app, attempt, left)  # 投影与计量之后，在实际派发前再核一次
+        if refused:
+            return _close(app, attempt, *refused)
         started = now()
-        reply = stream_request(ModelRequest("analysis", max_tokens, outgoing, effort, tools), config, app.transport)
+        reply = stream_request(ModelRequest("analysis", max_tokens, outgoing, effort, tools), config, app.transport,
+                               lambda: _run.is_cancelled(app, attempt_id))
         call_id = new_id("call")
         write_model_call(store, {
             "call_id": call_id, "session_id": session_id, "attempt_id": attempt_id, "request_id": request_id,
@@ -68,21 +90,24 @@ def run(app, attempt: dict) -> dict:
             "started_at": started, "finished_at": now()})
         facts["dispatches"].append(call_id)
         left_after = left - 1
-        if not reply.ok and reply.termination != "length":
-            return _close(app, attempt, "failed", reply.termination, reply.detail)
         if _run.is_cancelled(app, attempt_id):  # 回包已按原尝试记录；取消生效后不再执行工具或成文
             return _close(app, attempt, "cancelled", "cancelled", update=False)
-        if reply.calls:
-            exhausted = reply.ok and (left_after < budget["reserve_calls"] or time() >= facts["deadline_epoch"])
-            if exhausted:
+        if time() >= facts["deadline_epoch"]:  # 迟到回包：工具调用不执行，正文不进入提交
+            if reply.calls:
                 append_history(store, session_id, attempt_id, request_id,
-                               _tool_group(app, attempt, reply, call_id, execute=False))
+                               _tool_group(app, attempt, reply, call_id, left_after, execute=False))
+            return _close(app, attempt, "stopped", "budget_exhausted", LATE)
+        if not reply.ok and reply.termination != "length":
+            return _close(app, attempt, "failed", reply.termination, reply.detail)
+        if reply.calls:
+            if reply.ok and (left_after < budget["reserve_calls"] or time() >= facts["deadline_epoch"]):
+                append_history(store, session_id, attempt_id, request_id,
+                               _tool_group(app, attempt, reply, call_id, left_after, execute=False))
                 return _close(app, attempt, "stopped", "budget_exhausted",
                               "剩余额度或时间不足以在计算后完成成文，本次工具调用未执行")
-            group = _tool_group(app, attempt, reply, call_id, execute=left_after >= budget["reserve_calls"] + 1,
-                                left_after=left_after, remaining=facts["deadline_epoch"] - time())
+            group = _tool_group(app, attempt, reply, call_id, left_after,
+                                execute=left_after >= budget["reserve_calls"] + 1)
             append_history(store, session_id, attempt_id, request_id, group)
-            messages += group
             suspended = attempt["facts"].pop("awaiting", None)  # 只在内存里生效，不随事实落盘
             _save(app, attempt)
             if suspended:
@@ -97,21 +122,30 @@ def run(app, attempt: dict) -> dict:
             candidate["truncated"] = True
             if left_after >= budget["reserve_calls"]:
                 append_history(store, session_id, attempt_id, request_id,
-                               [{"role": "assistant", "content": reply.text}])
-                messages.append({"role": "assistant", "content": reply.text})
+                               [{"role": "assistant", "content": reply.text, "draft": True}])
                 notices.append("上次终稿被输出长度截断。请根据已有结果重发更短的完整终稿。")
                 continue
             facts["candidate"] = {**candidate, "call_id": call_id, "saved_at": now()}
             return _close(app, attempt, "stopped", "draft_truncated")
         facts["candidate"] = {**candidate, "call_id": call_id, "saved_at": now()}
         _save(app, attempt)
-        return _publish.publish(app, attempt)
+        return _publish.publish(app, attempt, config)
 
 
-def _tool_group(app, attempt: dict, reply, dispatch_id: str, execute: bool, left_after: int = 0,
-                remaining: float = 0.0) -> list[dict]:
+def _refused(app, attempt: dict, left: int) -> tuple | None:
+    """派发点裁决：按当前状态、整轮硬截止与剩余额度决定是否关闭本轮，允许时为 None。"""
+    if _run.is_cancelled(app, attempt["attempt_id"]):
+        return "cancelled", "cancelled", "", False
+    exhausted = _run.exhausted(attempt, left, attempt["facts"]["deadline_epoch"] - time())
+    if exhausted:
+        return "stopped", exhausted[0], exhausted[1], True
+    return None
+
+
+def _tool_group(app, attempt: dict, reply, dispatch_id: str, left_after: int, execute: bool) -> list[dict]:
     """一次工具调用与其全部回包作为一组：未完整的调用和预算保留的调用都以原调用身份闭合，执行为零。
-    提问形成待答后，同一批里其后的调用不再执行。
+
+    同一批里每个调用在实际执行前各核一次取消与截止。提问形成待答后，其后的调用不再执行。
     """
     ids = [call.id or f"{dispatch_id}_{index}" for index, call in enumerate(reply.calls)]
     assistant = {"role": "assistant", "content": reply.text, "tool_calls": [
@@ -132,14 +166,19 @@ def _tool_group(app, attempt: dict, reply, dispatch_id: str, execute: bool, left
         elif not execute:
             packet = {"error": "ReservedForDraft", "not_executed": True,
                       "message": "剩余模型调用或运行时间只够成文与审核，本次调用未执行。请直接基于已有结果成文。"}
+        elif _run.is_cancelled(app, attempt["attempt_id"]):
+            packet = {"error": "Denied", "reason": "cancelled", "not_executed": True, "message": "尝试已取消，本次调用未执行。"}
+        elif time() >= attempt["facts"]["deadline_epoch"]:
+            packet = {"error": "Denied", "reason": "budget_exhausted", "not_executed": True,
+                      "message": "整轮运行时间已用尽，本次调用未执行。"}
         else:
-            packet = _execute(app, attempt, call, tool_id, left_after, remaining)
+            packet = _execute(app, attempt, call, tool_id, left_after)
             waiting = packet.get("status") == "awaiting_confirmation"
         group.append({"role": "tool", "tool_call_id": tool_id, "content": _tools.dumps(packet)})
     return group
 
 
-def _execute(app, attempt: dict, call, tool_id: str, left_after: int = 0, remaining: float = 0.0) -> dict:
+def _execute(app, attempt: dict, call, tool_id: str, left_after: int) -> dict:
     computing = call.name == "run_analysis"
     if computing:
         attempt["facts"]["computing"] = True
@@ -147,17 +186,23 @@ def _execute(app, attempt: dict, call, tool_id: str, left_after: int = 0, remain
         _emit(app, attempt, "progress", {"stage": "computing", "call_id": tool_id})
     packet, data_seen = _tools.dispatch(app, attempt, call, tool_id,
                                         lambda: _run.is_cancelled(app, attempt["attempt_id"]),
-                                        remaining={"calls": left_after, "seconds": remaining})
+                                        remaining={"calls": left_after,
+                                                   "seconds": attempt["facts"]["deadline_epoch"] - time(),
+                                                   "clock": time})  # 登记时刻与整轮时限同一时钟
     if packet.get("status") == "awaiting_confirmation":
         attempt["facts"]["awaiting"] = True
-    if computing:  # 回包里确有已登记的产物，才算把业务计算结果带入了模型视图
-        data_seen = data_seen and any(item.get("kind") in PRODUCTS for item in packet.get("results") or [])
-    attempt["facts"]["data_seen"] = attempt["facts"]["data_seen"] or data_seen
     if computing:
-        executed = "execution_id" in packet
-        attempt["facts"].update(computing=False, executions=attempt["facts"]["executions"] + executed,
-                                last_execution=packet.get("status"))
-        _save(app, attempt)
+        data_seen = data_seen and any(item.get("kind") in PRODUCTS for item in packet.get("results") or [])
+        attempt["facts"].update(
+            computing=False, executions=attempt["facts"]["executions"] + ("execution_id" in packet),
+            last_execution=packet.get("status") or ("registration_failed" if packet.get("registration_failed") else None))
+        if packet.get("results") and packet.get("registered_at", 0) >= attempt["facts"]["deadline_epoch"]:
+            # 登记事务完成时整轮时限已过：结果留在原尝试，不进入此后的有限交付（按登记时点裁决，不看回包何时返回）
+            attempt["facts"]["late_results"] = [*attempt["facts"].get("late_results", []),
+                                                *(item["ref"] for item in packet["results"])]
+    attempt["facts"]["data_seen"] = attempt["facts"]["data_seen"] or data_seen
+    _save(app, attempt)  # 本轮读到的来源说明修订、带入视图的业务值等随这次调用落盘
+    if computing:  # 回包里确有已登记的产物，才算把业务计算结果带入了模型视图
         _emit(app, attempt, "progress", {
             "stage": "computed" if packet.get("status") == "completed" else "execution_failed",
             "call_id": tool_id, "execution_id": packet.get("execution_id")})
@@ -171,6 +216,19 @@ def _suspend(app, attempt: dict) -> dict:
     _emit(app, attempt, "progress", {"stage": "awaiting_confirmation"})
     _emit(app, attempt, "confirmation_required", {"card_id": card["card_id"], "questions": card["questions"]})
     return _run.summary(app, attempt["request_id"])
+
+
+def fail(app, attempt_id: str, error: Exception) -> dict:
+    """未预期异常的真实终态：已有持久终态（含正式提交）时补记终态事件并按原身份读回，否则记为失败并保留原因。"""
+    current = read_attempt(app.store, attempt_id)
+    if current is None:
+        raise error
+    detail = f"{type(error).__name__}: {error}"
+    if current["state"] not in ("queued", "running", "committing", "awaiting_confirmation"):
+        _emit(app, current, "turn_ended", {"state": current["state"], "reason": current["stop_reason"], "detail": detail})
+        return _run.summary(app, current["request_id"])
+    cancel_card(app.store, attempt_id)
+    return _close(app, current, "failed", "internal_error", detail)
 
 
 def _emit(app, attempt: dict, kind: str, payload: dict) -> None:

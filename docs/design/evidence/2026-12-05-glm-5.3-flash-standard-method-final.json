@@ -1,0 +1,895 @@
+{
+  "purpose": "真实模型沿正常应用接口的闭环见证",
+  "config": {
+    "source": "explicit",
+    "provider": "zhipu",
+    "protocol": "openai-chat-completions",
+    "base_url": "https://open.bigmodel.cn/api/paas/v4",
+    "model": "GLM-5.3-Flash",
+    "config_version": "explicit:0cc444e01386",
+    "credential_version": "explicit:1841aaca9dbc",
+    "reasoning_effort_saved": "",
+    "output_limits": {
+      "analysis": 4096,
+      "review": 4096,
+      "connection_test": 1024
+    }
+  },
+  "budget": {
+    "max_calls": 12,
+    "timeout_s": 300.0,
+    "reserve_calls": 2,
+    "warn_calls": 3,
+    "reserve_time_s": 60.0
+  },
+  "input": {
+    "filename": "orders.csv",
+    "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+    "rows": 6,
+    "columns": [
+      "order_id",
+      "order_date",
+      "amount"
+    ],
+    "description": null
+  },
+  "question": "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。",
+  "identities": {
+    "session_id": "sess_5df76c2dfee2",
+    "request_id": "req_50aff3947000",
+    "attempt_id": "att_1f4c15d32d5a",
+    "answer_id": "ans_9eeb0bfd52fc"
+  },
+  "outcome": {
+    "state": "committed",
+    "stop_reason": null,
+    "calls": 4,
+    "executions": 1,
+    "answer_id": "ans_9eeb0bfd52fc",
+    "delivery": "full",
+    "review": "passed"
+  },
+  "facts": {
+    "data_seen": true,
+    "executions": 1,
+    "reused": [],
+    "descriptions": {
+      "src_32e15851c6bf": null
+    }
+  },
+  "model_calls": [
+    {
+      "call_id": "call_de339c3024c0",
+      "step": 1,
+      "purpose": "analysis",
+      "wire": {
+        "body_bytes": 5883,
+        "body_sha256": "07417f9859af6fab10a39b23b8aa1f048d64d3257012b3ad39ea5e61b5a01007",
+        "max_tokens": 4096,
+        "message_count": 2,
+        "model": "GLM-5.3-Flash",
+        "reasoning_effort": null,
+        "reasoning_effort_sent": false,
+        "stream": true,
+        "tool_count": 3
+      },
+      "capacity": {
+        "context_tokens": 1000000,
+        "decision": "ok",
+        "input_tokens": 1574,
+        "limit": 895904,
+        "max_tokens": 4096,
+        "soft_exceeded": false,
+        "soft_target": 65536
+      },
+      "termination": "tool_calls",
+      "detail": "",
+      "usage": {
+        "completion_tokens": 255,
+        "completion_tokens_details": {
+          "reasoning_tokens": 235
+        },
+        "prompt_tokens": 1574,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 1829
+      },
+      "returned_model": "glm-5.3-flash",
+      "upstream_id": "20261205163051dfe3bf263087401f",
+      "started_at": "2026-12-05T08:30:51.312+00:00",
+      "finished_at": "2026-12-05T08:31:00.234+00:00",
+      "reply": {
+        "calls": [
+          {
+            "arguments": "{\"kind\":\"method\",\"ref\":\"describe.numeric@1\"}",
+            "complete": true,
+            "id": "call_e797406d595c448bb4248675",
+            "name": "inspect"
+          }
+        ],
+        "text": ""
+      },
+      "request_messages": [
+        {
+          "role": "system",
+          "content": "你是本机的数据分析助手，为用户读取已授权的表并作答。\n\n依据\n- 只把工具实际返回或按引用读到的内容当作数据事实；没有读取或计算过的数值不要写进答复。\n- 用户问的是数据的值、比较、分布、表或图时，必须用 run_analysis 实际计算，再依据回包作答。纯概念、方法解释或方案可以直接回答。\n- 数字、日期和结论要与回包一致；回包只是短预览时，用 inspect(kind=\"result\", ref=...) 读取需要的完整行。\n- 用户要看回之前的答复、表或图时，用 inspect(kind=\"answer\", ref=...) 按身份读回并沿用其产物，不要重算。\n\n提问\n- 只有当两个以上合理解释会实质改变口径或结论、且用户能裁定时才用 ask_user 提问；用户已明确的口径直接执行，技术问题自行修正。\n- 先完成当轮能独立完成的工作再提问，默认只问一题：写清具体问题、各选择的实际影响和可区分的选项，并用 subjects 给出涉及的确切来源引用。\n\n成文\n- 最终答复用 Markdown，先给所求结果，再给理解它所需的口径与限制。需要表或图时先让计算产出，再引用。\n- 引用计算产物时在相应位置写 [[p1]] 这样的作者引用（p1 是回包里的 product_ref）。差值、比例、百分比等派生值必须先用 run_analysis 算出并登记，再引用登记结果。\n- 最后一行单独写主张声明：基于数据形成了新的数值、解释或建议（包括引用计算结果的陈述）时写 <!--claims:new-->；只有纯概念、通用说明、方案类答复，或原样转述已保存的正式答复及其产物而不新增解释时，才写 <!--claims:none-->。"
+        },
+        {
+          "content": "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。\n\n[当前可读取的来源]\n- orders：source:orders:v1，6 行，列：order_id, order_date, amount",
+          "role": "user"
+        }
+      ]
+    },
+    {
+      "call_id": "call_cbba585d031e",
+      "step": 2,
+      "purpose": "analysis",
+      "wire": {
+        "body_bytes": 7596,
+        "body_sha256": "35b63f9cd5651307da549efd59e6e97fdbf9bad445115eaa30ad0dca2e07390b",
+        "max_tokens": 4096,
+        "message_count": 4,
+        "model": "GLM-5.3-Flash",
+        "reasoning_effort": null,
+        "reasoning_effort_sent": false,
+        "stream": true,
+        "tool_count": 3
+      },
+      "capacity": {
+        "context_tokens": 1000000,
+        "decision": "ok",
+        "input_tokens": 1935,
+        "limit": 895904,
+        "max_tokens": 4096,
+        "soft_exceeded": false,
+        "soft_target": 65536
+      },
+      "termination": "tool_calls",
+      "detail": "",
+      "usage": {
+        "completion_tokens": 79,
+        "completion_tokens_details": {
+          "reasoning_tokens": 18
+        },
+        "prompt_tokens": 1935,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 2014
+      },
+      "returned_model": "glm-5.3-flash",
+      "upstream_id": "20261205163100f4e949c440bf4a3a",
+      "started_at": "2026-12-05T08:31:00.311+00:00",
+      "finished_at": "2026-12-05T08:31:05.937+00:00",
+      "reply": {
+        "calls": [
+          {
+            "arguments": "{\"args\":{\"column\": \"amount\", \"input\": \"orders\"},\"inputs\":[{\"name\": \"orders\", \"ref\": \"source:orders:v1\"}],\"method\":\"describe.numeric@1\",\"mode\":\"method\"}",
+            "complete": true,
+            "id": "call_0a6da1d9db80479fb0452c5f",
+            "name": "run_analysis"
+          }
+        ],
+        "text": ""
+      },
+      "request_messages": [
+        {
+          "role": "system",
+          "content": "你是本机的数据分析助手，为用户读取已授权的表并作答。\n\n依据\n- 只把工具实际返回或按引用读到的内容当作数据事实；没有读取或计算过的数值不要写进答复。\n- 用户问的是数据的值、比较、分布、表或图时，必须用 run_analysis 实际计算，再依据回包作答。纯概念、方法解释或方案可以直接回答。\n- 数字、日期和结论要与回包一致；回包只是短预览时，用 inspect(kind=\"result\", ref=...) 读取需要的完整行。\n- 用户要看回之前的答复、表或图时，用 inspect(kind=\"answer\", ref=...) 按身份读回并沿用其产物，不要重算。\n\n提问\n- 只有当两个以上合理解释会实质改变口径或结论、且用户能裁定时才用 ask_user 提问；用户已明确的口径直接执行，技术问题自行修正。\n- 先完成当轮能独立完成的工作再提问，默认只问一题：写清具体问题、各选择的实际影响和可区分的选项，并用 subjects 给出涉及的确切来源引用。\n\n成文\n- 最终答复用 Markdown，先给所求结果，再给理解它所需的口径与限制。需要表或图时先让计算产出，再引用。\n- 引用计算产物时在相应位置写 [[p1]] 这样的作者引用（p1 是回包里的 product_ref）。差值、比例、百分比等派生值必须先用 run_analysis 算出并登记，再引用登记结果。\n- 最后一行单独写主张声明：基于数据形成了新的数值、解释或建议（包括引用计算结果的陈述）时写 <!--claims:new-->；只有纯概念、通用说明、方案类答复，或原样转述已保存的正式答复及其产物而不新增解释时，才写 <!--claims:none-->。"
+        },
+        {
+          "content": "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。\n\n[当前可读取的来源]\n- orders：source:orders:v1，6 行，列：order_id, order_date, amount",
+          "role": "user"
+        },
+        {
+          "content": "",
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"kind\":\"method\",\"ref\":\"describe.numeric@1\"}",
+                "name": "inspect"
+              },
+              "id": "call_e797406d595c448bb4248675",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"id\":\"describe.numeric@1\",\"title\":\"描述数值分布\",\"hint\":\"按项目口径汇报数值分布、有效数、缺失及分位数\",\"aliases\":[\"分布\",\"数值分布\",\"描述统计\",\"描述性统计\",\"分位数\",\"中位数\",\"四分位\",\"标准差\",\"正态性\",\"describe\",\"distribution\",\"quantile\"],\"applicable\":\"单一数值列：行数、缺失、非数值与非有限排除、有效数、零值数、均值、总体标准差、偏度、峰度、五数概要（线性插值的 25%／50%／75% 分位数），以及适用时的 Shapiro-Wilk 检验。\",\"not_applicable\":\"分组分布、多列同时描述、时期比较或类别列\",\"params\":{\"input\":{\"type\":\"string\",\"required\":true,\"description\":\"run_analysis.inputs 里的输入别名\"},\"column\":{\"type\":\"string\",\"required\":true,\"description\":\"要描述的数值列名\"}},\"result_shape\":\"summary：rows_total, missing, non_numeric, nonfinite_excluded, valid, zeros, mean, std, skew, kurtosis, min, q25, median, q75, max, shapiro, limits\",\"unknown_rule\":\"没有有效观测时统计量未知；有效数不足 3 个或样本退化时偏度、峰度未知；Shapiro-Wilk 只在 3≤n<5000 且非退化样本上执行\",\"example\":{\"mode\":\"method\",\"inputs\":[{\"name\":\"orders\",\"ref\":\"source:orders:v1\"}],\"method\":\"describe.numeric@1\",\"args\":{\"input\":\"orders\",\"column\":\"amount\"}}}",
+          "role": "tool",
+          "tool_call_id": "call_e797406d595c448bb4248675"
+        }
+      ]
+    },
+    {
+      "call_id": "call_0f02eb524e02",
+      "step": 3,
+      "purpose": "analysis",
+      "wire": {
+        "body_bytes": 8924,
+        "body_sha256": "c71397e7eaf9cd530fcba89d8941e5163cc1d1fec235e6687378f792b1752445",
+        "max_tokens": 4096,
+        "message_count": 6,
+        "model": "GLM-5.3-Flash",
+        "reasoning_effort": null,
+        "reasoning_effort_sent": false,
+        "stream": true,
+        "tool_count": 3
+      },
+      "capacity": {
+        "context_tokens": 1000000,
+        "decision": "ok",
+        "input_tokens": 2279,
+        "limit": 895904,
+        "max_tokens": 4096,
+        "soft_exceeded": false,
+        "soft_target": 65536
+      },
+      "termination": "stop",
+      "detail": "",
+      "usage": {
+        "completion_tokens": 421,
+        "completion_tokens_details": {
+          "reasoning_tokens": 75
+        },
+        "prompt_tokens": 2279,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 2700
+      },
+      "returned_model": "glm-5.3-flash",
+      "upstream_id": "202612051631067760b668dd2142a6",
+      "started_at": "2026-12-05T08:31:06.094+00:00",
+      "finished_at": "2026-12-05T08:31:14.223+00:00",
+      "reply": {
+        "calls": [],
+        "text": "## 金额分布（amount，按项目标准 describe.numeric@1 口径）\n\n按项目标准口径对 `amount` 列的分布分析结果 [[p1]]：\n\n| 指标 | 值 |\n|---|---|\n| 总行数 | 6 |\n| 缺失数 | 1 |\n| 非数值 | 0 |\n| 非有限值排除 | 0 |\n| **有效数** | **5** |\n| 零值数 | 1（计入有效值） |\n| 均值 | 20.0 |\n| P25 | **10.0** |\n| P50（中位数） | **20.0** |\n| P75 | **30.0** |\n| 最小值 / 最大值 | 0.0 / 40.0 |\n| 标准差（总体口径 ddof=0） | 14.14 |\n| 偏度 / 峰度（超额） | 0.0 / -1.3 |\n\n补充说明：\n- 分位数采用线性插值法计算的五数概要 [[p1]]。P25=10、P50=20、P75=30，四分位距（IQR）为 20。\n- 本次对 5 个有效观测执行了 Shapiro-Wilk 正态性检验，p≈0.967，未拒绝正态假设；但样本量很小，检验功效低，仅作参考 [[p1]]。\n- 零值按口径计入有效观测（共 1 个），未当作缺失处理 [[p1]]。\n\n<!--claims:new-->"
+      },
+      "request_messages": [
+        {
+          "role": "system",
+          "content": "你是本机的数据分析助手，为用户读取已授权的表并作答。\n\n依据\n- 只把工具实际返回或按引用读到的内容当作数据事实；没有读取或计算过的数值不要写进答复。\n- 用户问的是数据的值、比较、分布、表或图时，必须用 run_analysis 实际计算，再依据回包作答。纯概念、方法解释或方案可以直接回答。\n- 数字、日期和结论要与回包一致；回包只是短预览时，用 inspect(kind=\"result\", ref=...) 读取需要的完整行。\n- 用户要看回之前的答复、表或图时，用 inspect(kind=\"answer\", ref=...) 按身份读回并沿用其产物，不要重算。\n\n提问\n- 只有当两个以上合理解释会实质改变口径或结论、且用户能裁定时才用 ask_user 提问；用户已明确的口径直接执行，技术问题自行修正。\n- 先完成当轮能独立完成的工作再提问，默认只问一题：写清具体问题、各选择的实际影响和可区分的选项，并用 subjects 给出涉及的确切来源引用。\n\n成文\n- 最终答复用 Markdown，先给所求结果，再给理解它所需的口径与限制。需要表或图时先让计算产出，再引用。\n- 引用计算产物时在相应位置写 [[p1]] 这样的作者引用（p1 是回包里的 product_ref）。差值、比例、百分比等派生值必须先用 run_analysis 算出并登记，再引用登记结果。\n- 最后一行单独写主张声明：基于数据形成了新的数值、解释或建议（包括引用计算结果的陈述）时写 <!--claims:new-->；只有纯概念、通用说明、方案类答复，或原样转述已保存的正式答复及其产物而不新增解释时，才写 <!--claims:none-->。"
+        },
+        {
+          "content": "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。\n\n[当前可读取的来源]\n- orders：source:orders:v1，6 行，列：order_id, order_date, amount",
+          "role": "user"
+        },
+        {
+          "content": "",
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"kind\":\"method\",\"ref\":\"describe.numeric@1\"}",
+                "name": "inspect"
+              },
+              "id": "call_e797406d595c448bb4248675",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"id\":\"describe.numeric@1\",\"title\":\"描述数值分布\",\"hint\":\"按项目口径汇报数值分布、有效数、缺失及分位数\",\"aliases\":[\"分布\",\"数值分布\",\"描述统计\",\"描述性统计\",\"分位数\",\"中位数\",\"四分位\",\"标准差\",\"正态性\",\"describe\",\"distribution\",\"quantile\"],\"applicable\":\"单一数值列：行数、缺失、非数值与非有限排除、有效数、零值数、均值、总体标准差、偏度、峰度、五数概要（线性插值的 25%／50%／75% 分位数），以及适用时的 Shapiro-Wilk 检验。\",\"not_applicable\":\"分组分布、多列同时描述、时期比较或类别列\",\"params\":{\"input\":{\"type\":\"string\",\"required\":true,\"description\":\"run_analysis.inputs 里的输入别名\"},\"column\":{\"type\":\"string\",\"required\":true,\"description\":\"要描述的数值列名\"}},\"result_shape\":\"summary：rows_total, missing, non_numeric, nonfinite_excluded, valid, zeros, mean, std, skew, kurtosis, min, q25, median, q75, max, shapiro, limits\",\"unknown_rule\":\"没有有效观测时统计量未知；有效数不足 3 个或样本退化时偏度、峰度未知；Shapiro-Wilk 只在 3≤n<5000 且非退化样本上执行\",\"example\":{\"mode\":\"method\",\"inputs\":[{\"name\":\"orders\",\"ref\":\"source:orders:v1\"}],\"method\":\"describe.numeric@1\",\"args\":{\"input\":\"orders\",\"column\":\"amount\"}}}",
+          "role": "tool",
+          "tool_call_id": "call_e797406d595c448bb4248675"
+        },
+        {
+          "content": "",
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"args\":{\"column\": \"amount\", \"input\": \"orders\"},\"inputs\":[{\"name\": \"orders\", \"ref\": \"source:orders:v1\"}],\"method\":\"describe.numeric@1\",\"mode\":\"method\"}",
+                "name": "run_analysis"
+              },
+              "id": "call_0a6da1d9db80479fb0452c5f",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"execution_id\":\"exec_2d200307c280\",\"status\":\"completed\",\"mode\":\"method\",\"results\":[{\"ref\":\"result:exec_2d200307c280:describe_amount\",\"product_ref\":\"p1\",\"kind\":\"summary\",\"title\":\"amount 的数值分布（describe.numeric@1）\",\"stats\":{\"kurtosis\":-1.3,\"limits\":[\"Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态\",\"标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）\"],\"max\":40.0,\"mean\":20.0,\"median\":20.0,\"min\":0.0,\"missing\":1,\"non_numeric\":0,\"nonfinite_excluded\":0,\"q25\":10.0,\"q75\":30.0,\"rows_total\":6,\"shapiro\":{\"n\":5,\"p_value\":0.967174,\"statistic\":0.986762},\"skew\":0.0,\"std\":14.142136,\"valid\":5,\"zeros\":1},\"scope\":\"共 6 行；有效 5，缺失 1，非数值 0，非有限排除 0；观测零计入有效值（本次 1 个）\"}],\"artifact_shas\":{}}",
+          "role": "tool",
+          "tool_call_id": "call_0a6da1d9db80479fb0452c5f"
+        }
+      ]
+    },
+    {
+      "call_id": "call_5798194b2ab8",
+      "step": 4,
+      "purpose": "review",
+      "wire": {
+        "body_bytes": 5133,
+        "body_sha256": "58e589104acd66cc0142116ef9ec29353c7238423b137d73960e491e9b82a47e",
+        "max_tokens": 4096,
+        "message_count": 2,
+        "model": "GLM-5.3-Flash",
+        "reasoning_effort": "low",
+        "reasoning_effort_sent": true,
+        "stream": true,
+        "tool_count": 0
+      },
+      "capacity": {
+        "context_tokens": 1000000,
+        "decision": "ok",
+        "input_tokens": 1411,
+        "limit": 895904,
+        "max_tokens": 4096,
+        "soft_exceeded": false,
+        "soft_target": 65536
+      },
+      "termination": "stop",
+      "detail": "",
+      "usage": {
+        "completion_tokens": 179,
+        "completion_tokens_details": {
+          "reasoning_tokens": 1
+        },
+        "prompt_tokens": 1411,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 1590
+      },
+      "returned_model": "glm-5.3-flash",
+      "upstream_id": "202612051631140f0bcfe46d54419f",
+      "started_at": "2026-12-05T08:31:14.302+00:00",
+      "finished_at": "2026-12-05T08:31:17.733+00:00",
+      "reply": {
+        "calls": [],
+        "text": "{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"口径标注与证据 E1 及执行方法 describe.numeric@1 一致\", \"text\": \"\"}, {\"id\": \"b2\", \"action\": \"keep\", \"reason\": \"引用 E1，表述与证据相符\", \"text\": \"\"}, {\"id\": \"b3\", \"action\": \"keep\", \"reason\": \"所有数值均与 E1 的 stats 完全一致，含口径限定\", \"text\": \"\"}, {\"id\": \"b4\", \"action\": \"keep\", \"reason\": \"分位数、Shapiro-Wilk 结果及功效限定、零值处理均与 E1 及执行限制一致；IQR=20 为表格数值的直接算术差\", \"text\": \"\"}], \"missing\": []}"
+      },
+      "request_messages": [
+        {
+          "role": "system",
+          "content": "你是数据分析答复的审核模型。对照原问、候选答复的分块内容和证据，逐块裁决。\n证据都是本轮实际执行并登记的结果，或是此前已发布、本轮按原身份明确复用的结果及其父依赖。\n证据里没有的数值、已证因果或收益不能写成已确认事实；与证据冲突的陈述必须处理。\n每项证据带 sources（它实际依赖的源版）和 parents（父结果）。未选入候选的证据可能改变结论，须一并核对。\n表只给了部分行：profile 是各列的非空数和数值列的最小、最大值，rows 是首部行、候选谈到的行和最值所在的行。\nsources 是这些源版的概况；其中的 description 是本次分析实际采用的已确认说明及其修订，口径以它为准。\nexecutions 是产生这些证据的实际执行：limits 是方法或样本的适用限制；failed 是声明失败、没有登记的结果。\n每块给出一个 action：\n- keep：数值、来源、方法和结论与证据及原问一致。\n- limit：内容有价值但表述过强或超出证据。在 text 里基于已有证据原位改写，保留成立的限定内容，并就近写明缺少的支持或适用条件。改写时沿用证据短号，不要引入新数值。\n- remove：数值或来源错误、无依据的已证因果或收益、引用了不存在的产物。\n用户要求的每一项，证据能支持的必须保留；算不出、缺数据或登记失败的，在 missing 里各用一句话说明具体缺项。\n已核事实、带明确限制的有用洞察和通用说明可以保留。候选里的 [E数字] 对应同号证据。\nconfirmation 若给出，是宿主本轮向用户发出的确认卡及用户的答复，它确定本次请求采用的口径，与原问同等有效：\n口径与用户答复一致的陈述按已确认处理，不要因为原问本身没有写明而改弱或列为缺项；它不是数据证据，数值仍须有证据支持。\n\n只输出一个 JSON 对象，不要输出其他文字：\n{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"简短理由\", \"text\": \"\"}], \"missing\": [\"具体缺项\"]}\nverdicts 必须覆盖每一个候选块；action 为 limit 时 text 不能为空。"
+        },
+        {
+          "role": "user",
+          "content": "{\"question\": \"请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。\", \"candidate\": [{\"id\": \"b1\", \"text\": \"## 金额分布（amount，按项目标准 describe.numeric@1 口径）\"}, {\"id\": \"b2\", \"text\": \"按项目标准口径对 `amount` 列的分布分析结果 [E1]：\"}, {\"id\": \"b3\", \"text\": \"| 指标 | 值 |\\n|---|---|\\n| 总行数 | 6 |\\n| 缺失数 | 1 |\\n| 非数值 | 0 |\\n| 非有限值排除 | 0 |\\n| **有效数** | **5** |\\n| 零值数 | 1（计入有效值） |\\n| 均值 | 20.0 |\\n| P25 | **10.0** |\\n| P50（中位数） | **20.0** |\\n| P75 | **30.0** |\\n| 最小值 / 最大值 | 0.0 / 40.0 |\\n| 标准差（总体口径 ddof=0） | 14.14 |\\n| 偏度 / 峰度（超额） | 0.0 / -1.3 |\"}, {\"id\": \"b4\", \"text\": \"补充说明：\\n- 分位数采用线性插值法计算的五数概要 [E1]。P25=10、P50=20、P75=30，四分位距（IQR）为 20。\\n- 本次对 5 个有效观测执行了 Shapiro-Wilk 正态性检验，p≈0.967，未拒绝正态假设；但样本量很小，检验功效低，仅作参考 [E1]。\\n- 零值按口径计入有效观测（共 1 个），未当作缺失处理 [E1]。\"}], \"evidence\": [{\"id\": \"E1\", \"kind\": \"summary\", \"cited\": true, \"title\": \"amount 的数值分布（describe.numeric@1）\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"stats\": {\"kurtosis\": -1.3, \"limits\": [\"Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态\", \"标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）\"], \"max\": 40.0, \"mean\": 20.0, \"median\": 20.0, \"min\": 0.0, \"missing\": 1, \"non_numeric\": 0, \"nonfinite_excluded\": 0, \"q25\": 10.0, \"q75\": 30.0, \"rows_total\": 6, \"shapiro\": {\"n\": 5, \"p_value\": 0.967174, \"statistic\": 0.986762}, \"skew\": 0.0, \"std\": 14.142136, \"valid\": 5, \"zeros\": 1}, \"scope\": \"共 6 行；有效 5，缺失 1，非数值 0，非有限排除 0；观测零计入有效值（本次 1 个）\"}], \"citations\": {\"p1\": \"E1\"}, \"sources\": [{\"ref\": \"source:orders:v1\", \"name\": \"orders\", \"row_count\": 6, \"columns\": [\"order_id\", \"order_date\", \"amount\"], \"description\": null, \"description_revision\": null}], \"executions\": [{\"execution_id\": \"exec_2d200307c280\", \"mode\": \"method\", \"method\": \"describe.numeric@1\", \"status\": \"completed\", \"limits\": [\"Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态\", \"标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）\"], \"failed\": []}]}"
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "seq": 1,
+      "attempt_id": "att_1f4c15d32d5a",
+      "request_id": "req_50aff3947000",
+      "role": "user",
+      "created_at": "2026-12-05T08:30:50.657+00:00",
+      "message": {
+        "content": "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。",
+        "role": "user"
+      }
+    },
+    {
+      "seq": 2,
+      "attempt_id": "att_1f4c15d32d5a",
+      "request_id": "req_50aff3947000",
+      "role": "assistant",
+      "created_at": "2026-12-05T08:31:00.273+00:00",
+      "message": {
+        "content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"kind\":\"method\",\"ref\":\"describe.numeric@1\"}",
+              "name": "inspect"
+            },
+            "id": "call_e797406d595c448bb4248675",
+            "type": "function"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 3,
+      "attempt_id": "att_1f4c15d32d5a",
+      "request_id": "req_50aff3947000",
+      "role": "tool",
+      "created_at": "2026-12-05T08:31:00.273+00:00",
+      "message": {
+        "content": "{\"id\":\"describe.numeric@1\",\"title\":\"描述数值分布\",\"hint\":\"按项目口径汇报数值分布、有效数、缺失及分位数\",\"aliases\":[\"分布\",\"数值分布\",\"描述统计\",\"描述性统计\",\"分位数\",\"中位数\",\"四分位\",\"标准差\",\"正态性\",\"describe\",\"distribution\",\"quantile\"],\"applicable\":\"单一数值列：行数、缺失、非数值与非有限排除、有效数、零值数、均值、总体标准差、偏度、峰度、五数概要（线性插值的 25%／50%／75% 分位数），以及适用时的 Shapiro-Wilk 检验。\",\"not_applicable\":\"分组分布、多列同时描述、时期比较或类别列\",\"params\":{\"input\":{\"type\":\"string\",\"required\":true,\"description\":\"run_analysis.inputs 里的输入别名\"},\"column\":{\"type\":\"string\",\"required\":true,\"description\":\"要描述的数值列名\"}},\"result_shape\":\"summary：rows_total, missing, non_numeric, nonfinite_excluded, valid, zeros, mean, std, skew, kurtosis, min, q25, median, q75, max, shapiro, limits\",\"unknown_rule\":\"没有有效观测时统计量未知；有效数不足 3 个或样本退化时偏度、峰度未知；Shapiro-Wilk 只在 3≤n<5000 且非退化样本上执行\",\"example\":{\"mode\":\"method\",\"inputs\":[{\"name\":\"orders\",\"ref\":\"source:orders:v1\"}],\"method\":\"describe.numeric@1\",\"args\":{\"input\":\"orders\",\"column\":\"amount\"}}}",
+        "role": "tool",
+        "tool_call_id": "call_e797406d595c448bb4248675"
+      }
+    },
+    {
+      "seq": 4,
+      "attempt_id": "att_1f4c15d32d5a",
+      "request_id": "req_50aff3947000",
+      "role": "assistant",
+      "created_at": "2026-12-05T08:31:06.046+00:00",
+      "message": {
+        "content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"args\":{\"column\": \"amount\", \"input\": \"orders\"},\"inputs\":[{\"name\": \"orders\", \"ref\": \"source:orders:v1\"}],\"method\":\"describe.numeric@1\",\"mode\":\"method\"}",
+              "name": "run_analysis"
+            },
+            "id": "call_0a6da1d9db80479fb0452c5f",
+            "type": "function"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 5,
+      "attempt_id": "att_1f4c15d32d5a",
+      "request_id": "req_50aff3947000",
+      "role": "tool",
+      "created_at": "2026-12-05T08:31:06.047+00:00",
+      "message": {
+        "content": "{\"execution_id\":\"exec_2d200307c280\",\"status\":\"completed\",\"mode\":\"method\",\"results\":[{\"ref\":\"result:exec_2d200307c280:describe_amount\",\"product_ref\":\"p1\",\"kind\":\"summary\",\"title\":\"amount 的数值分布（describe.numeric@1）\",\"stats\":{\"kurtosis\":-1.3,\"limits\":[\"Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态\",\"标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）\"],\"max\":40.0,\"mean\":20.0,\"median\":20.0,\"min\":0.0,\"missing\":1,\"non_numeric\":0,\"nonfinite_excluded\":0,\"q25\":10.0,\"q75\":30.0,\"rows_total\":6,\"shapiro\":{\"n\":5,\"p_value\":0.967174,\"statistic\":0.986762},\"skew\":0.0,\"std\":14.142136,\"valid\":5,\"zeros\":1},\"scope\":\"共 6 行；有效 5，缺失 1，非数值 0，非有限排除 0；观测零计入有效值（本次 1 个）\"}],\"artifact_shas\":{}}",
+        "role": "tool",
+        "tool_call_id": "call_0a6da1d9db80479fb0452c5f"
+      }
+    },
+    {
+      "seq": 6,
+      "attempt_id": "att_1f4c15d32d5a",
+      "request_id": "req_50aff3947000",
+      "role": "assistant",
+      "created_at": "2026-12-05T08:31:17.783+00:00",
+      "message": {
+        "content": "## 金额分布（amount，按项目标准 describe.numeric@1 口径）\n\n按项目标准口径对 `amount` 列的分布分析结果 [result:exec_2d200307c280:describe_amount]：\n\n| 指标 | 值 |\n|---|---|\n| 总行数 | 6 |\n| 缺失数 | 1 |\n| 非数值 | 0 |\n| 非有限值排除 | 0 |\n| **有效数** | **5** |\n| 零值数 | 1（计入有效值） |\n| 均值 | 20.0 |\n| P25 | **10.0** |\n| P50（中位数） | **20.0** |\n| P75 | **30.0** |\n| 最小值 / 最大值 | 0.0 / 40.0 |\n| 标准差（总体口径 ddof=0） | 14.14 |\n| 偏度 / 峰度（超额） | 0.0 / -1.3 |\n\n补充说明：\n- 分位数采用线性插值法计算的五数概要 [result:exec_2d200307c280:describe_amount]。P25=10、P50=20、P75=30，四分位距（IQR）为 20。\n- 本次对 5 个有效观测执行了 Shapiro-Wilk 正态性检验，p≈0.967，未拒绝正态假设；但样本量很小，检验功效低，仅作参考 [result:exec_2d200307c280:describe_amount]。\n- 零值按口径计入有效观测（共 1 个），未当作缺失处理 [result:exec_2d200307c280:describe_amount]。",
+        "role": "assistant"
+      }
+    }
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "attempt_id": "att_1f4c15d32d5a",
+      "kind": "progress",
+      "payload": {
+        "stage": "queued"
+      },
+      "created_at": "2026-12-05T08:30:49.749+00:00"
+    },
+    {
+      "seq": 2,
+      "attempt_id": "att_1f4c15d32d5a",
+      "kind": "progress",
+      "payload": {
+        "stage": "processing"
+      },
+      "created_at": "2026-12-05T08:30:50.643+00:00"
+    },
+    {
+      "seq": 3,
+      "attempt_id": "att_1f4c15d32d5a",
+      "kind": "progress",
+      "payload": {
+        "call_id": "call_0a6da1d9db80479fb0452c5f",
+        "stage": "computing"
+      },
+      "created_at": "2026-12-05T08:31:05.972+00:00"
+    },
+    {
+      "seq": 4,
+      "attempt_id": "att_1f4c15d32d5a",
+      "kind": "progress",
+      "payload": {
+        "call_id": "call_0a6da1d9db80479fb0452c5f",
+        "execution_id": "exec_2d200307c280",
+        "stage": "computed"
+      },
+      "created_at": "2026-12-05T08:31:06.034+00:00"
+    },
+    {
+      "seq": 5,
+      "attempt_id": "att_1f4c15d32d5a",
+      "kind": "progress",
+      "payload": {
+        "stage": "reviewing"
+      },
+      "created_at": "2026-12-05T08:31:14.289+00:00"
+    },
+    {
+      "seq": 6,
+      "attempt_id": "att_1f4c15d32d5a",
+      "kind": "answer_committed",
+      "payload": {
+        "answer_id": "ans_9eeb0bfd52fc",
+        "attempt_id": "att_1f4c15d32d5a",
+        "delivery": "full",
+        "request_id": "req_50aff3947000",
+        "state": "committed"
+      },
+      "created_at": "2026-12-05T08:31:17.805+00:00"
+    },
+    {
+      "seq": 7,
+      "attempt_id": "att_1f4c15d32d5a",
+      "kind": "turn_ended",
+      "payload": {
+        "answer_id": "ans_9eeb0bfd52fc",
+        "reason": null,
+        "state": "committed"
+      },
+      "created_at": "2026-12-05T08:31:17.818+00:00"
+    }
+  ],
+  "candidate": {
+    "body": "## 金额分布（amount，按项目标准 describe.numeric@1 口径）\n\n按项目标准口径对 `amount` 列的分布分析结果 [[p1]]：\n\n| 指标 | 值 |\n|---|---|\n| 总行数 | 6 |\n| 缺失数 | 1 |\n| 非数值 | 0 |\n| 非有限值排除 | 0 |\n| **有效数** | **5** |\n| 零值数 | 1（计入有效值） |\n| 均值 | 20.0 |\n| P25 | **10.0** |\n| P50（中位数） | **20.0** |\n| P75 | **30.0** |\n| 最小值 / 最大值 | 0.0 / 40.0 |\n| 标准差（总体口径 ddof=0） | 14.14 |\n| 偏度 / 峰度（超额） | 0.0 / -1.3 |\n\n补充说明：\n- 分位数采用线性插值法计算的五数概要 [[p1]]。P25=10、P50=20、P75=30，四分位距（IQR）为 20。\n- 本次对 5 个有效观测执行了 Shapiro-Wilk 正态性检验，p≈0.967，未拒绝正态假设；但样本量很小，检验功效低，仅作参考 [[p1]]。\n- 零值按口径计入有效观测（共 1 个），未当作缺失处理 [[p1]]。",
+    "call_id": "call_0f02eb524e02",
+    "claimed_new": "new",
+    "saved_at": "2026-12-05T08:31:14.246+00:00"
+  },
+  "answer": {
+    "answer_id": "ans_9eeb0bfd52fc",
+    "request_id": "req_50aff3947000",
+    "attempt_id": "att_1f4c15d32d5a",
+    "status": "complete",
+    "delivery": "full",
+    "created_at": "2026-12-05T08:31:17.783+00:00",
+    "body": "## 金额分布（amount，按项目标准 describe.numeric@1 口径）\n\n按项目标准口径对 `amount` 列的分布分析结果 [[p1]]：\n\n| 指标 | 值 |\n|---|---|\n| 总行数 | 6 |\n| 缺失数 | 1 |\n| 非数值 | 0 |\n| 非有限值排除 | 0 |\n| **有效数** | **5** |\n| 零值数 | 1（计入有效值） |\n| 均值 | 20.0 |\n| P25 | **10.0** |\n| P50（中位数） | **20.0** |\n| P75 | **30.0** |\n| 最小值 / 最大值 | 0.0 / 40.0 |\n| 标准差（总体口径 ddof=0） | 14.14 |\n| 偏度 / 峰度（超额） | 0.0 / -1.3 |\n\n补充说明：\n- 分位数采用线性插值法计算的五数概要 [[p1]]。P25=10、P50=20、P75=30，四分位距（IQR）为 20。\n- 本次对 5 个有效观测执行了 Shapiro-Wilk 正态性检验，p≈0.967，未拒绝正态假设；但样本量很小，检验功效低，仅作参考 [[p1]]。\n- 零值按口径计入有效观测（共 1 个），未当作缺失处理 [[p1]]。",
+    "blocks": [
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b1",
+        "refs": [],
+        "text": "## 金额分布（amount，按项目标准 describe.numeric@1 口径）"
+      },
+      {
+        "action": "keep",
+        "cites": [
+          "p1"
+        ],
+        "id": "b2",
+        "refs": [
+          "result:exec_2d200307c280:describe_amount"
+        ],
+        "text": "按项目标准口径对 `amount` 列的分布分析结果 [[p1]]："
+      },
+      {
+        "action": "keep",
+        "cites": [],
+        "id": "b3",
+        "refs": [],
+        "text": "| 指标 | 值 |\n|---|---|\n| 总行数 | 6 |\n| 缺失数 | 1 |\n| 非数值 | 0 |\n| 非有限值排除 | 0 |\n| **有效数** | **5** |\n| 零值数 | 1（计入有效值） |\n| 均值 | 20.0 |\n| P25 | **10.0** |\n| P50（中位数） | **20.0** |\n| P75 | **30.0** |\n| 最小值 / 最大值 | 0.0 / 40.0 |\n| 标准差（总体口径 ddof=0） | 14.14 |\n| 偏度 / 峰度（超额） | 0.0 / -1.3 |"
+      },
+      {
+        "action": "keep",
+        "cites": [
+          "p1"
+        ],
+        "id": "b4",
+        "refs": [
+          "result:exec_2d200307c280:describe_amount"
+        ],
+        "text": "补充说明：\n- 分位数采用线性插值法计算的五数概要 [[p1]]。P25=10、P50=20、P75=30，四分位距（IQR）为 20。\n- 本次对 5 个有效观测执行了 Shapiro-Wilk 正态性检验，p≈0.967，未拒绝正态假设；但样本量很小，检验功效低，仅作参考 [[p1]]。\n- 零值按口径计入有效观测（共 1 个），未当作缺失处理 [[p1]]。"
+      }
+    ],
+    "products": [
+      "result:exec_2d200307c280:describe_amount"
+    ],
+    "product_views": [
+      {
+        "ref": "result:exec_2d200307c280:describe_amount",
+        "kind": "summary",
+        "execution_id": "exec_2d200307c280",
+        "product_ref": "p1",
+        "status": "available",
+        "reason": "",
+        "depends": [
+          "src_32e15851c6bf"
+        ],
+        "parents": [],
+        "meta": {
+          "scope": "共 6 行；有效 5，缺失 1，非数值 0，非有限排除 0；观测零计入有效值（本次 1 个）",
+          "stats": {
+            "kurtosis": -1.3,
+            "limits": [
+              "Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态",
+              "标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）"
+            ],
+            "max": 40.0,
+            "mean": 20.0,
+            "median": 20.0,
+            "min": 0.0,
+            "missing": 1,
+            "non_numeric": 0,
+            "nonfinite_excluded": 0,
+            "q25": 10.0,
+            "q75": 30.0,
+            "rows_total": 6,
+            "shapiro": {
+              "n": 5,
+              "p_value": 0.967174,
+              "statistic": 0.986762
+            },
+            "skew": 0.0,
+            "std": 14.142136,
+            "valid": 5,
+            "zeros": 1
+          },
+          "title": "amount 的数值分布（describe.numeric@1）"
+        }
+      }
+    ],
+    "sources": [
+      {
+        "ref": "source:orders:v1",
+        "description_revision": null,
+        "description": null
+      }
+    ],
+    "review": {
+      "state": "passed",
+      "withheld": 0
+    },
+    "redacted": false,
+    "citations": {
+      "p1": "result:exec_2d200307c280:describe_amount"
+    }
+  },
+  "run": {
+    "attempt_id": "att_1f4c15d32d5a",
+    "request_id": "req_50aff3947000",
+    "session_id": "sess_5df76c2dfee2",
+    "state": "committed",
+    "stage": "committed",
+    "stop_reason": null,
+    "executions": 1,
+    "dispatches": 4,
+    "answer_id": "ans_9eeb0bfd52fc",
+    "delivery": "full",
+    "card_id": null,
+    "review": "passed",
+    "budget": {
+      "max_calls": 12,
+      "reserve_calls": 2,
+      "reserve_time_s": 60.0,
+      "timeout_s": 300.0,
+      "warn_calls": 3
+    }
+  },
+  "files": [],
+  "executions": [
+    {
+      "tool_call_id": "call_0a6da1d9db80479fb0452c5f",
+      "packet": {
+        "execution_id": "exec_2d200307c280",
+        "status": "completed",
+        "mode": "method",
+        "results": [
+          {
+            "ref": "result:exec_2d200307c280:describe_amount",
+            "product_ref": "p1",
+            "kind": "summary",
+            "title": "amount 的数值分布（describe.numeric@1）",
+            "stats": {
+              "kurtosis": -1.3,
+              "limits": [
+                "Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态",
+                "标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）"
+              ],
+              "max": 40.0,
+              "mean": 20.0,
+              "median": 20.0,
+              "min": 0.0,
+              "missing": 1,
+              "non_numeric": 0,
+              "nonfinite_excluded": 0,
+              "q25": 10.0,
+              "q75": 30.0,
+              "rows_total": 6,
+              "shapiro": {
+                "n": 5,
+                "p_value": 0.967174,
+                "statistic": 0.986762
+              },
+              "skew": 0.0,
+              "std": 14.142136,
+              "valid": 5,
+              "zeros": 1
+            },
+            "scope": "共 6 行；有效 5，缺失 1，非数值 0，非有限排除 0；观测零计入有效值（本次 1 个）"
+          }
+        ],
+        "artifact_shas": {}
+      },
+      "receipt": {
+        "execution_id": "exec_2d200307c280",
+        "session_id": "sess_5df76c2dfee2",
+        "attempt_id": "att_1f4c15d32d5a",
+        "request_id": "req_50aff3947000",
+        "call_id": "call_0a6da1d9db80479fb0452c5f",
+        "mode": "method",
+        "status": "completed",
+        "started_at": "2026-12-05T08:31:05.996+00:00",
+        "finished_at": "2026-12-05T08:31:05.997+00:00",
+        "spec": {
+          "args": {
+            "column": "amount",
+            "input": "orders"
+          },
+          "method": "describe.numeric@1"
+        },
+        "inputs": [
+          {
+            "description": null,
+            "description_revision": null,
+            "name": "orders",
+            "ref": "source:orders:v1",
+            "row_count": 6,
+            "sha256": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+            "source_id": "src_32e15851c6bf"
+          }
+        ],
+        "receipt": {
+          "limits": [
+            "Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态",
+            "标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）"
+          ],
+          "method": "describe.numeric@1",
+          "params": {
+            "column": "amount",
+            "input": "orders"
+          },
+          "runtime": "in-process",
+          "sample": {
+            "missing": 1,
+            "non_numeric": 0,
+            "nonfinite_excluded": 0,
+            "rows_total": 6,
+            "valid": 5,
+            "zeros": 1
+          }
+        },
+        "error": null
+      },
+      "results": [
+        {
+          "ref": "result:exec_2d200307c280:describe_amount",
+          "kind": "summary",
+          "execution_id": "exec_2d200307c280",
+          "product_ref": "p1",
+          "status": "available",
+          "reason": "",
+          "depends": [
+            "src_32e15851c6bf"
+          ],
+          "parents": [],
+          "meta": {
+            "scope": "共 6 行；有效 5，缺失 1，非数值 0，非有限排除 0；观测零计入有效值（本次 1 个）",
+            "stats": {
+              "kurtosis": -1.3,
+              "limits": [
+                "Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态",
+                "标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）"
+              ],
+              "max": 40.0,
+              "mean": 20.0,
+              "median": 20.0,
+              "min": 0.0,
+              "missing": 1,
+              "non_numeric": 0,
+              "nonfinite_excluded": 0,
+              "q25": 10.0,
+              "q75": 30.0,
+              "rows_total": 6,
+              "shapiro": {
+                "n": 5,
+                "p_value": 0.967174,
+                "statistic": 0.986762
+              },
+              "skew": 0.0,
+              "std": 14.142136,
+              "valid": 5,
+              "zeros": 1
+            },
+            "title": "amount 的数值分布（describe.numeric@1）"
+          },
+          "data": {
+            "rows_total": 6,
+            "missing": 1,
+            "non_numeric": 0,
+            "nonfinite_excluded": 0,
+            "valid": 5,
+            "zeros": 1,
+            "mean": 20.0,
+            "std": 14.142136,
+            "skew": 0.0,
+            "kurtosis": -1.3,
+            "min": 0.0,
+            "q25": 10.0,
+            "median": 20.0,
+            "q75": 30.0,
+            "max": 40.0,
+            "shapiro": {
+              "statistic": 0.986762,
+              "p_value": 0.967174,
+              "n": 5
+            },
+            "limits": [
+              "Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态",
+              "标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "results": [
+    {
+      "ref": "result:exec_2d200307c280:describe_amount",
+      "kind": "summary",
+      "execution_id": "exec_2d200307c280",
+      "product_ref": "p1",
+      "status": "available",
+      "reason": "",
+      "depends": [
+        "src_32e15851c6bf"
+      ],
+      "parents": [],
+      "meta": {
+        "scope": "共 6 行；有效 5，缺失 1，非数值 0，非有限排除 0；观测零计入有效值（本次 1 个）",
+        "stats": {
+          "kurtosis": -1.3,
+          "limits": [
+            "Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态",
+            "标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）"
+          ],
+          "max": 40.0,
+          "mean": 20.0,
+          "median": 20.0,
+          "min": 0.0,
+          "missing": 1,
+          "non_numeric": 0,
+          "nonfinite_excluded": 0,
+          "q25": 10.0,
+          "q75": 30.0,
+          "rows_total": 6,
+          "shapiro": {
+            "n": 5,
+            "p_value": 0.967174,
+            "statistic": 0.986762
+          },
+          "skew": 0.0,
+          "std": 14.142136,
+          "valid": 5,
+          "zeros": 1
+        },
+        "title": "amount 的数值分布（describe.numeric@1）"
+      },
+      "data": {
+        "rows_total": 6,
+        "missing": 1,
+        "non_numeric": 0,
+        "nonfinite_excluded": 0,
+        "valid": 5,
+        "zeros": 1,
+        "mean": 20.0,
+        "std": 14.142136,
+        "skew": 0.0,
+        "kurtosis": -1.3,
+        "min": 0.0,
+        "q25": 10.0,
+        "median": 20.0,
+        "q75": 30.0,
+        "max": 40.0,
+        "shapiro": {
+          "statistic": 0.986762,
+          "p_value": 0.967174,
+          "n": 5
+        },
+        "limits": [
+          "Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态",
+          "标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）"
+        ]
+      }
+    }
+  ],
+  "review_basis": "{\"question\": \"请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。\", \"candidate\": [{\"id\": \"b1\", \"text\": \"## 金额分布（amount，按项目标准 describe.numeric@1 口径）\"}, {\"id\": \"b2\", \"text\": \"按项目标准口径对 `amount` 列的分布分析结果 [E1]：\"}, {\"id\": \"b3\", \"text\": \"| 指标 | 值 |\\n|---|---|\\n| 总行数 | 6 |\\n| 缺失数 | 1 |\\n| 非数值 | 0 |\\n| 非有限值排除 | 0 |\\n| **有效数** | **5** |\\n| 零值数 | 1（计入有效值） |\\n| 均值 | 20.0 |\\n| P25 | **10.0** |\\n| P50（中位数） | **20.0** |\\n| P75 | **30.0** |\\n| 最小值 / 最大值 | 0.0 / 40.0 |\\n| 标准差（总体口径 ddof=0） | 14.14 |\\n| 偏度 / 峰度（超额） | 0.0 / -1.3 |\"}, {\"id\": \"b4\", \"text\": \"补充说明：\\n- 分位数采用线性插值法计算的五数概要 [E1]。P25=10、P50=20、P75=30，四分位距（IQR）为 20。\\n- 本次对 5 个有效观测执行了 Shapiro-Wilk 正态性检验，p≈0.967，未拒绝正态假设；但样本量很小，检验功效低，仅作参考 [E1]。\\n- 零值按口径计入有效观测（共 1 个），未当作缺失处理 [E1]。\"}], \"evidence\": [{\"id\": \"E1\", \"kind\": \"summary\", \"cited\": true, \"title\": \"amount 的数值分布（describe.numeric@1）\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"stats\": {\"kurtosis\": -1.3, \"limits\": [\"Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态\", \"标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）\"], \"max\": 40.0, \"mean\": 20.0, \"median\": 20.0, \"min\": 0.0, \"missing\": 1, \"non_numeric\": 0, \"nonfinite_excluded\": 0, \"q25\": 10.0, \"q75\": 30.0, \"rows_total\": 6, \"shapiro\": {\"n\": 5, \"p_value\": 0.967174, \"statistic\": 0.986762}, \"skew\": 0.0, \"std\": 14.142136, \"valid\": 5, \"zeros\": 1}, \"scope\": \"共 6 行；有效 5，缺失 1，非数值 0，非有限排除 0；观测零计入有效值（本次 1 个）\"}], \"citations\": {\"p1\": \"E1\"}, \"sources\": [{\"ref\": \"source:orders:v1\", \"name\": \"orders\", \"row_count\": 6, \"columns\": [\"order_id\", \"order_date\", \"amount\"], \"description\": null, \"description_revision\": null}], \"executions\": [{\"execution_id\": \"exec_2d200307c280\", \"mode\": \"method\", \"method\": \"describe.numeric@1\", \"status\": \"completed\", \"limits\": [\"Shapiro-Wilk 只说明本检验结果；样本小时功效低，未拒绝不代表正态\", \"标准差为 ddof=0 总体口径；偏度、峰度为偏置矩估计（峰度为超额峰度）\"], \"failed\": []}]}"
+}

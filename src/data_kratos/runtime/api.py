@@ -9,6 +9,7 @@ from data_kratos.contracts.clock import now
 from data_kratos.contracts.errors import Denied, Invalid, KratosError, Unavailable
 from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import settings_status, test_and_save
+from data_kratos.runtime import _run
 from data_kratos.runtime._run import Budget, execute, latest, record_request, start, summary
 from data_kratos.sources.api import confirm_description, replace_version, revoke_access, upload
 from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session,
@@ -45,24 +46,33 @@ def _record(app, session_id, question, attachments, request_id):
     return request_id, state, request
 
 
+def _claim(app, session_id, request: dict) -> tuple[dict, bool]:
+    """同一请求的并发提交串行领取首个尝试；领到的那一个先登记在途，后到者据此等它结束。"""
+    with _run.request_lock(request["request_id"]):
+        attempt, claimed = start(app, session_id, request)
+        if claimed:
+            _run.track(attempt["attempt_id"])
+    return attempt, claimed
+
+
 def submit_request(app, session_id: str, question: str, attachments: list[dict] | None = None,
                    request_id: str | None = None) -> dict:
-    """登记并同步运行到终态。同身份重送读回同一尝试，不重复运行；同身份异输入冲突。"""
-    request_id, state, request = _record(app, session_id, question, attachments, request_id)
-    if state == "exists" and latest(app, request_id) is not None:
-        return summary(app, request_id)
-    return execute(app, start(app, session_id, request))
+    """登记并同步运行到终态。并发同键重送只运行一次：后到的读回同一尝试及其状态；同身份异输入冲突。"""
+    request_id, _, request = _record(app, session_id, question, attachments, request_id)
+    attempt, claimed = _claim(app, session_id, request)
+    if not claimed:
+        return _run.readback(app, attempt)
+    return execute(app, attempt)
 
 
 def start_request(app, session_id: str, question: str, attachments: list[dict] | None = None,
                   request_id: str | None = None) -> dict:
     """登记后立即返回，运行在后台线程进行；进度与结果按身份读回。"""
-    request_id, state, request = _record(app, session_id, question, attachments, request_id)
-    if state == "exists" and latest(app, request_id) is not None:
-        return summary(app, request_id)
-    attempt = start(app, session_id, request)
-    threading.Thread(target=execute, args=(app, attempt), daemon=True).start()
-    return {"request_id": request_id, "attempt_id": attempt["attempt_id"], "state": "queued"}
+    request_id, _, request = _record(app, session_id, question, attachments, request_id)
+    attempt, claimed = _claim(app, session_id, request)
+    if claimed:
+        threading.Thread(target=execute, args=(app, attempt), daemon=True).start()
+    return {"request_id": request_id, "attempt_id": attempt["attempt_id"], "state": attempt["state"]}
 
 
 def request_state(app, request_id: str) -> dict:
@@ -91,7 +101,10 @@ CARD_REASONS = {
 
 
 def cancel_attempt(app, attempt_id: str) -> dict:
-    """针对明确的尝试取消。已有正式提交则返回同一答复身份；否则经存储写唯一生效的取消状态。"""
+    """针对明确的尝试取消。已有正式提交则返回同一答复身份；否则经存储写唯一生效的取消状态。
+
+    取消状态持久生效后，在途的模型传输和本地 Python 执行按信号中止，其回报仍归原尝试。
+    """
     attempt = read_attempt(app.store, attempt_id)
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
@@ -153,6 +166,7 @@ def _run_now(app, card, reply, new_attempt) -> dict:
 
 def _run_later(app, card, reply, new_attempt) -> dict:
     attempt = _resumed(app, card, reply, new_attempt)
+    _run.track(attempt["attempt_id"])
     threading.Thread(target=execute, args=(app, attempt), daemon=True).start()
     return {"request_id": attempt["request_id"], "attempt_id": attempt["attempt_id"], "state": "queued"}
 
@@ -160,7 +174,7 @@ def _run_later(app, card, reply, new_attempt) -> dict:
 def _resumed(app, card, reply, new_attempt: bool) -> dict:
     """恢复沿冻结的剩余余量：模型次数按请求累计，运行时限从待答时的剩余时间重新起算。"""
     if new_attempt:
-        attempt = start(app, card["session_id"], read_request(app.store, card["request_id"]))
+        attempt, _ = start(app, card["session_id"], read_request(app.store, card["request_id"]), again=True)
     else:
         attempt = read_attempt(app.store, card["attempt_id"])
     attempt["facts"].pop("awaiting", None)
@@ -172,7 +186,10 @@ def _resumed(app, card, reply, new_attempt: bool) -> dict:
 
 
 def _reply(card: dict, answers) -> dict:
-    """答复形状：每题一项，选项须是本题的选项，或非空的自由回复。宿主不从自由回复推断选项。"""
+    """答复形状：每题一项，选项须是本题的选项，或非空的自由回复。
+
+    自由回复按原文本保存并交给模型：宿主不裁剪、不设长度上限，也不从文字推断选项；容量由整轮规则裁决。
+    """
     if not isinstance(answers, list):
         raise Invalid("answers 须为列表", ["answers"])
     given = {}
@@ -193,10 +210,9 @@ def _reply(card: dict, answers) -> dict:
                 raise Invalid(f"题 {question['id']} 没有选项 {option_id!r}", ["answers", question["id"]])
             reply.append({"id": question["id"], "option_id": option_id})
         elif text is not None and option_id is None:
-            if not isinstance(text, str) or not text.strip() or len(text) > 2000:
-                raise Invalid(f"题 {question['id']} 的自由回复须为非空文本（最长 2000 字符）",
-                              ["answers", question["id"]])
-            reply.append({"id": question["id"], "text": text.strip()})
+            if not isinstance(text, str) or not text.strip():
+                raise Invalid(f"题 {question['id']} 的自由回复须为非空文本", ["answers", question["id"]])
+            reply.append({"id": question["id"], "text": text})
         else:
             raise Invalid(f"题 {question['id']} 的答复须为选项或自由回复之一", ["answers", question["id"]])
     if given:
