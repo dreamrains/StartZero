@@ -1,0 +1,1125 @@
+{
+  "purpose": "最终候选的实际页面在回放传输下的冒烟收据（合成订单，模型回包来自脚本，无真实模型调用）",
+  "settings": {
+    "configured": true,
+    "source": "saved",
+    "provider": "zhipu",
+    "base_url": "https://open.bigmodel.cn/api/paas/v4",
+    "model": "glm-5.3-flash",
+    "display_name": "GLM-5.3-Flash",
+    "reasoning_effort": "",
+    "reasoning_levels": [
+      "low",
+      "high",
+      "max"
+    ],
+    "credential_configured": true,
+    "config_version": "local-v1",
+    "credential_version": "cred-324c…"
+  },
+  "sources": [
+    {
+      "ref": "source:orders:v1",
+      "name": "orders",
+      "version": 1,
+      "filename": "orders.csv",
+      "row_count": 6,
+      "columns": [
+        "order_id",
+        "order_date",
+        "amount"
+      ],
+      "readable": true
+    }
+  ],
+  "connection_tests": {
+    "count": 1,
+    "fixed_text_only": true
+  },
+  "dispatches": [
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 1024,
+      "reasoning_effort": null,
+      "tools": 0,
+      "roles": [
+        "user"
+      ],
+      "first_user": "连接测试，请只回复 OK"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。\n\n[当前可读取的来源]\n- orders：source:or"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。\n\n[当前可读取的来源]\n- orders：source:or"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": "low",
+      "tools": 0,
+      "roles": [
+        "system",
+        "user"
+      ],
+      "first_user": "{\"question\": \"每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。\", \"candidate\": ["
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "user"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": "low",
+      "tools": 0,
+      "roles": [
+        "system",
+        "user"
+      ],
+      "first_user": "{\"question\": \"算一下 1 月 7 日的净额。\", \"candidate\": [{\"id\": \"b1\", \""
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": "low",
+      "tools": 0,
+      "roles": [
+        "system",
+        "user"
+      ],
+      "first_user": "{\"question\": \"不着急，按天再看看订单笔数。\", \"candidate\": [{\"id\": \"b1\", \"t"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": "low",
+      "tools": 0,
+      "roles": [
+        "system",
+        "user"
+      ],
+      "first_user": "{\"question\": \"先别急，按天统计订单笔数。\", \"candidate\": [{\"id\": \"b1\", \"te"
+    },
+    {
+      "model": "glm-5.3-flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "first_user": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
+    }
+  ],
+  "requests": [
+    {
+      "question": "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。",
+      "request_id": "req_37608e19bf5f",
+      "attempt_id": "att_b5dbdd9653e3",
+      "attempt_number": 1,
+      "state": "committed",
+      "stop_reason": null,
+      "answer_id": "ans_b0c0601d7e20",
+      "delivery": "full",
+      "review": "passed",
+      "executions": 1,
+      "calls": {
+        "analysis": 2,
+        "review": 1
+      },
+      "review_basis": "{\"question\": \"每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。\", \"candidate\": [{\"id\": \"b1\", \"text\": \"按实际执行并登记的结果作答。[E1] [E2] [E3]\"}, {\"id\": \"b2\", \"text\": \"1 月 7 日比 1 月 6 日多：1 笔\"}], \"evidence\": [{\"id\": \"E1\", \"kind\": \"table\", \"cited\": true, \"title\": \"daily\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"columns\": [\"order_date\", \"order_count\"], \"row_count\": 4, \"scope\": \"6 笔订单，按日期计行\", \"profile\": {\"order_date\": {\"non_null\": 4}, \"order_count\": {\"non_null\": 4, \"min\": 1, \"max\": 2}}, \"rows\": [{\"order_date\": \"2026-01-05\", \"order_count\": 2}, {\"order_date\": \"2026-01-06\", \"order_count\": 1}, {\"order_date\": \"2026-01-07\", \"order_count\": 2}, {\"order_date\": \"2026-01-08\", \"order_count\": 1}], \"sampled\": {\"head\": 4, \"matched\": 0, \"extremes\": 0}, \"omitted\": 0}, {\"id\": \"E2\", \"kind\": \"chart\", \"cited\": true, \"title\": \"每日订单笔数\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_fe8aae7af756:daily\"], \"chart\": {\"kind\": \"line\", \"x\": \"order_date\", \"y\": \"order_count\"}, \"data_ref\": \"result:exec_fe8aae7af756:daily\"}, {\"id\": \"E3\", \"kind\": \"value\", \"cited\": true, \"title\": \"1 月 7 日比 1 月 6 日多\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_fe8aae7af756:daily\"], \"label\": \"1 月 7 日比 1 月 6 日多\", \"value\": 1, \"unit\": \"笔\", \"scope\": \"\"}], \"citations\": {\"p1\": \"E1\", \"p2\": \"E2\", \"p3\": \"E3\"}, \"sources\": [{\"ref\": \"source:orders:v1\", \"name\": \"orders\", \"row_count\": 6, \"columns\": [\"order_id\", \"order_date\", \"amount\"], \"description\": {\"grain\": \"每行一笔订单\", \"columns\": {\"amount\": {\"meaning\": \"金额\", \"unit\": \"元\"}}}, \"description_revision\": 1}], \"executions\": [{\"execution_id\": \"exec_fe8aae7af756\", \"mode\": \"python\", \"method\": null, \"status\": \"completed\", \"limits\": [], \"failed\": []}]}",
+      "stages": [
+        "queued",
+        "processing",
+        "computing",
+        "computed",
+        "reviewing"
+      ],
+      "card": null,
+      "config": {
+        "source": "saved",
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "config_version": "local-v1",
+        "credential_version": "cred-324c…"
+      },
+      "call_versions": [
+        "local-v1 / cred-324c…"
+      ],
+      "products": [
+        {
+          "ref": "result:exec_fe8aae7af756:daily",
+          "kind": "table",
+          "meta": {
+            "columns": [
+              "order_date",
+              "order_count"
+            ],
+            "download": [
+              "csv"
+            ],
+            "row_count": 4,
+            "scope": "6 笔订单，按日期计行",
+            "title": "daily"
+          },
+          "rows": [
+            [
+              "2026-01-05",
+              2
+            ],
+            [
+              "2026-01-06",
+              1
+            ],
+            [
+              "2026-01-07",
+              2
+            ],
+            [
+              "2026-01-08",
+              1
+            ]
+          ],
+          "csv": [
+            [
+              "order_date",
+              "order_count"
+            ],
+            [
+              "2026-01-05",
+              "2"
+            ],
+            [
+              "2026-01-06",
+              "1"
+            ],
+            [
+              "2026-01-07",
+              "2"
+            ],
+            [
+              "2026-01-08",
+              "1"
+            ]
+          ],
+          "csv_sha256": "ecf3bd096b937b88c102705d08140a9a3ed8c80a8310b56d50be303c260ab702",
+          "csv_bytes": 78
+        },
+        {
+          "ref": "result:exec_fe8aae7af756:daily_chart",
+          "kind": "chart",
+          "meta": {
+            "chart": {
+              "kind": "line",
+              "x": "order_date",
+              "y": "order_count"
+            },
+            "data_ref": "result:exec_fe8aae7af756:daily",
+            "title": "每日订单笔数"
+          },
+          "data_ref": "result:exec_fe8aae7af756:daily",
+          "points": [
+            [
+              "2026-01-05",
+              "2026-01-06",
+              "2026-01-07",
+              "2026-01-08"
+            ],
+            [
+              2,
+              1,
+              2,
+              1
+            ]
+          ]
+        },
+        {
+          "ref": "result:exec_fe8aae7af756:diff",
+          "kind": "value",
+          "meta": {
+            "label": "1 月 7 日比 1 月 6 日多",
+            "scope": "",
+            "unit": "笔",
+            "value": 1
+          }
+        }
+      ],
+      "body": "按实际执行并登记的结果作答。[[p1]] [[p2]] [[p3]]\n\n1 月 7 日比 1 月 6 日多：1 笔",
+      "citations": {
+        "p1": "result:exec_fe8aae7af756:daily",
+        "p2": "result:exec_fe8aae7af756:daily_chart",
+        "p3": "result:exec_fe8aae7af756:diff"
+      },
+      "status": "complete"
+    },
+    {
+      "question": "算一下 1 月 7 日的净额。",
+      "request_id": "req_c509f23b6b1c",
+      "attempt_id": "att_394d1329d18b",
+      "attempt_number": 1,
+      "state": "committed",
+      "stop_reason": null,
+      "answer_id": "ans_6cff0bbd0f48",
+      "delivery": "full",
+      "review": "passed",
+      "executions": 1,
+      "calls": {
+        "analysis": 3,
+        "review": 1
+      },
+      "review_basis": "{\"question\": \"算一下 1 月 7 日的净额。\", \"candidate\": [{\"id\": \"b1\", \"text\": \"按实际执行并登记的结果作答。[E1]\"}, {\"id\": \"b2\", \"text\": \"订单 o5 的净额：30.0 元\"}], \"evidence\": [{\"id\": \"E1\", \"kind\": \"value\", \"cited\": true, \"title\": \"订单 o5 的净额\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"label\": \"订单 o5 的净额\", \"value\": 30.0, \"unit\": \"元\", \"scope\": \"1 月 7 日的订单 o5\"}], \"citations\": {\"p1\": \"E1\"}, \"sources\": [{\"ref\": \"source:orders:v1\", \"name\": \"orders\", \"row_count\": 6, \"columns\": [\"order_id\", \"order_date\", \"amount\"], \"description\": {\"grain\": \"每行一笔订单\", \"columns\": {\"amount\": {\"meaning\": \"金额\", \"unit\": \"元\"}}}, \"description_revision\": 1}], \"executions\": [{\"execution_id\": \"exec_db335753f2a1\", \"mode\": \"python\", \"method\": null, \"status\": \"completed\", \"limits\": [], \"failed\": []}], \"confirmation\": {\"questions\": [{\"id\": \"which\", \"question\": \"1 月 7 日有两笔订单（o4 金额缺失、o5 金额 30），净额按哪一笔算？\", \"options\": [\"订单 o5（30 元）\", \"订单 o4（金额缺失）\"]}], \"reply\": [{\"id\": \"which\", \"choice\": \"订单 o5（30 元）\"}]}}",
+      "stages": [
+        "queued",
+        "processing",
+        "awaiting_confirmation",
+        "processing",
+        "computing",
+        "computed",
+        "reviewing"
+      ],
+      "card": {
+        "card_id": "card_ed40d8bf3e11",
+        "state": "answered",
+        "questions": [
+          {
+            "id": "which",
+            "impact": "按 o5 算净额为 30 元；缺失金额的那笔没有可算的净额",
+            "options": [
+              {
+                "id": "o5",
+                "label": "订单 o5（30 元）"
+              },
+              {
+                "id": "o4",
+                "label": "订单 o4（金额缺失）"
+              }
+            ],
+            "question": "1 月 7 日有两笔订单（o4 金额缺失、o5 金额 30），净额按哪一笔算？"
+          }
+        ],
+        "frozen": {
+          "remaining_calls": 11,
+          "remaining_seconds": 299.91365456581116
+        },
+        "reply": {
+          "answers": [
+            {
+              "id": "which",
+              "option_id": "o5"
+            }
+          ]
+        },
+        "answered_at": "2026-12-05T08:25:58.139+00:00"
+      },
+      "config": {
+        "source": "saved",
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "config_version": "local-v1",
+        "credential_version": "cred-324c…"
+      },
+      "call_versions": [
+        "local-v1 / cred-324c…"
+      ],
+      "products": [
+        {
+          "ref": "result:exec_db335753f2a1:net",
+          "kind": "value",
+          "meta": {
+            "label": "订单 o5 的净额",
+            "scope": "1 月 7 日的订单 o5",
+            "unit": "元",
+            "value": 30.0
+          }
+        }
+      ],
+      "body": "按实际执行并登记的结果作答。[[p1]]\n\n订单 o5 的净额：30.0 元",
+      "citations": {
+        "p1": "result:exec_db335753f2a1:net"
+      },
+      "status": "complete"
+    },
+    {
+      "question": "不着急，按天再看看订单笔数。",
+      "request_id": "req_38205da2dd21",
+      "attempt_id": "att_8011f787cd21",
+      "attempt_number": 1,
+      "state": "committed",
+      "stop_reason": null,
+      "answer_id": "ans_436a86c4c1a0",
+      "delivery": "full",
+      "review": "passed",
+      "executions": 1,
+      "calls": {
+        "analysis": 2,
+        "review": 1
+      },
+      "review_basis": "{\"question\": \"不着急，按天再看看订单笔数。\", \"candidate\": [{\"id\": \"b1\", \"text\": \"按实际执行并登记的结果作答。[E1] [E2] [E3]\"}, {\"id\": \"b2\", \"text\": \"1 月 7 日比 1 月 6 日多：1 笔\"}], \"evidence\": [{\"id\": \"E1\", \"kind\": \"table\", \"cited\": true, \"title\": \"daily\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"columns\": [\"order_date\", \"order_count\"], \"row_count\": 4, \"scope\": \"6 笔订单，按日期计行\", \"profile\": {\"order_date\": {\"non_null\": 4}, \"order_count\": {\"non_null\": 4, \"min\": 1, \"max\": 2}}, \"rows\": [{\"order_date\": \"2026-01-05\", \"order_count\": 2}, {\"order_date\": \"2026-01-06\", \"order_count\": 1}, {\"order_date\": \"2026-01-07\", \"order_count\": 2}, {\"order_date\": \"2026-01-08\", \"order_count\": 1}], \"sampled\": {\"head\": 4, \"matched\": 0, \"extremes\": 0}, \"omitted\": 0}, {\"id\": \"E2\", \"kind\": \"chart\", \"cited\": true, \"title\": \"每日订单笔数\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_ff44509f860b:daily\"], \"chart\": {\"kind\": \"line\", \"x\": \"order_date\", \"y\": \"order_count\"}, \"data_ref\": \"result:exec_ff44509f860b:daily\"}, {\"id\": \"E3\", \"kind\": \"value\", \"cited\": true, \"title\": \"1 月 7 日比 1 月 6 日多\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_ff44509f860b:daily\"], \"label\": \"1 月 7 日比 1 月 6 日多\", \"value\": 1, \"unit\": \"笔\", \"scope\": \"\"}], \"citations\": {\"p1\": \"E1\", \"p2\": \"E2\", \"p3\": \"E3\"}, \"sources\": [{\"ref\": \"source:orders:v1\", \"name\": \"orders\", \"row_count\": 6, \"columns\": [\"order_id\", \"order_date\", \"amount\"], \"description\": {\"grain\": \"每行一笔订单\", \"columns\": {\"amount\": {\"meaning\": \"金额\", \"unit\": \"元\"}}}, \"description_revision\": 1}], \"executions\": [{\"execution_id\": \"exec_ff44509f860b\", \"mode\": \"python\", \"method\": null, \"status\": \"completed\", \"limits\": [], \"failed\": []}]}",
+      "stages": [
+        "queued",
+        "processing",
+        "computing",
+        "computed",
+        "reviewing"
+      ],
+      "card": null,
+      "config": {
+        "source": "saved",
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "config_version": "local-v1",
+        "credential_version": "cred-324c…"
+      },
+      "call_versions": [
+        "local-v1 / cred-324c…"
+      ],
+      "products": [
+        {
+          "ref": "result:exec_ff44509f860b:daily",
+          "kind": "table",
+          "meta": {
+            "columns": [
+              "order_date",
+              "order_count"
+            ],
+            "download": [
+              "csv"
+            ],
+            "row_count": 4,
+            "scope": "6 笔订单，按日期计行",
+            "title": "daily"
+          },
+          "rows": [
+            [
+              "2026-01-05",
+              2
+            ],
+            [
+              "2026-01-06",
+              1
+            ],
+            [
+              "2026-01-07",
+              2
+            ],
+            [
+              "2026-01-08",
+              1
+            ]
+          ],
+          "csv": [
+            [
+              "order_date",
+              "order_count"
+            ],
+            [
+              "2026-01-05",
+              "2"
+            ],
+            [
+              "2026-01-06",
+              "1"
+            ],
+            [
+              "2026-01-07",
+              "2"
+            ],
+            [
+              "2026-01-08",
+              "1"
+            ]
+          ],
+          "csv_sha256": "ecf3bd096b937b88c102705d08140a9a3ed8c80a8310b56d50be303c260ab702",
+          "csv_bytes": 78
+        },
+        {
+          "ref": "result:exec_ff44509f860b:daily_chart",
+          "kind": "chart",
+          "meta": {
+            "chart": {
+              "kind": "line",
+              "x": "order_date",
+              "y": "order_count"
+            },
+            "data_ref": "result:exec_ff44509f860b:daily",
+            "title": "每日订单笔数"
+          },
+          "data_ref": "result:exec_ff44509f860b:daily",
+          "points": [
+            [
+              "2026-01-05",
+              "2026-01-06",
+              "2026-01-07",
+              "2026-01-08"
+            ],
+            [
+              2,
+              1,
+              2,
+              1
+            ]
+          ]
+        },
+        {
+          "ref": "result:exec_ff44509f860b:diff",
+          "kind": "value",
+          "meta": {
+            "label": "1 月 7 日比 1 月 6 日多",
+            "scope": "",
+            "unit": "笔",
+            "value": 1
+          }
+        }
+      ],
+      "body": "按实际执行并登记的结果作答。[[p1]] [[p2]] [[p3]]\n\n1 月 7 日比 1 月 6 日多：1 笔",
+      "citations": {
+        "p1": "result:exec_ff44509f860b:daily",
+        "p2": "result:exec_ff44509f860b:daily_chart",
+        "p3": "result:exec_ff44509f860b:diff"
+      },
+      "status": "complete"
+    },
+    {
+      "question": "先别急，按天统计订单笔数。",
+      "request_id": "req_acf081f46ab3",
+      "attempt_id": "att_876043232742",
+      "attempt_number": 1,
+      "state": "committed",
+      "stop_reason": null,
+      "answer_id": "ans_835838504d3c",
+      "delivery": "full",
+      "review": "passed",
+      "executions": 1,
+      "calls": {
+        "analysis": 2,
+        "review": 1
+      },
+      "review_basis": "{\"question\": \"先别急，按天统计订单笔数。\", \"candidate\": [{\"id\": \"b1\", \"text\": \"按实际执行并登记的结果作答。[E1] [E2] [E3]\"}, {\"id\": \"b2\", \"text\": \"1 月 7 日比 1 月 6 日多：1 笔\"}], \"evidence\": [{\"id\": \"E1\", \"kind\": \"table\", \"cited\": true, \"title\": \"daily\", \"sources\": [\"source:orders:v1\"], \"parents\": [], \"columns\": [\"order_date\", \"order_count\"], \"row_count\": 4, \"scope\": \"6 笔订单，按日期计行\", \"profile\": {\"order_date\": {\"non_null\": 4}, \"order_count\": {\"non_null\": 4, \"min\": 1, \"max\": 2}}, \"rows\": [{\"order_date\": \"2026-01-05\", \"order_count\": 2}, {\"order_date\": \"2026-01-06\", \"order_count\": 1}, {\"order_date\": \"2026-01-07\", \"order_count\": 2}, {\"order_date\": \"2026-01-08\", \"order_count\": 1}], \"sampled\": {\"head\": 4, \"matched\": 0, \"extremes\": 0}, \"omitted\": 0}, {\"id\": \"E2\", \"kind\": \"chart\", \"cited\": true, \"title\": \"每日订单笔数\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_a0bed002e2dd:daily\"], \"chart\": {\"kind\": \"line\", \"x\": \"order_date\", \"y\": \"order_count\"}, \"data_ref\": \"result:exec_a0bed002e2dd:daily\"}, {\"id\": \"E3\", \"kind\": \"value\", \"cited\": true, \"title\": \"1 月 7 日比 1 月 6 日多\", \"sources\": [\"source:orders:v1\"], \"parents\": [\"result:exec_a0bed002e2dd:daily\"], \"label\": \"1 月 7 日比 1 月 6 日多\", \"value\": 1, \"unit\": \"笔\", \"scope\": \"\"}], \"citations\": {\"p1\": \"E1\", \"p2\": \"E2\", \"p3\": \"E3\"}, \"sources\": [{\"ref\": \"source:orders:v1\", \"name\": \"orders\", \"row_count\": 6, \"columns\": [\"order_id\", \"order_date\", \"amount\"], \"description\": {\"grain\": \"每行一笔订单\", \"columns\": {\"amount\": {\"meaning\": \"金额\", \"unit\": \"元\"}}}, \"description_revision\": 1}], \"executions\": [{\"execution_id\": \"exec_a0bed002e2dd\", \"mode\": \"python\", \"method\": null, \"status\": \"completed\", \"limits\": [], \"failed\": []}]}",
+      "stages": [
+        "queued",
+        "processing",
+        "computing",
+        "computed",
+        "reviewing"
+      ],
+      "card": null,
+      "config": {
+        "source": "saved",
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "config_version": "local-v1",
+        "credential_version": "cred-324c…"
+      },
+      "call_versions": [
+        "local-v1 / cred-324c…"
+      ],
+      "products": [
+        {
+          "ref": "result:exec_a0bed002e2dd:daily",
+          "kind": "table",
+          "meta": {
+            "columns": [
+              "order_date",
+              "order_count"
+            ],
+            "download": [
+              "csv"
+            ],
+            "row_count": 4,
+            "scope": "6 笔订单，按日期计行",
+            "title": "daily"
+          },
+          "rows": [
+            [
+              "2026-01-05",
+              2
+            ],
+            [
+              "2026-01-06",
+              1
+            ],
+            [
+              "2026-01-07",
+              2
+            ],
+            [
+              "2026-01-08",
+              1
+            ]
+          ],
+          "csv": [
+            [
+              "order_date",
+              "order_count"
+            ],
+            [
+              "2026-01-05",
+              "2"
+            ],
+            [
+              "2026-01-06",
+              "1"
+            ],
+            [
+              "2026-01-07",
+              "2"
+            ],
+            [
+              "2026-01-08",
+              "1"
+            ]
+          ],
+          "csv_sha256": "ecf3bd096b937b88c102705d08140a9a3ed8c80a8310b56d50be303c260ab702",
+          "csv_bytes": 78
+        },
+        {
+          "ref": "result:exec_a0bed002e2dd:daily_chart",
+          "kind": "chart",
+          "meta": {
+            "chart": {
+              "kind": "line",
+              "x": "order_date",
+              "y": "order_count"
+            },
+            "data_ref": "result:exec_a0bed002e2dd:daily",
+            "title": "每日订单笔数"
+          },
+          "data_ref": "result:exec_a0bed002e2dd:daily",
+          "points": [
+            [
+              "2026-01-05",
+              "2026-01-06",
+              "2026-01-07",
+              "2026-01-08"
+            ],
+            [
+              2,
+              1,
+              2,
+              1
+            ]
+          ]
+        },
+        {
+          "ref": "result:exec_a0bed002e2dd:diff",
+          "kind": "value",
+          "meta": {
+            "label": "1 月 7 日比 1 月 6 日多",
+            "scope": "",
+            "unit": "笔",
+            "value": 1
+          }
+        }
+      ],
+      "body": "按实际执行并登记的结果作答。[[p1]] [[p2]] [[p3]]\n\n1 月 7 日比 1 月 6 日多：1 笔",
+      "citations": {
+        "p1": "result:exec_a0bed002e2dd:daily",
+        "p2": "result:exec_a0bed002e2dd:daily_chart",
+        "p3": "result:exec_a0bed002e2dd:diff"
+      },
+      "status": "complete"
+    },
+    {
+      "question": "先别急，再看一次按天的订单笔数。",
+      "request_id": "req_8591139a5859",
+      "attempt_id": "att_0349bb7c6ba1",
+      "attempt_number": 1,
+      "state": "cancelled",
+      "stop_reason": "cancelled",
+      "answer_id": null,
+      "delivery": null,
+      "review": null,
+      "executions": 0,
+      "calls": {
+        "analysis": 1,
+        "review": 0
+      },
+      "review_basis": null,
+      "stages": [
+        "queued",
+        "processing",
+        "cancelled"
+      ],
+      "card": null,
+      "config": {
+        "source": "saved",
+        "provider": "zhipu",
+        "model": "glm-5.3-flash",
+        "config_version": "local-v1",
+        "credential_version": "cred-324c…"
+      },
+      "call_versions": [
+        "local-v1 / cred-324c…"
+      ],
+      "products": []
+    }
+  ],
+  "answers_read_back": {
+    "ans_b0c0601d7e20": true,
+    "ans_6cff0bbd0f48": true,
+    "ans_436a86c4c1a0": true,
+    "ans_835838504d3c": true
+  },
+  "model_calls": [
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "capacity": {
+        "input_tokens": 1569
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "analysis",
+      "termination": "stop",
+      "capacity": {
+        "input_tokens": 2075
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "review",
+      "termination": "stop",
+      "capacity": {
+        "input_tokens": 1169
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "capacity": {
+        "input_tokens": 2212
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "capacity": {
+        "input_tokens": 2615
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "analysis",
+      "termination": "stop",
+      "capacity": {
+        "input_tokens": 2886
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "review",
+      "termination": "stop",
+      "capacity": {
+        "input_tokens": 888
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "capacity": {
+        "input_tokens": 2965
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "analysis",
+      "termination": "stop",
+      "capacity": {
+        "input_tokens": 3471
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "review",
+      "termination": "stop",
+      "capacity": {
+        "input_tokens": 1158
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "capacity": {
+        "input_tokens": 3587
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "analysis",
+      "termination": "stop",
+      "capacity": {
+        "input_tokens": 4087
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "review",
+      "termination": "stop",
+      "capacity": {
+        "input_tokens": 1154
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    },
+    {
+      "purpose": "analysis",
+      "termination": "tool_calls",
+      "capacity": {
+        "input_tokens": 4200
+      },
+      "usage": null,
+      "config_version": "local-v1",
+      "credential_version": "cred-324c…"
+    }
+  ],
+  "browser": {
+    "how": "内置浏览器对 http://127.0.0.1:8793 的实际鼠标与键盘操作；模型回包来自脚本传输，页面到服务经可断开的前置代理",
+    "candidate": {
+      "note": "修复后的工作版本以逐文件摘要固定；提交前的复验记录",
+      "git_head": "392a51a",
+      "source_tree_sha256": "88f4bf6e2a68f87fccc5b79c82feb8c51e5414dd6738af08232fa57d78b82fee",
+      "source_files": {
+        "src/data_kratos/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/__main__.py": "54cce17925fbcd573f049c6e5df128ef0417e5312e3ee71b0058e888ecf7b029",
+        "src/data_kratos/analysis/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/analysis/_methods.py": "5fb9dd5c824d461a4cbd37868a61cc87e6d6c0a82eb29df01744623c0e47951c",
+        "src/data_kratos/analysis/_python.py": "da0fcc8e7d48f07a61fb5767173460d06d292e0fc12fe06b0fab0f3e92037cee",
+        "src/data_kratos/analysis/_worker.py": "6b8c8dd1102bdab0552bc4641934c77144b758ba66e4bca97970593dfa716397",
+        "src/data_kratos/analysis/api.py": "2cef4e3e6fd98d34737c107ea11e6a4389dcac61816380f7201f7c5abe3871f5",
+        "src/data_kratos/app.py": "9d39e3c8fe1cfd0a3b60e064ffc9f15e2d5e762a79325bd0bfc45d3f3536619d",
+        "src/data_kratos/clients/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/clients/static/index.html": "60824a4bf0a2df926c0b03d4078ae9ff2bfcc0806c66e94765d7e0bf970f58d7",
+        "src/data_kratos/clients/web.py": "4abd2f75bf5496d6c3956c1d62c4e5b789ca178557a4e68d8c59957912a1c108",
+        "src/data_kratos/context/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/context/api.py": "68b80680c1b75d3bcd86d95749c32e743fcd75834c736ae9580cbbda4ff778c6",
+        "src/data_kratos/contracts/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/contracts/citations.py": "1605945291c046f9dc8fc5649486cf530e6934a5672c6721d2d37dfa994b8c3f",
+        "src/data_kratos/contracts/clock.py": "bce38d3159642bbc52abf7601d8cdbf4794b70fa38b020727896265af4f34b07",
+        "src/data_kratos/contracts/codec.py": "ca7bd32145bfdb413d73a8bcba5296090023323107d25474d2a5fc932e539cdf",
+        "src/data_kratos/contracts/errors.py": "4f519d7108bd991bf8149a59ccc84e9d34347356a03669aa4053fdddb53ef4e9",
+        "src/data_kratos/contracts/ids.py": "84b51186150fc5177c5f5012ea81fa05c19f62db81a28dbfff90be5c8692c9b1",
+        "src/data_kratos/evidence/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/evidence/read_api.py": "2df4a2eeb8592a603b3060dc74a1725a34cdb7a7f5c90feec6027e40f64825b3",
+        "src/data_kratos/evidence/write_api.py": "9fb9999bb5bb094c402c772a824f5858b17242108d72e767ad9a4c1828b97d51",
+        "src/data_kratos/llm/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/llm/_config.py": "cb850bda24d7e21db5036cae9d4e9633f576326d04725bcb34409bfac7f7627a",
+        "src/data_kratos/llm/_count.py": "67d6f2f0d6bc58e94efd20ce874ddab3033763def355ce140a792dedde99a493",
+        "src/data_kratos/llm/_http.py": "1d23fa6de22882306093f81e018144c52f788856c5c4d5dd717d5e7ace1e389d",
+        "src/data_kratos/llm/_replay.py": "95872bed750cc0de8af9654fffa5acdd57e281b814c2d71ae8025e369ab29b41",
+        "src/data_kratos/llm/_wire.py": "c5435afa28deb8153ea39ee885a41dd2ea36ab941516d4777f3629220e653c30",
+        "src/data_kratos/llm/api.py": "cb7eff2f055de8b8f1867ba134386ab9d8a81c00004104a5a22f7c5dfd452a7c",
+        "src/data_kratos/llm/assets/glm-5.3-flash/chat_template.jinja": "2614a3c896d53e265f564c23701173c0049f985dacfbae79fc4bcd9f5ba083f4",
+        "src/data_kratos/llm/assets/glm-5.3-flash/manifest.json": "57ecc4b56cc0ef5267d2fbcf6a0db4483bca64067e53c47b50bf3ad6e6e2a783",
+        "src/data_kratos/llm/assets/glm-5.3-flash/tokenizer.json": "19e773648cb4e65de8660ea6365e10acca112d42a854923df93db4a6f333a82d",
+        "src/data_kratos/publication/api.py": "b5e7f80e976fb3f0c3f4fa7c26d9c5f7394c5d5919dcb62843e9edea1cdc3f91",
+        "src/data_kratos/read/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/read/api.py": "268e7fe17a62d8b6a1537734ff6dc9f4f90cfb4f1800521662ef85af4eba4635",
+        "src/data_kratos/runtime/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/runtime/_loop.py": "f545880e9278c6f63f0d697b118b19c8af1e7003b3f83be4e4199abe02cb0bdd",
+        "src/data_kratos/runtime/_publish.py": "4f2d7ce7a06dd1f611cd97b2f580a74179283fc50d6998dd3584ee8ae3ba8764",
+        "src/data_kratos/runtime/_run.py": "e30fe2a954920dfd52e7026c66560c161d07cc3976d5f4b4b4b0daba6a64122b",
+        "src/data_kratos/runtime/_tools.py": "aebe2023d4848e81c7817a93217406cf55ad8f30a16ce46dbdeab90b9439226d",
+        "src/data_kratos/runtime/api.py": "21822acab7decb5583ffb6572523056d4cc88fa805b9d399245013fb24ac880f",
+        "src/data_kratos/sources/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/sources/_table.py": "7b05ce322baeaebcaeb007746dfbc0f8c6ba8817d2d8575ad633cac4d69647ce",
+        "src/data_kratos/sources/api.py": "0c8737c6fc4e9bbf9ca64557f7468917c455dfc8d02bb040a7db2e802a819063",
+        "src/data_kratos/sources/read_api.py": "e15ac664a3abd29bd6b4c7f08d20d1d06a83890e77271fab63e1659b1474882f",
+        "src/data_kratos/storage/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "src/data_kratos/storage/_answers.py": "8335a9dbb156da6ef32bd02a840c948a977ff1a479fc9d500c22ab82e53ebdcc",
+        "src/data_kratos/storage/_artifacts.py": "03f28fe9f9ca27cd15a4843cc8ba2915bab35d49d61b0e6c43bc9b836a1cd154",
+        "src/data_kratos/storage/_cards.py": "51de5f83bc905ff8440b780d125b779ea023212014bfbac3e6c95ba9ed668cbc",
+        "src/data_kratos/storage/_engine.py": "aa7173327364cff64205e67d0252d7333e598a38fe41dfdf3268d912b6a59e8c",
+        "src/data_kratos/storage/_evidence.py": "203a0b2f9b6e9b71b2aea898c10073ba0c9dc0bef3cb4b54329c941959f6515f",
+        "src/data_kratos/storage/_run.py": "487a875666f1c63b7f4ae9a10662ff79bd63a88a80ad7086676438712d8ab241",
+        "src/data_kratos/storage/_sources.py": "e3f9e3d39b5eef98949eea6c6ba5dbb015ad10db997f1d7db62cfe1354b4cb42",
+        "src/data_kratos/storage/api.py": "f746510e2e79802098371c6c6186ba3edfd66684a39f8275116dec63e0746a14"
+      },
+      "tests_tree_sha256": "55ed9afa94ccb0f6f9c743b5b417a4499deb27738f92eb0d0c19c505eefa4b47",
+      "tests_files": {
+        "tests/conftest.py": "f2fbf95d038550cb8f2564d924ec136cbb90226664cb8f0b11400f1fb6a875cf",
+        "tests/fixtures/ledger.csv": "4fe4a14159c926ec052dce1b0e6ce52d3aeb420cf7fffbb7ba3720b6843a9354",
+        "tests/fixtures/orders.csv": "a1fcd33701d888a1acbb323ad70a4347f1cd34680e1c49a3381fbc67b9c23b5e",
+        "tests/import_guard.py": "a16922b297cfbf56537541d192ac9ef4b3bd656ea6738feaa43bb1b4cd32a86e",
+        "tests/import_rules.py": "1b77b95dd32aae2baf572acbb3bbf1093b41038392e0e8ce9f51c8a8dc5d724d",
+        "tests/test_fix_checklist.py": "600877134b08ee7a2fbfa677e11b9eb7a346f2a24cea03e84682538f361827d2",
+        "tests/test_import_guard.py": "5de31402487f620d3581817551de494ad650678a54455f240bed29a0e8ed4b72",
+        "tests/test_t01_app.py": "54fb5c8aa0aa321e3570f154a62236200ecbb13f1e5ff0747fac8cf02b1d83be",
+        "tests/test_t01_fixtures.py": "52feb30058023547e1504855630efac49dbdca89de2971a26a34426b3f9f32b8",
+        "tests/test_t01_llm.py": "7589c950894c9fbeb1fe47f781dbe6f2f9b41165b5443bdb1073b30e3dc0dcf5",
+        "tests/test_t02_settings.py": "3ea28cb46aca92de95d93c80792ae5e648285d7f758391e7fe2cd2dc041b1aae",
+        "tests/test_t03_sources.py": "951d4445ebdbcf2e27905bd857e974dd22d43e1aa5054038d8ae062f2c293691",
+        "tests/test_t04_python.py": "41f1bcbbb5e5990ea4e6e310b878834344811d77f81f6e89a03933cf2d60f60c",
+        "tests/test_t05_evidence.py": "0909bb5a448df708d3a5147ab1f8bfdd8eb8ea2428599c622c1c56966f59385f",
+        "tests/test_t06_loop.py": "b25b509cb6d8758f1557023975bd011276406ff4b353bf7a2022cdf74728be44",
+        "tests/test_t08_files.py": "8fc37331d8992f7bd1d075eb2098c19a0cd5c7373bc08e5d0f7b08cd3222c8b5",
+        "tests/test_t09_publication.py": "5685cf2a78f4de94e0152d112b22c7f48ae73016a308f41ff347f5049f6838e8",
+        "tests/test_t11_web.py": "af4f4d25e97c4e8c693fbff93f4931920ce1953e7c28c7b6e27550ca3b75d85d",
+        "tests/test_t12_method.py": "722823989fa397966ecbc530dc31c8f138fe4ee2bf4520b55e6ab5474a339199",
+        "tests/test_t13_confirmation.py": "7d720802456d5c1acf13ad0886b7af42c9ebfbf5971c9f07e0faf49c26672528",
+        "tests/test_t15_freeze.py": "48044a7576b82e2b0a2dd4898dc7e7558e4bdc327cf7aca4fef796ba8c8f8a99"
+      },
+      "lock_sha256": "8497fd156976bb8f4e23f53f4fc0443e86ae8ff01623b2075d661a54ac32d117",
+      "pyproject_sha256": "e59f7974c687e19459d6fdf1d4dcdbb1e568f8b791a10d8e2cb2285bb7a880e4"
+    },
+    "steps_observed": [
+      "空配置目录启动：提示尚未配置模型；设置页填 Key 后点「测试并保存」，只发出固定文本，显示「测试通过并已保存」",
+      "新会话上传 orders.csv，来源详情里确认说明（行粒度「每行一笔订单」，amount「金额，元」）→ 已确认说明第 1 版",
+      "按天统计：表、折线图与派生值各带引用，一次审核，正式答复；点「下载 CSV」得到 daily.csv",
+      "刷新页面：同一答复身份与产物入口",
+      "净额问题停在确认卡；刷新后卡片恢复，选「订单 o5」并提交，沿同一尝试续跑并审核",
+      "运行中断开页面到服务的连接：提示读取失败，回合保持「进行中」；恢复后答复照常到达",
+      "在途回合点「取消」：显示「已取消：用户取消。本轮没有正式答复。」",
+      "重启服务后刷新：已提交的各回合答复身份不变（已取消的回合不重列，见已知边界）"
+    ],
+    "download": {
+      "file": "daily.csv",
+      "sha256": "ecf3bd096b937b88c102705d08140a9a3ed8c80a8310b56d50be303c260ab702",
+      "same_as_registered_table": true,
+      "csv": "order_date,order_count\n2026-01-05,2\n2026-01-06,1\n2026-01-07,2\n2026-01-08,1\n"
+    },
+    "reload_same_identities": {
+      "answer_id": "ans_b0c0601d7e20",
+      "same": true
+    },
+    "disconnect": {
+      "during": "提示Failed to fetch，回合显示进行中（排队中 / 处理中）",
+      "after_reconnect": "同一回合得到正式答复，失败提示撤下",
+      "observation": "断线提示显示的是浏览器原始错误文字，不是面向用户的说明"
+    },
+    "cancel": "已取消：用户取消。本轮没有正式答复。",
+    "restart_same_identities": [
+      "ans_436a86c4c1a0",
+      "ans_6cff0bbd0f48",
+      "ans_835838504d3c",
+      "ans_b0c0601d7e20"
+    ],
+    "screenshots": [
+      "2026-12-05-browser-replay-smoke-10-disconnected-turn.png",
+      "2026-12-05-browser-replay-smoke-11-cancelled-turn.png",
+      "2026-12-05-browser-replay-smoke-12-after-server-restart.png",
+      "2026-12-05-browser-replay-smoke-4-description-confirmed.png",
+      "2026-12-05-browser-replay-smoke-5-answer-with-products.png",
+      "2026-12-05-browser-replay-smoke-7-confirmation-card.png",
+      "2026-12-05-browser-replay-smoke-8-confirmation-restored-after-reload.png",
+      "2026-12-05-browser-replay-smoke-9-confirmation-answered.png"
+    ]
+  }
+}

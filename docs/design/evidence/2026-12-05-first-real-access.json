@@ -1,0 +1,104 @@
+{
+  "purpose": "最终候选的首次真实接入收据：空配置目录启动，设置页真实测试并保存，重启后沿用本机已保存连接；概念问一次分析、零审核",
+  "settings": {
+    "configured": true,
+    "source": "saved",
+    "provider": "zhipu",
+    "base_url": "https://open.bigmodel.cn/api/paas/v4",
+    "model": "GLM-5.3-Flash",
+    "display_name": "GLM-5.3-Flash",
+    "reasoning_effort": "",
+    "reasoning_levels": [
+      "low",
+      "high",
+      "max"
+    ],
+    "credential_configured": true,
+    "config_version": "local-v1",
+    "credential_version": "cred-8c29…"
+  },
+  "sources": [],
+  "connection_tests": {
+    "count": 1,
+    "fixed_text_only": true
+  },
+  "dispatches": [
+    {
+      "model": "GLM-5.3-Flash",
+      "max_tokens": 1024,
+      "reasoning_effort": null,
+      "tools": 0,
+      "roles": [
+        "user"
+      ],
+      "first_user": "连接测试，请只回复 OK"
+    },
+    {
+      "model": "GLM-5.3-Flash",
+      "max_tokens": 4096,
+      "reasoning_effort": null,
+      "tools": 3,
+      "roles": [
+        "system",
+        "user"
+      ],
+      "first_user": "四分位距是什么意思？"
+    }
+  ],
+  "requests": [
+    {
+      "question": "四分位距是什么意思？",
+      "request_id": "req_4259e57c7eff",
+      "attempt_id": "att_3aebb99ded13",
+      "attempt_number": 1,
+      "state": "committed",
+      "stop_reason": null,
+      "answer_id": "ans_13a6b55bec09",
+      "delivery": "full",
+      "review": "none",
+      "executions": 0,
+      "calls": {
+        "analysis": 1,
+        "review": 0
+      },
+      "review_basis": null,
+      "stages": [
+        "queued",
+        "processing"
+      ],
+      "card": null,
+      "config": {
+        "source": "saved",
+        "provider": "zhipu",
+        "model": "GLM-5.3-Flash",
+        "config_version": "local-v1",
+        "credential_version": "cred-8c29…"
+      },
+      "call_versions": [
+        "local-v1 / cred-8c29…"
+      ],
+      "products": [],
+      "body": "**四分位距**（Interquartile Range，简称 IQR）是描述数据离散程度的一个统计量，指数据中间 50% 部分的取值范围宽度。\n\n**定义**\n\n- 把数据从小到大排序后，分成四等份，产生三个分位点：\n  - **Q1**（第一四分位数 / 25% 分位数）：25% 的数据小于等于它\n  - **Q2**（中位数 / 50% 分位数）\n  - **Q3**（第三四分位数 / 75% 分位数）：75% 的数据小于等于它\n- **IQR = Q3 − Q1**\n\n它衡量的是\"中间那一半数据\"的散布宽度，去掉了最小的 25% 和最大的 25%，因此对极端值不敏感，比全距更稳健。\n\n**举例**\n\n一组数据：1, 3, 5, 7, 9, 11, 13, 15, 100\n- Q1 = 5，Q3 = 13（分位数取法不同结果可能略有差异）\n- IQR = 13 − 5 = 8\n- 中间 50% 的数据落在 5 到 13 之间，宽度为 8\n\n**常见用途**\n\n1. **稳健的离散度量**：数据有极端值或偏态时，IQR 比标准差更能代表\"典型数据\"的波动范围。\n2. **箱线图**：箱体的高度就是 IQR，箱内中位线是 Q2。\n3. **异常值检测**：常用规则——低于 Q1 − 1.5×IQR 或高于 Q3 + 1.5×IQR 的点被视为疑似异常值。\n\n如果之后你想算某个具体表的 IQR 或分位数分布，可以直接告诉我，我用数据实际计算。",
+      "citations": {},
+      "status": "complete"
+    }
+  ],
+  "answers_read_back": {
+    "ans_13a6b55bec09": true
+  },
+  "browser": {
+    "how": "内置浏览器对 http://127.0.0.1:8792 的实际鼠标与键盘操作；服务正常启动，没有指定旧项目 .env，Key 只在设置页填写",
+    "page_stages": [
+      "未配置模型：空配置目录启动，横幅「未配置模型」，发送禁用",
+      "设置页：填写连接地址、模型 ID 与 Key，点「测试并保存」；只发出固定文本「连接测试，请只回复 OK」",
+      "已保存配置：横幅「GLM-5.3-Flash · 已保存配置」",
+      "重启服务后刷新页面：仍显示已保存配置，未再要求设置",
+      "概念问「四分位距是什么意思？」：一次分析、零审核，完整交付并有正式答复身份"
+    ],
+    "screenshots": [
+      "2026-12-05-real-browser-chain-1-unconfigured.png",
+      "2026-12-05-real-browser-chain-2-saved.png",
+      "2026-12-05-real-browser-chain-3-direct-answer.png"
+    ]
+  }
+}
