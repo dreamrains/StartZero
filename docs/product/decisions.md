@@ -32,6 +32,14 @@
 
 - **真实数据探索图随正文交付。** V0.2 可在对应段落保留有分析价值、数据与计算可核的探索图，即使业务解释仍缺直接证据。图旁说明所用依据、所欠条件与当前能说明的范围。基础假设数据示例图和机制示意图归 V0.4，基于实际基线的预测与约束情景图随 V0.7 验收。 [可视化分期](roadmap.md#可视化分期) · [证据与洞察](evidence-and-insights.md#缺少直接证据时可保留的内容)
 
+### 界面语言与模型答复语言
+
+**2026-12-07 已确认。** 首版取消业务协议里的 `language` 字段及随业务对象携带语言状态的提案。固定 Web UI 由界面选择与资源控制。分析答复、确认问题、图题和图注按用户原问、明确要求及有效上下文由 LLM 生成。原样读回和下载保已保存的原文、结果及授权。新增界面语言包不要求改业务协议、审核触发或图文件渲染合同。 [语言 PRD](clients-and-artifacts.md#对话语言界面语言与数据格式) · [V0.2 设计](../design/v0.2-development-design.md#开放语言实现与验收方案)
+
+参考 Freehand 和 Pi Agent 将普通消息交给模型，以及 DeepSeek Harness、Chord 和 Kimi Code 将固定文案交给展示资源的路径。采用 Data Formulator 的图文并列与固定文案资源，网页语言传入模型的做法留在参考记录。PandasAI 的查询、真实执行与结果解析用于对照方法和图的交付边界。 [Freehand 运行时](https://github.com/microsoft/FreeHand/blob/main/src/freehand/runtime/agent.py#L1542-L1565) · [Data Formulator 语言注入](https://github.com/microsoft/data-formulator/blob/main/docs/dev-guides/6-i18n-language-injection.md) · [参考来源及取舍](../design/reference-design-review.md#v02-复审后确认的作图与语言设计)
+
+验收用中文界面发起日语分析，另用韩语请求指定西语作答或跨语言答卡。检查业务协议、实际送审身份、正式图与原文件。界面切换或原样重开后原答、图文和授权下载不变，零新增分析与审核。V0.2 补这些业务链用例，V0.3 补 UI 资源和回退。 [AC-CLIENT-18／19](clients-and-artifacts.md#验收与追溯) · [V0.2 补验](../design/v0.2-development-plan.md#开放语义审核与多语言补验)
+
 功能行为变更要写清旧行为、目标行为、影响的原需求或原模式及原见证的去向。只在被修改的功能文档维护该条规则，受影响文档及设计使用链接指向权威条款。跨功能决定在本页确认并注明实际去向。
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)
