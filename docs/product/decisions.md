@@ -14,6 +14,8 @@
 
 ## 变更记录
 
+- **2026-12-09 · V0.2.x Windows 正式签收。** 接受 `r23-reentry` 冻结候选作为 V02-17 签收基线。V03-00 正式接入继续暂停。 [签收记录](../design/evidence/v0.2-preflight/release-2026-12-09.md)
+
 - **本地先行与个人数据区。** 本地 Agent 先完成全部规划功能及验证，Web 交互和分析接口作为后续复用基础。个人数据区的文件列表、预览和跨会话引入纳入本地版验收。分析结果另存报告归后续在线产品讨论。[数据 PRD](data-sources-and-operations.md#本地个人数据区) · [本地路线图](roadmap.md#版本目标与验收出口) · [后续 SaaS 讨论稿](saas-discussion-draft.md)
 - **Windows 本机先行，保留原生 Python 跨平台路径。** V0.2 用 Windows 启动脚本调用本项目的 Python 虚拟环境，监听本机回环端口并打开默认浏览器。共享 Python 核心继续按 Windows、Linux、macOS 可移植设计。基于目前可用的 Windows 环境，V0.2 按 Windows 实证签收，Linux 和 macOS 的启动脚本、实机验证与正式支持分别后续安排。对外宣称支持的平台各自留实测证据。 [客户端行为](clients-and-artifacts.md#本地启动与浏览器交互) · [平台分期](roadmap.md#版本目标与验收出口)
 - **本机浏览器按 Agent 实例访问。** 个人数据区纳入 V0.2 时，同步落实本机浏览器的实例访问资格。会话选用仍按精确文件版本和工作表建立绑定。首链后的真实模型专项使用冻结的 Windows 基线推进。 [客户端行为](clients-and-artifacts.md#本地启动与浏览器交互) · [V0.2 任务依赖](../design/v0.2-development-plan.md#开发任务)

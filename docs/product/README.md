@@ -10,6 +10,8 @@ Data Kratos 是 Windows 先行的本地数据分析 Agent，采用可移植的�
 
 Windows 首链已于 12 月 7 日按 `80289f4` 完成 T15 签收。版本目标、各 PRD 的功能归属、首链后真实模型专项和 V0.3 验收顺序均维护在路线图。 [T15 签收记录](../design/first-runnable-chain-verification.md#t15-签收2026-12-07) · [版本路线图](roadmap.md) · [V0.2 开发计划](../design/v0.2-development-plan.md)
 
+V0.2.x 于 12 月 9 日完成 Windows 正式签收，V03-00 正式接入继续暂停。 [V02-17 签收记录](../design/evidence/v0.2-preflight/release-2026-12-09.md)
+
 | 要开发的功能 | 需求文档 | 配套设计 |
 | --- | --- | --- |
 | 咨询、混合目标、必要澄清及一次恢复 | [请求理解与必要确认](requests-and-confirmation.md) | [请求与会话流程](../design/functional-design.md#31-请求工具与会话) |
