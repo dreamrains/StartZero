@@ -10,14 +10,15 @@ from data_kratos.storage._engine import Store
 __all__ = ["Store", "count_sessions", "create_session", "write_request", "read_request",
            "list_requests", "put_artifact", "get_artifact", "get_artifact_text",
            "write_source_version", "read_pointer", "read_source_version", "read_source",
-           "list_session_sources", "write_source_authorization", "read_source_authorization",
+           "list_session_sources", "write_source_authorization", "read_source_authorization", "sources_are_readable",
            "write_source_description", "read_source_description",
            "migrate_source_files", "read_file_version", "list_personal_files", "snapshot_session_files",
            "write_source_import", "read_source_import", "finish_source_import",
            "register_execution_result", "read_execution", "read_result", "list_attempt_results",
            "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
            "append_history", "read_history", "append_event", "read_events",
-           "write_model_call", "list_model_calls", "count_model_calls",
+           "model_dispatch", "finish_model_call", "session_revocation_count",
+           "list_model_calls", "count_model_calls", "read_model_request_sha",
            "commit_answer", "read_answer", "read_request_answer", "list_session_answers",
            "record_legacy_file_review", "read_legacy_file_reviews",
            "write_card", "read_card", "find_card", "session_cards", "answer_card", "supersede_card",
@@ -37,6 +38,7 @@ read_source = _sources.read_source
 list_session_sources = _sources.list_session_sources
 write_source_authorization = _sources.write_source_authorization
 read_source_authorization = _sources.read_source_authorization
+sources_are_readable = _sources.sources_are_readable
 write_source_description = _sources.write_source_description
 read_source_description = _sources.read_source_description
 register_execution_result = _evidence.register_execution_result
@@ -53,9 +55,12 @@ append_history = _run.append_history
 read_history = _run.read_history
 append_event = _run.append_event
 read_events = _run.read_events
-write_model_call = _run.write_model_call
+model_dispatch = _run.model_dispatch
+finish_model_call = _run.finish_model_call
+session_revocation_count = _run.session_revocation_count
 list_model_calls = _run.list_model_calls
 count_model_calls = _run.count_model_calls
+read_model_request_sha = _run.read_model_request_sha
 commit_answer = _answers.commit_answer
 read_answer = _answers.read_answer
 read_request_answer = _answers.read_request_answer

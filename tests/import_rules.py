@@ -18,7 +18,8 @@ STORAGE_OPS = {
                 "list_requests", "put_artifact",
                 "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
                 "append_history", "read_history", "append_event", "read_events",
-                "write_model_call", "list_model_calls", "count_model_calls", "commit_answer", "read_request_answer",
+                "model_dispatch", "finish_model_call", "session_revocation_count",
+                "list_model_calls", "count_model_calls", "commit_answer", "read_request_answer",
                 "write_card", "read_card", "find_card", "answer_card", "supersede_card", "cancel_card"},
     "read": {"read_attempt", "read_events", "read_answer", "read_request_answer", "read_history", "read_card",
              "snapshot_session_files"},
@@ -27,7 +28,8 @@ STORAGE_OPS = {
     "evidence": {"put_artifact", "get_artifact", "get_artifact_text", "register_execution_result", "read_execution",
                  "read_result", "list_attempt_results", "read_answer", "read_request_answer",
                  "list_session_answers", "read_card", "read_attempt", "read_source", "read_source_description",
-                 "read_source_authorization", "read_history", "read_legacy_file_reviews"},
+                 "read_source_authorization", "sources_are_readable", "read_history",
+                 "read_legacy_file_reviews", "read_model_request_sha"},
 }
 
 PUBLIC_ENTRIES = {

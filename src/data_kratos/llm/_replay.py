@@ -16,11 +16,17 @@ class ScriptedTransport:
         self.steps = list(steps)
         self.sent: list[dict] = []
 
-    def send(self, url: str, body: bytes, headers: dict, cancelled=None) -> Iterator[bytes]:
+    def send(self, url: str, body: bytes, headers: dict, cancelled=None, *, first_write=None) -> Iterator[bytes]:
         """脚本回包一律完整送达（包括取消之后才到的迟到回包）；``cancel_signal`` 记下运行是否给了中止信号。"""
         request = json.loads(body)
-        self.sent.append({"url": url, "body": request, "authorization_present": "Authorization" in headers,
-                          "cancel_signal": cancelled is not None})
+        def record():
+            self.sent.append({"url": url, "body": request, "authorization_present": "Authorization" in headers,
+                              "cancel_signal": cancelled is not None})
+
+        if first_write is None:
+            record()
+        else:
+            first_write(record)
         if not self.steps:
             raise TransportError("script_exhausted", "回放脚本已用尽，仍有模型派发")
         outcome = self.steps.pop(0)(request)

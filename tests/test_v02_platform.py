@@ -1,11 +1,20 @@
 """V0.2 项目配置分组、实际请求参数和 Windows 入口所用的本机监听行为。"""
 
+import re
 import socket
+import subprocess
+import sys
+from contextlib import contextmanager
 from threading import Event, Thread
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 
+import httpx
 from conftest import ORDERS, final, tool, verdict
+from test_fix_checklist import wait_until
+
 from data_kratos.clients import web
+from data_kratos.clients._access import EXCHANGE, HEADER
 from data_kratos.llm.api import resolve_config
 from data_kratos.runtime.api import open_session, submit_request, upload_source
 
@@ -124,3 +133,50 @@ def test_browser_opens_only_for_the_successfully_listening_instance(app, monkeyp
             result["server"].shutdown()
         running.join(5)
     assert not running.is_alive()
+
+
+def test_two_cli_instances_cannot_listen_on_one_port_and_can_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONUTF8", "1")
+
+    @contextmanager
+    def instance(name, port):
+        path = tmp_path / f"{name}.log"
+        args = [sys.executable, "-m", "data_kratos", "--data-dir", str(tmp_path / name / "data"),
+                "--config-dir", str(tmp_path / name / "config"), "serve", "--port", str(port)]
+        with path.open("wb") as log, subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log,
+                                                        stderr=subprocess.STDOUT) as process:
+            try:
+                yield process, path
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=5)
+
+    def address(log):
+        match = re.search(r"http://127\.0\.0\.1:\d+/#entry=[\w-]+", log.read_text(encoding="utf-8"))
+        return urlsplit(match.group()) if match else None
+
+    def exchange(entry):
+        with httpx.Client(base_url=f"http://{entry.netloc}", trust_env=False) as client:
+            response = client.post(EXCHANGE, json={"entry": entry.fragment.removeprefix("entry=")})
+            assert response.status_code == 200
+            assert client.get("/api/settings", headers={HEADER: response.json()["access"]}).status_code == 200
+
+    with instance("first", 0) as (first, log):
+        assert wait_until(lambda: address(log) is not None or first.poll() is not None, 15)
+        first_entry = address(log)
+        assert first_entry is not None and first.poll() is None
+        with instance("second", first_entry.port) as (second, log):
+            assert wait_until(lambda: second.poll() is not None or address(log) is not None, 15)
+            second_started = address(log) is not None
+            assert not second_started, "第二实例占用已绑定端口却打印了启动入口"
+            assert second.wait(timeout=5) == 1
+            assert f"无法监听本机回环端口 {first_entry.port}" in log.read_text(encoding="utf-8")
+        assert first.poll() is None
+        exchange(first_entry)
+
+    with instance("restart", first_entry.port) as (restart, log):
+        assert wait_until(lambda: address(log) is not None or restart.poll() is not None, 15)
+        restarted = address(log)
+        assert restarted is not None and restarted.port == first_entry.port
+        exchange(restarted)

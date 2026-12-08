@@ -10,16 +10,16 @@ from time import time
 
 from data_kratos.contracts.citations import with_refs
 from data_kratos.contracts.clock import now
-from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Conflict, KratosError
 from data_kratos.contracts.ids import new_id
-from data_kratos.llm.api import ModelRequest, ResolvedConfig, assess_capacity, stream_request
+from data_kratos.evidence.read_api import audit_basis, audit_sources, file_page_available
+from data_kratos.llm.api import ModelRequest, ResolvedConfig, assess_capacity
 from data_kratos.publication.api import (NO_REVIEW, apply_verdict, compose, direct_delivery, parse_verdict,
-                                        prepare_candidate, product_only, resolve_delivery, review_messages)
+                                        prepare_candidate, product_only, resolve_delivery, review_messages, withhold_author)
 from data_kratos.read.api import file_page
-from data_kratos.runtime import _loop, _run
-from data_kratos.storage.api import (append_event, commit_answer, count_model_calls, put_artifact,
-                                     read_attempt, read_request_answer, update_attempt, write_model_call)
+from data_kratos.runtime import _dispatch, _loop, _run
+from data_kratos.storage.api import (append_event, commit_answer, count_model_calls,
+                                     read_attempt, read_request_answer, update_attempt)
 
 REVIEW_UNAVAILABLE = "计算已完成，分析审核未完成。以下为本次实际执行并登记的结果；未经审核的答复正文未发布。"
 DRAFT_EMPTY = "模型未给出答复正文。以下为本次实际执行并登记的计算结果。"
@@ -27,6 +27,10 @@ FILE_REVIEW_UNAVAILABLE = "文件审核未完成，无法确认文件与本次�
 LATE_REVIEW = "审核回报在整轮运行时间用尽后到达，只归原尝试的内部记录，不进入提交"
 FACT_KEYS = ("calls", "executions", "exports", "data_seen", "dispatches", "candidate", "review", "computing",
              "last_execution", "deadline_epoch", "reused", "carried", "config", "descriptions", "late_results", "file_pages")
+
+
+def _not_dispatched(reason: str, **details) -> dict:
+    return {"state": "not_dispatched", "call_id": None, "reason": reason, **details}
 
 
 def _prepare(app, attempt: dict) -> dict:
@@ -104,45 +108,57 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
     facts, budget = attempt["facts"], attempt["budget"]
     used = count_model_calls(store, session_id, request_id)
     left = budget["max_calls"] - used
-    exhausted = _run.exhausted(attempt, left, facts["deadline_epoch"] - time())
-    if exhausted:
-        return None, {"state": "not_dispatched", "call_id": None, "reason": exhausted[0], "hard_stop": True,
-                      "detail": f"整轮余量不足以派发审核：{exhausted[1]}"}
+    try:
+        _dispatch.check(app, attempt, left, time)
+    except _dispatch.DispatchDeclined as error:
+        return None, _not_dispatched(error.reason, detail=error.detail, hard_stop=error.reason == "budget_exhausted")
     hook = app.hooks.get("before_review")
     if hook:
         hook(attempt)
     if _run.is_cancelled(app, attempt_id):
-        return None, {"state": "not_dispatched", "call_id": None, "reason": "cancelled"}
+        return None, _not_dispatched("cancelled")
+    author = prepared.get("author_basis")
     if hook or facts.get("file_pages"):
         prepared.update(_prepare(app, attempt))
-    messages = review_messages(store, session_id, prepared, attempt)
     effort, max_tokens = config.effective_reasoning("review"), config.output_limit("review")
-    capacity = assess_capacity(config, messages, None, effort, max_tokens)
-    if capacity["decision"] != "ok":
-        return None, {"state": "not_dispatched", "call_id": None, "reason": capacity["decision"],
-                      "detail": capacity.get("reason") or f"审核输入 {capacity['input_tokens']} token，可容纳上限 {capacity['limit']}"}
-    facts["review"] = {"state": "running", "call_id": None}
-    _save(app, attempt)
-    _emit(app, attempt, "progress", {"stage": "reviewing"})
-    if _run.is_cancelled(app, attempt_id):  # 取消先生效：审核派发为零
-        return None, {"state": "not_dispatched", "call_id": None, "reason": "cancelled"}
-    exhausted = _run.exhausted(attempt, left, facts["deadline_epoch"] - time())
-    if exhausted:  # 审核准备完成、实际派发前余量已用尽：零派发，走停止出口
-        return None, {"state": "not_dispatched", "call_id": None, "reason": exhausted[0], "hard_stop": True,
-                      "detail": f"审核准备完成时整轮余量已用尽：{exhausted[1]}"}
-    started = now()
-    reply = stream_request(ModelRequest("review", max_tokens, messages, effort, None), config, app.transport,
-                           lambda: time() >= facts["deadline_epoch"] or _run.is_cancelled(app, attempt_id))
-    call_id = new_id("call")
-    write_model_call(store, {
-        "call_id": call_id, "session_id": session_id, "attempt_id": attempt_id, "request_id": request_id,
-        "purpose": "review", "step": used + 1, "config_version": config.config_version,
-        "credential_version": config.credential_version, "wire": reply.wire.as_dict(),
-        "request_sha": put_artifact(store, encode({"messages": messages})), "termination": reply.termination,
-        "usage": reply.usage, "returned_model": reply.returned_model, "upstream_id": reply.upstream_id,
-        "detail": reply.detail, "capacity": capacity, "reply": {"text": reply.text, "calls": []},
-        "started_at": started, "finished_at": now()})
-    facts["dispatches"].append(call_id)
+
+    def page_usable(page):
+        return file_page_available(store, session_id, page)
+
+    def validate():
+        remaining_author = [author] if author and not prepared.get("author_withheld") else []
+        if audit_sources(store, session_id, page_usable, basis, *remaining_author) is None:
+            raise _dispatch.DispatchDeclined("review_basis_unavailable")
+
+    while True:
+        messages = review_messages(store, session_id, prepared, attempt)
+        basis = audit_basis(messages)
+        capacity = assess_capacity(config, messages, None, effort, max_tokens)
+        try:
+            if capacity["decision"] != "ok":
+                _dispatch.check(app, attempt, left, time)
+                validate()  # 失权材料收窄后按实际请求重新判定容量
+                detail = capacity.get("reason") or f"审核输入 {capacity['input_tokens']} token，可容纳上限 {capacity['limit']}"
+                return None, _not_dispatched(capacity["decision"], detail=detail)
+            reply, call_id = _dispatch.send(app, attempt, ModelRequest("review", max_tokens, messages, effort),
+                                            config, capacity, time, validate)
+        except _dispatch.DispatchDeclined as error:
+            if error.reason != "review_basis_unavailable":
+                return None, _not_dispatched(error.reason, detail=error.detail,
+                                             hard_stop=error.reason == "budget_exhausted")
+            author_withheld = prepared.get("author_withheld")
+            prepared.update(_prepare(app, attempt))
+            if author and audit_sources(store, session_id, page_usable, author) is None:
+                withhold_author(prepared)
+            if (prepared.get("author_withheld") == author_withheld
+                    and review_messages(store, session_id, prepared, attempt) == messages):
+                return None, _not_dispatched(error.reason)
+        else:
+            break
+    if call_id is None:
+        if time() >= facts["deadline_epoch"]:
+            return None, _not_dispatched("budget_exhausted", detail="整轮运行时间用尽，审核请求未派发", hard_stop=True)
+        return None, _not_dispatched(reply.termination, detail=reply.detail)
     review = {"call_id": call_id, "termination": reply.termination}
     if time() >= facts["deadline_epoch"]:
         if reply.termination == "cancelled":
@@ -154,7 +170,7 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
     verdict = parse_verdict(reply.text)
     if verdict is None:
         return None, {**review, "state": "unavailable", "reason": "审核回复里没有可解析的完整裁决"}
-    return verdict, {**review, "state": "passed"}
+    return verdict, {**review, "state": "passed", "basis": basis}
 
 
 def _commit(app, attempt: dict, prepared: dict, composed: dict, reason: str | None = None) -> dict:

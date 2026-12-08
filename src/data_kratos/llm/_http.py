@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from typing import Callable, Iterator
 
+import httpcore
 import httpx
 
 from data_kratos.llm._wire import HttpStatusError, TransportError
@@ -12,6 +13,7 @@ from data_kratos.llm._wire import HttpStatusError, TransportError
 TIMEOUT = httpx.Timeout(connect=10.0, read=180.0, write=60.0, pool=10.0)
 CANCELLED = "已取消：在途模型传输中止"
 POLL_SECONDS = 0.2
+FirstWrite = Callable[[Callable[[], None]], None]
 
 _STATUS_KIND = {401: "auth_rejected", 403: "auth_rejected", 404: "model_unavailable",
                 429: "rate_limited"}
@@ -25,8 +27,10 @@ def _status_kind(status: int) -> str:
 
 class HttpTransport:
     def send(self, url: str, body: bytes, headers: dict,
-             cancelled: Callable[[], bool] | None = None) -> Iterator[bytes]:
-        with httpx.Client(trust_env=False, follow_redirects=False, timeout=TIMEOUT) as client:
+             cancelled: Callable[[], bool] | None = None, *,
+             first_write: FirstWrite | None = None) -> Iterator[bytes]:
+        transport = _FirstWriteTransport(first_write) if first_write is not None else None
+        with httpx.Client(trust_env=False, follow_redirects=False, timeout=TIMEOUT, transport=transport) as client:
             if cancelled is None:
                 yield from _stream(client, url, body, headers, None)
                 return
@@ -43,6 +47,53 @@ class HttpTransport:
             finally:
                 stop.set()
                 watcher.join(timeout=5)
+
+
+class _FirstWriteTransport(httpx.HTTPTransport):
+    def __init__(self, first_write: FirstWrite):
+        # 复用 HTTPX 的请求及异常映射、httpcore 的连接与 HTTP/1.1 协议栈。
+        # 本次客户端只发一个请求，不走代理、重定向或传输重试。
+        self._pool = httpcore.ConnectionPool(
+            ssl_context=httpx.create_ssl_context(trust_env=False), network_backend=_Backend(first_write),
+        )
+
+
+class _Backend(httpcore.SyncBackend):
+    def __init__(self, first_write: FirstWrite):
+        self.first_write = first_write
+
+    def connect_tcp(self, *args, **kwargs):
+        return _FirstWriteStream(super().connect_tcp(*args, **kwargs), self.first_write)
+
+
+class _FirstWriteStream(httpcore.NetworkStream):
+    def __init__(self, stream: httpcore.NetworkStream, first_write: FirstWrite):
+        self.stream = stream
+        self.first_write = first_write
+        self.started = False
+
+    def start_tls(self, *args, **kwargs):
+        self.stream = self.stream.start_tls(*args, **kwargs)
+        return self
+
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        if buffer and not self.started:
+            def start():
+                self.started = True
+                self.stream.write(buffer, timeout)
+
+            self.first_write(start)
+        else:
+            self.stream.write(buffer, timeout)
+
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        return self.stream.read(max_bytes, timeout)
+
+    def close(self) -> None:
+        self.stream.close()
+
+    def get_extra_info(self, info: str):
+        return self.stream.get_extra_info(info)
 
 
 def _stream(client: httpx.Client, url: str, body: bytes, headers: dict,

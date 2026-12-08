@@ -1,8 +1,12 @@
 """V02-13 经过本机 HTTP 入口的访问、个人文件和可信图回放。"""
 
 import csv
+import json
+import socket
 import threading
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
+from http.client import HTTPResponse
+from time import sleep
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -16,7 +20,7 @@ from data_kratos.clients import _access
 from data_kratos.clients.web import Web
 from data_kratos.evidence.read_api import execution_receipt
 from data_kratos.read.api import personal_file_list, request_answer, result_view
-from data_kratos.runtime.api import confirm_source_description, open_session, submit_request, upload_source
+from data_kratos.runtime.api import app_status, confirm_source_description, open_session, submit_request, upload_source
 
 QUESTION = "核对订单的每日笔数和金额分布，以及独立表分组柱图。"
 ORDER_CHARTS = """
@@ -100,6 +104,52 @@ def test_actual_loopback_exchange_is_one_time_and_process_bound(app, monkeypatch
         assert_denied(client.get("/api/settings", headers=headers))
         assert client.get("/api/settings").status_code == 200
     assert app.transport.sent == []
+
+
+@pytest.mark.parametrize("path", [_access.EXCHANGE, "/api/sessions"])
+def test_loopback_denies_split_post_with_public_response_and_no_effects(app, monkeypatch, path):
+    with listening(app) as server:
+        entry = urlsplit(server.entry_url())
+        payload = {"entry": entry.fragment.removeprefix("entry=")}
+        body = json.dumps(payload).encode("ascii")
+        assessed = threading.Event()
+        same_origin = server.access.same_origin
+
+        def observe(headers):
+            allowed = same_origin(headers)
+            assessed.set()
+            return allowed
+
+        monkeypatch.setattr(server.access, "same_origin", observe)
+        with socket.create_connection(server.server_address, timeout=3) as conn:
+            conn.sendall(f"POST {path} HTTP/1.1\r\nHost: {entry.netloc}\r\n"
+                         f"Origin: http://127.0.0.1:1\r\nContent-Length: {len(body)}\r\n\r\n".encode("ascii"))
+            assert assessed.wait(2), "应先判定跨源资格，再处理稍后到达的请求体"
+            sleep(0.05)
+            with suppress(BrokenPipeError, ConnectionResetError):
+                conn.sendall(body)  # 服务也可以先给出完整拒绝响应
+            with closing(HTTPResponse(conn)) as response:
+                response.begin()
+                assert_denied(httpx.Response(response.status, content=response.read()))
+
+        origin = f"http://{entry.netloc}"
+        with httpx.Client(base_url=origin, trust_env=False) as client:
+            issued = client.post(_access.EXCHANGE, json=payload, headers={"Origin": origin})
+            assert issued.status_code == 200  # 拒绝请求既不发放资格，也不消耗有效入口
+            assert_denied(client.post(_access.EXCHANGE, json=payload, headers={"Origin": origin}))
+    assert app_status(app)["sessions"] == 0 and app.transport.sent == []
+
+
+@pytest.mark.parametrize("length", [32, 16384], ids=["incomplete-small", "over-limit"])
+def test_loopback_denial_finishes_when_body_never_finishes(app, length):
+    with listening(app) as server, socket.create_connection(server.server_address, timeout=3) as conn:
+        host, port = server.server_address
+        conn.sendall(f"POST /api/sessions HTTP/1.1\r\nHost: {host}:{port}\r\n"
+                     f"Content-Length: {length}\r\n\r\n".encode("ascii"))
+        with closing(HTTPResponse(conn)) as response:
+            response.begin()
+            assert_denied(httpx.Response(response.status, content=response.read()))
+    assert app_status(app)["sessions"] == 0 and app.transport.sent == []
 
 
 def test_personal_preview_survives_restart_with_exact_file_version_and_no_session_grant(app):
@@ -201,8 +251,11 @@ def test_chart_data_uses_registered_points_buckets_and_isolates_failures(app):
         assert [html(client, item).status_code for item in ("line", "hist", "bar", "pie")] == [403, 403, 200, 200]
         after = request_answer(app, session, turn["request_id"])
         assert after["answer_id"] == answer["answer_id"] and after["redacted"]
-        assert set(after["citations"]) == {"p6", "p7", "p8"}
-        assert "独立口径" in html(client, "bar", answer["answer_id"]).text
+        assert after["blocks"] == [] and after["citations"] == {}
+        assert set(after["products"]) == {views[name]["ref"] for name in ("other_values", "bar", "pie")}
+        independent = html(client, "bar", answer["answer_id"])
+        assert independent.status_code == 200 and '"y":[0,2]' in independent.text
+        assert "独立口径" not in independent.text
     assert len(personal_file_list(app)) == 2
 
 

@@ -4,18 +4,21 @@ import json
 import sqlite3
 import threading
 from pathlib import Path
+from time import monotonic, sleep
 
+import pandas as pd
 import pytest
 from conftest import final, handoff, last_packet, tool, verdict
 
+from data_kratos.analysis._transform import transform
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
 from data_kratos.context.api import parse_candidate
-from data_kratos.evidence.read_api import read_ref
+from data_kratos.evidence.read_api import _transform_filters_and_lineage, execution_coverage, read_ref
 from data_kratos.publication.api import align_handoff
 from data_kratos.read.api import request_answer
 from data_kratos.runtime import _loop, api as runtime
-from data_kratos.storage.api import read_result
+from data_kratos.storage.api import get_artifact, list_model_calls, read_execution, read_result
 
 
 def call(app, session, target, method="GET", params=None, data=b""):
@@ -36,6 +39,323 @@ def compute(call_id, source, code, name="t"):
 def review(body):
     assert not body.get("tools")
     return json.loads(body["messages"][-1]["content"])
+
+
+@pytest.mark.parametrize("case", [
+    "legal_filter", "equal_total", "missing", "limited_groups", "sampled_groups", "ranked_groups", "invalid_members",
+])
+def test_single_source_coverage_uses_registered_method_receipt(app, data_dir, config_dir, case):
+    session = runtime.open_session(app)
+    raw = b"id,region,state,amount\n1,A,done,0\n2,A,done,5\n3,B,open,10\n4,B,done,20\n5,C,open,4\n6,B,,9\n"
+    if case == "sampled_groups":
+        raw = ("region\n" + "".join(f"g{index:02d}\ng{index:02d}\n" for index in range(64))).encode()
+    elif case == "ranked_groups":
+        raw = b"region\nC\nC\nB\nB\nD\nD\nD\nD\nA\n"
+    source = upload(app, session, "coverage.csv", raw)["ref"]
+    cutoff = {"column": "state", "operator": "eq", "value": "done"}
+    order_by = [{"column": "records", "direction": "desc", "nulls": "last"},
+                {"column": "region", "direction": "asc", "nulls": "last"}]
+    direct = case in ("limited_groups", "sampled_groups", "ranked_groups", "invalid_members")
+    complete = (direct and case != "invalid_members") or case == "legal_filter"
+
+    def group(input_ref):
+        params = {"input": "t", "group_by": ["region"], "aggregations": [{"name": "records", "op": "SIZE"}]}
+        if case == "limited_groups":
+            params["limit"] = 1
+        elif case == "ranked_groups":
+            params.update(limit=2, order_by=order_by)
+        return tool("group", "run_analysis", mode="method", method="aggregate.groups@1",
+                    inputs=[{"name": "t", "ref": input_ref}], args=params)
+
+    def table_for(call_id):
+        return next(item for item in last_packet(app.transport.sent, call_id)["results"] if item["kind"] == "table")
+
+    def replace_member(_):
+        execution_id = last_packet(app.transport.sent, "group")["execution_id"]
+        with sqlite3.connect(data_dir / "kratos.db") as conn:
+            payload, = conn.execute("SELECT receipt FROM executions WHERE execution_id=?", (execution_id,)).fetchone()
+            receipt = json.loads(payload)
+            first, second, *_ = receipt["effects"]["groups"]
+            second["input_rows"][0] = first["input_rows"][0]
+            conn.execute("UPDATE executions SET receipt=? WHERE execution_id=?", (json.dumps(receipt), execution_id))
+
+    if case == "invalid_members":
+        app.hooks["before_review"] = replace_member
+
+    steps = []
+    if case == "legal_filter":
+        steps.append(lambda _: tool("parent", "run_analysis", mode="method", method="transform.table@1",
+                                    inputs=[{"name": "t", "ref": source}],
+                                    args={"input": "t", "steps": [{"op": "filter", "where": cutoff}]}))
+    elif case in ("equal_total", "missing"):
+        steps.append(lambda _: tool("original", "inspect", kind="source", ref=source, limit=10))
+        positions = "[1,1,2,3,4,5]" if case == "equal_total" else "[1,2,3,4,5]"
+        steps.append(compute("parent", source, f"emit_table('working', data('t').iloc[{positions}])"))
+    steps.append(lambda _: group(source if direct else table_for("parent")["ref"]))
+
+    def author(_):
+        table = table_for("group")["product_ref"]
+        statement = {"legal_filter": "只统计已完成记录。", "limited_groups": "仅列出要求的一组。",
+                     "equal_total": "源表每条记录恰好计入一次。", "missing": "包括所有记录。",
+                     "sampled_groups": "登记表包含全部地区。", "ranked_groups": "按记录数列出前两组。",
+                     "invalid_members": "源表每条记录恰好计入一次。"}[case]
+        return final(handoff(f"{statement} [[{table}]]", {"kind": "table", "ref": table}))
+
+    def audited(packet):
+        basis = review(packet)
+        assert basis["sources"][0]["ref"] == source
+        executions = {row["method"] or row["mode"]: row for row in basis["executions"]}
+        output = table_for("group")["ref"]
+        if case == "invalid_members":
+            assert "coverage" not in executions["aggregate.groups@1"], "不能仅凭相等的成员数量认定覆盖"
+            evidence = next(item["id"] for item in basis["evidence"] if item["ref"] == output)
+            return verdict("b1", action="limit", text=f"可查看登记表 [{evidence}]，逐条覆盖未获证。",
+                           missing=["逐条覆盖未获证。"])
+        coverage = executions["aggregate.groups@1"]["coverage"]
+        expected = {
+            "legal_filter": (3, 2, 2, 3), "equal_total": (6, 3, 3, 6), "missing": (5, 3, 3, 5),
+            "limited_groups": (6, 3, 1, 2), "sampled_groups": (128, 64, 64, 128), "ranked_groups": (9, 4, 2, 6),
+        }[case]
+        counted, groups, returned_groups, returned_rows = expected
+        selection = {"limited_groups": {"group_limit": 1}, "ranked_groups": {"group_limit": 2, "order_by": order_by}}
+        assert coverage == {
+            "input_ref": source if direct else table_for("parent")["ref"],
+            "result_ref": output, "input_rows": counted, "grouped_input_rows": counted,
+            "total_groups": groups, "output_groups": returned_groups, "input_rows_in_output_groups": returned_rows,
+            **selection.get(case, {}),
+        }
+        if case == "legal_filter":
+            assert executions["transform.table@1"]["coverage"] == {
+                "input_ref": source, "result_ref": table_for("parent")["ref"], "input_rows": 6, "output_rows": 3,
+                "result_column_lineage": {name: name for name in ("id", "region", "state", "amount")},
+                "excluded_rows": 3, "filters": [{"where": cutoff, "input_rows": 6, "output_rows": 3,
+                                                "column_lineage": {"state": "state"},
+                                                "unknown_condition_rows": 1}],
+            }
+        if case == "sampled_groups":
+            table = next(item for item in basis["evidence"] if item["ref"] == output)
+            assert table["row_count"] == 64 and table["omitted"] == 34
+            assert table["rows"] == [{"region": f"g{index:02d}", "records": 2} for index in range(30)]
+        if complete:
+            return verdict("b1")
+        assert "coverage" not in executions["python"]
+        original = next(item for item in basis["evidence"] if item["kind"] == "preview")
+        parent = next(item for item in basis["evidence"] if item["ref"] == coverage["input_ref"])
+        original_ids = {item["id"] for item in original["rows"]}
+        parent_ids = [item["id"] for item in parent["rows"]]
+        assert original_ids - set(parent_ids) == {1}
+        assert len(parent_ids) - len(set(parent_ids)) == (1 if case == "equal_total" else 0)
+        evidence = next(item["id"] for item in basis["evidence"] if item["ref"] == output)
+        gap = "漏一条且重一条。" if case == "equal_total" else "少计一条，原因未证。"
+        return verdict("b1", action="limit", text=f"当前表 [{evidence}] 的范围有限。{gap}", missing=[gap])
+
+    app.transport.steps[:] = [*steps, author, audited]
+    question = {"legal_filter": "按地区统计已完成记录。", "limited_groups": "按地区统计，仅返回第一组。",
+                "equal_total": "逐地区统计，每条源记录必须恰好一次。", "missing": "逐地区统计所有记录。",
+                "sampled_groups": "逐地区统计所有地区并交付正式表，可下载 CSV。",
+                "ranked_groups": "按记录数降序返回前两组，并列按地区升序。",
+                "invalid_members": "逐地区统计全量，每条源记录恰好一次。"}[case]
+    run = runtime.submit_request(app, session, question)
+    answer = request_answer(app, session, run["request_id"])
+    assert [item["purpose"] for item in list_model_calls(app.store, session, request_id=run["request_id"])] == (
+        ["analysis"] * (len(steps) + 1) + ["review"])
+    assert answer["review"]["state"] == "passed"
+    assert answer["delivery"] == ("full" if complete else "partial")
+    if complete:
+        assert answer["notes"] == []
+    elif case == "equal_total":
+        assert answer["notes"] == ["未完成项：\n- 漏一条且重一条。"]
+    elif case == "missing":
+        assert answer["notes"] == ["未完成项：\n- 少计一条，原因未证。"]
+
+    route = f"results/{table_for('group')['ref']}/files/csv"
+    params = {"answer_id": [answer["answer_id"]]}
+    status, data = call(app, session, route, params=params)
+    assert status == 200 and b"region,records" in data
+    if case == "sampled_groups":
+        assert data.decode("utf-8-sig").splitlines() == ["region,records", *(f"g{index:02d},2" for index in range(64))]
+    if case == "ranked_groups":
+        assert data.decode("utf-8-sig").splitlines() == ["region,records", "D,4", "B,2"]
+    restarted = create_app(data_dir, config_dir)
+    assert request_answer(restarted, session, run["request_id"]) == answer
+    assert call(restarted, session, route, params=params) == (200, data)
+    runtime.revoke_source(restarted, session, source)
+    assert call(restarted, session, route, params=params)[0] == 403
+    assert len(list_model_calls(restarted.store, session, request_id=run["request_id"])) == len(steps) + 2
+
+
+@pytest.mark.parametrize("parents", [0, 1, 2])
+def test_review_distinguishes_same_values_filtered_on_different_input_columns(app, data_dir, config_dir, parents):
+    raw = (b"region,payment_status,review_status,amount,fee\n"
+           b"A,done,open,8,2\nA,open,done,8,14\nB,done,open,11,9\nB,open,done,11,13\n")
+    question = "按 payment_status 等于 done 筛选，给地区和金额表、正式 CSV，并说明原表记录数。"
+    predicate = {"column": "chosen_status", "operator": "eq", "value": "done"}
+    gap = "按支付状态筛选的表和 CSV 未交付，实际使用了审核状态。"
+    packets = []
+    coverages = []
+
+    def run_case(column, positions):
+        accepted = column == "payment_status"
+        session = runtime.open_session(app)
+        source = upload(app, session, "status.csv", raw)["ref"]
+
+        def judged(body):
+            basis = review(body)
+            coverage_by_result = {entry["coverage"]["result_ref"]: entry["coverage"]
+                                  for entry in basis["executions"] if "coverage" in entry}
+            coverages.append(coverage_by_result)
+            coverage = coverage_by_result[table()["ref"]]
+            assert basis["sources"][0]["ref"] == source and basis["sources"][0]["row_count"] == 4
+            evidence_table = next(item for item in basis["evidence"] if item["ref"] == coverage["result_ref"])
+            assert evidence_table["rows"] == [{"region": "A", "amount": 8}, {"region": "B", "amount": 11}]
+            assert basis["question"] == question
+            normalized = json.dumps(basis, ensure_ascii=False, sort_keys=True)
+            for index, entry in enumerate(basis["executions"]):
+                normalized = normalized.replace(entry["execution_id"], f"execution-{index}")
+            packets.append(normalized)
+            if accepted:
+                return file_review(basis)
+            decisions = [{"id": part["id"], "action": "keep" if part["id"] == "b2" else "remove",
+                          "reason": "原表确有四行" if part["id"] == "b2" else gap} for part in basis["candidate"]]
+            return final(json.dumps({"verdicts": decisions, "missing": [gap]}))
+
+        def table():
+            return last_packet(app.transport.sent, "filtered")["results"][0]
+
+        def author(_):
+            [export] = last_packet(app.transport.sent, "csv")["results"]
+            return final(handoff(f"支付状态为 done 的地区与金额见 [[{table()['product_ref']}]]。\n\n原表共 4 条记录。",
+                                 {"kind": "table", "ref": table()["product_ref"], "block": "b1", "label": "支付完成表"},
+                                 {"kind": "text", "block": "b2", "label": "原表记录数"},
+                                 {"kind": "file", "ref": export["product_ref"], "format": "csv", "label": "支付完成 CSV"}))
+
+        def transformation(call_id, steps, parent_call=None):
+            def respond(_):
+                ref = source if parent_call is None else last_packet(app.transport.sent, parent_call)["results"][0]["ref"]
+                return tool(call_id, "run_analysis", mode="method", method="transform.table@1",
+                            inputs=[{"name": "t", "ref": ref}], args={"input": "t", "steps": steps})
+            return respond
+
+        rename = {"op": "rename", "columns": {column: "chosen_status"}}
+        select = {"op": "select", "columns": ["region", "chosen_status", "amount"]}
+        filtering = [{"op": "filter", "where": predicate}, {"op": "select", "columns": ["region", "amount"]}]
+        steps = []
+        parent_calls = []
+        if parents:
+            order = [{"column": name, "direction": "asc"} for name in ("chosen_status", "region")]
+            steps.append(transformation("rename", [rename, select, {"op": "sort", "keys": order}]))
+            parent_calls.append("rename")
+            if parents == 2:
+                steps.append(transformation("project", [select], "rename"))
+                parent_calls.append("project")
+        else:
+            filtering.insert(0, rename)
+        app.transport.steps[:] = [
+            *steps, transformation("filtered", filtering, parent_calls[-1] if parent_calls else None),
+            lambda _: tool("csv", "run_analysis", mode="export", formats=["csv"],
+                           inputs=[{"name": "table", "ref": table()["ref"]}]),
+            author, judged,
+        ]
+        status, run = call(app, session, "requests", "POST", data=json.dumps({"question": question}).encode())
+        assert status == 200
+        answer_path = f"/api/requests/{run['request_id']}/answer"
+        query = {"session_id": [session]}
+        deadline = monotonic() + 15
+        state_path = f"/api/requests/{run['request_id']}"
+        while Web(app).handle("GET", state_path, {}, b"")[1]["state"] in ("queued", "running", "drafted", "committing"):
+            assert monotonic() < deadline
+            sleep(0.03)
+        status, payload, _ = Web(app).handle("GET", answer_path, query, b"")
+        table_coverage = coverages[-1][table()["ref"]]
+        assert table_coverage["filters"] == [
+            {"where": predicate, "column_lineage": {"chosen_status": "chosen_status" if parents else column},
+             "input_rows": 4, "output_rows": 2, "unknown_condition_rows": 0}
+        ]
+        from_input = table_coverage["input_ref"]
+        for parent_call in reversed(parent_calls):
+            parent = last_packet(app.transport.sent, parent_call)["results"][0]
+            assert from_input == parent["ref"]
+            link = coverages[-1][from_input]
+            assert link["result_column_lineage"] == {
+                "region": "region", "chosen_status": column if parent_call == "rename" else "chosen_status",
+                "amount": "amount",
+            }
+            from_input = link["input_ref"]
+        assert from_input == source
+        assert status == 200 and payload["answer"] and len(packets) == (1 if accepted else 2)
+        answer = payload["answer"]
+        assert (answer["review"]["state"], answer["delivery"]) == ("passed", "full" if accepted else "partial")
+        assert "原表共 4 条记录。" in answer["body"]
+        assert (gap in answer["body"]) is not accepted
+        execution_id = last_packet(app.transport.sent, "filtered")["execution_id"]
+        members = read_execution(app.store, execution_id)["receipt"]["effects"]["output_input_rows"]
+        for parent_call in reversed(parent_calls):
+            parent_exec = last_packet(app.transport.sent, parent_call)["execution_id"]
+            parent_members = read_execution(app.store, parent_exec)["receipt"]["effects"]["output_input_rows"]
+            members = [parent_members[pos - 1] for pos in members]
+        assert members == positions
+        calls = list_model_calls(app.store, session, request_id=run["request_id"])
+        assert [entry["purpose"] for entry in calls] == ["analysis"] * (3 + parents) + ["review"]
+
+        [exported] = last_packet(app.transport.sent, "csv")["results"]
+        route = f"results/{exported['ref']}/files/csv"
+        params = {"answer_id": [answer["answer_id"]]}
+        status, data = call(app, session, route, params=params)
+        assert status == (200 if accepted else 404)
+        if accepted:
+            assert data.decode("utf-8-sig").splitlines() == ["region,amount", "A,8", "B,11"]
+        else:
+            assert answer["products"] == []
+            assert call(app, session, f"results/{table()['ref']}/files/csv", params=params)[0] == 404
+        restarted = create_app(data_dir, config_dir)
+        assert Web(restarted).handle("GET", answer_path, query, b"")[:2] == (200, payload)
+        assert call(restarted, session, route, params=params) == (status, data)
+        if accepted and parents == 1:
+            parent = last_packet(app.transport.sent, "rename")
+            output = read_ref(restarted.store, session, parent["results"][0]["ref"])
+            execution = read_execution(restarted.store, parent["execution_id"])
+            views = {output["ref"]: output}
+            readable = {execution["inputs"][0]["source_id"]: source}
+            effects = execution["receipt"]["effects"]
+            assert "result_column_lineage" in execution_coverage(execution, output, views, readable)
+            registered = effects.pop("column_lineage")
+            assert "result_column_lineage" not in execution_coverage(execution, output, views, readable)
+            effects["column_lineage"] = {**registered, "chosen_status": "review_status"}
+            assert "result_column_lineage" not in execution_coverage(execution, output, views, readable)
+            assert execution_coverage(execution, output, views, {}) is None
+        assert call(restarted, session, f"sources/{source}/revoke", "POST")[0] == 200
+        assert call(restarted, session, route, params=params)[0] == 403
+        assert len(list_model_calls(restarted.store, session, request_id=run["request_id"])) == len(calls)
+
+    run_case("payment_status", [1, 3])
+    run_case("review_status", [2, 4])
+    assert packets[0].replace('"chosen_status": "payment_status"', '"chosen_status": "review_status"') == packets[1]
+
+
+def test_filter_lineage_follows_nested_conditions_and_reused_names_in_receipt_order():
+    frame = pd.DataFrame({"paid": [1, 1, 0], "approved": [0, 1, 1], "amount": [10, 20, 30]})
+    first = {"all": [{"column": "approved", "operator": "eq", "value": 1},
+                     {"any": [{"column": "paid", "operator": "eq", "value": 0},
+                              {"column": "amount", "operator": "gt", "value": 15}]}]}
+    second = {"all": [{"column": "paid", "operator": "eq", "value": 1},
+                      {"column": "chosen", "operator": "eq", "value": 1}]}
+    args = {"steps": [
+        {"op": "rename", "columns": {"paid": "approved", "approved": "paid"}},
+        {"op": "filter", "where": first},
+        {"op": "select", "columns": ["approved", "paid"]},
+        {"op": "rename", "columns": {"paid": "chosen", "approved": "paid"}},
+        {"op": "filter", "where": second},
+    ]}
+    _, _, effects = transform(args, frame, {"ref": "source:status:v1"})
+    assert effects["output_input_rows"] == [2]
+    (first_filter, second_filter), lineage = _transform_filters_and_lineage(effects["steps"])
+    assert first_filter["where"] == first
+    assert first_filter["column_lineage"] == {"approved": "paid", "paid": "approved", "amount": "amount"}
+    assert second_filter["where"] == second
+    assert second_filter["column_lineage"] == {"paid": "paid", "chosen": "approved"}
+    assert lineage == effects["column_lineage"]
+    del effects["steps"][0]["output_columns"]
+    assert _transform_filters_and_lineage(effects["steps"]) is None
 
 
 @pytest.mark.parametrize("version,revoke", [(1, False), (2, False), (1, True)])
@@ -299,6 +619,290 @@ def test_revoking_a_read_file_page_withholds_prose_even_when_it_also_cites_a_tab
     assert not cold["blocks"] and cold["products"] == [ref]
     status, data = call(app, session, f"results/{ref}/files/csv", params={"answer_id": [cold["answer_id"]]})
     assert status == 200 and data.decode("utf-8-sig").splitlines() == ["amount", "30"]
+
+
+@pytest.mark.parametrize("when", ["before_commit", "commit_race", "cold_read", "old_review"])
+def test_review_text_uses_authorization_of_supplied_preview_outside_products(app, monkeypatch, when):
+    from data_kratos.runtime import _publish
+
+    session = runtime.open_session(app)
+    source = upload(app, session, "preview.csv", b"amount\n987654321\n")["ref"]
+    independent = upload(app, session, "independent.csv", b"amount\n30\n")["ref"]
+    sensitive = "原预览金额 987654321 对应的费用未登记。"
+    gap = "预览费用均值未交付。" + sensitive
+
+    def audit(packet):
+        basis = review(packet)
+        preview = next(item for item in basis["evidence"] if item["kind"] == "preview")
+        assert preview["sources"] == [source] and preview["rows"] == [{"amount": 987654321}]
+        table = next(item for item in basis["evidence"] if item["kind"] == "table")
+        assert table["sources"] == [independent]
+        return final(json.dumps({"verdicts": [
+            {"id": "b1", "action": "keep", "reason": "独立表可核"},
+            {"id": "b2", "action": "limit", "reason": "缺少费用", "text": sensitive + f"[{table['id']}]"},
+        ], "missing": [gap]}, ensure_ascii=False))
+
+    if when == "before_commit":
+        app.hooks["before_commit"] = lambda _: runtime.revoke_source(app, session, source)
+    if when == "commit_race":
+        commit = _publish.commit_answer
+        attempts = []
+
+        def revoke_during_commit(store, answer, expected):
+            attempts.append(answer)
+            if len(attempts) == 1:
+                assert "987654321" in json.dumps(answer["notes"])
+                runtime.revoke_source(app, session, source)
+                assert commit(store, answer, expected) == "changed"
+                return "changed"
+            assert "987654321" not in json.dumps(answer["notes"])
+            return commit(store, answer, expected)
+
+        monkeypatch.setattr(_publish, "commit_answer", revoke_during_commit)
+
+    app.transport.steps[:] = [
+        lambda _: tool("preview", "inspect", kind="source", ref=source, limit=2),
+        compute("table", independent, "emit_table('actual', data('t'))"),
+        lambda _: final(handoff("独立表见 [[p1]]。\n\n另一来源的费用均值待核。",
+                                {"kind": "table", "ref": "p1"}, {"kind": "text", "block": "b2"})),
+        audit,
+    ]
+    run = runtime.submit_request(app, session, "给独立表和另一来源的费用均值。")
+    answer = request_answer(app, session, run["request_id"])
+    if when == "old_review":
+        with sqlite3.connect(app.store.root / "kratos.db") as db:
+            payload = json.loads(db.execute("SELECT review FROM answers WHERE answer_id=?", (answer["answer_id"],)).fetchone()[0])
+            assert payload.pop("basis")
+            assert payload.pop("note_digests")
+            db.execute("UPDATE answers SET review=? WHERE answer_id=?", (json.dumps(payload), answer["answer_id"]))
+    if when in ("cold_read", "old_review"):
+        assert sensitive in request_answer(app, session, run["request_id"])["body"]
+        runtime.revoke_source(app, session, source)
+    reopened = create_app(app.store.root, app.config_dir, transport=app.transport)
+    cold = request_answer(reopened, session, run["request_id"])
+    assert cold["answer_id"] == answer["answer_id"] and cold["delivery"] == "partial"
+    assert "987654321" not in json.dumps(cold)
+    assert not cold["blocks"] and "当前不可核对" in cold["body"]
+    [table_ref] = cold["products"]
+    status, csv_data = call(reopened, session, f"results/{table_ref}/files/csv", params={"answer_id": [cold["answer_id"]]})
+    assert status == 200 and csv_data.decode("utf-8-sig").splitlines() == ["amount", "30"]
+    assert [c["purpose"] for c in list_model_calls(reopened.store, session, request_id=run["request_id"])].count("review") == 1
+
+    def next_turn(packet):
+        assert "987654321" not in json.dumps(packet)
+        return final("可以给报表。<!--claims:none-->")
+
+    app.transport.steps[:] = [next_turn]
+    assert runtime.submit_request(reopened, session, "用一句话解释什么是报表。")["state"] == "committed"
+
+
+@pytest.mark.parametrize("when", [
+    "authorized", "before_review", "during_handoff", "reviewing_event", "review_serialized", "before_commit", "cold_read",
+])
+@pytest.mark.parametrize("same_block", [True, False])
+def test_web_retracts_reviewed_prose_and_keeps_independent_files(app, monkeypatch, when, same_block):
+    session = runtime.open_session(app)
+    independent = upload(app, session, "sales.csv", b"amount\n12\n30\n")["ref"]
+    source = upload(app, session, "preview.csv", b"amount\n987654321\n")["ref"]
+    value = "987654321"
+    dispatch_race = when == "review_serialized"
+    revocations = []
+    audit_packets = []
+
+    def revoke():
+        assert call(app, session, f"sources/{source}/revoke", "POST")[0] == 200
+        assert call(app, session, f"sources/{source}")[0] == 403
+        revocations.append(when)
+
+    def audit(packet):
+        basis = review(packet)
+        audit_packets.append(packet)
+        table = next(item for item in basis["evidence"] if item["kind"] == "table")
+        assert table["sources"] == [independent]
+        if when in ("before_review", "during_handoff"):
+            assert value not in json.dumps(basis)
+            assert [item["file"]["format"] for item in basis["candidate"]] == ["csv"]
+        elif not dispatch_race:
+            preview = next(item for item in basis["evidence"] if item["kind"] == "preview")
+            assert preview["rows"] == [{"amount": int(value)}] and preview["sources"] == [source]
+        return verdict(*(part["id"] for part in basis["candidate"]))
+
+    if when == "before_review":
+        app.hooks["before_review"] = lambda _: revoke()
+    if when == "before_commit":
+        app.hooks["before_commit"] = lambda _: revoke()
+    if when == "reviewing_event":
+        from data_kratos.runtime import _dispatch
+
+        stream_request = _dispatch.stream_request
+
+        def revoke_after_progress(request, config, transport, cancelled, *, dispatch):
+            def after_write(wire, write):
+                dispatch(wire, write)
+                if request.purpose == "review":
+                    revoke()
+
+            return stream_request(request, config, transport, cancelled, dispatch=after_write)
+
+        monkeypatch.setattr(_dispatch, "stream_request", revoke_after_progress)
+    if when == "review_serialized":
+        from data_kratos.llm import _wire
+        from data_kratos.runtime import _dispatch
+
+        build_body = _wire.build_body
+        stream_request = _dispatch.stream_request
+        serializing_review = False
+
+        def dispatch_review(request, *args, **kwargs):
+            nonlocal serializing_review
+            serializing_review = request.purpose == "review"
+            try:
+                return stream_request(request, *args, **kwargs)
+            finally:
+                serializing_review = False
+
+        def revoke_after_serialization(*args, **kwargs):
+            body, record = build_body(*args, **kwargs)
+            if serializing_review and not revocations:
+                assert value.encode() in body
+                revoke()
+            return body, record
+
+        monkeypatch.setattr(_dispatch, "stream_request", dispatch_review)
+        monkeypatch.setattr(_wire, "build_body", revoke_after_serialization)
+    body = "金额表如下。[[p1]]" + (" " if same_block else "\n\n") + f"另一来源首笔金额为 {value}。"
+    items = ({"kind": "table", "ref": "p1", "block": "b1"},
+             {"kind": "file", "ref": "p1", "format": "csv", "block": "b1", "label": value},
+             {"kind": "text", "block": "b1" if same_block else "b2"})
+
+    def author(_):
+        if when == "during_handoff":
+            revoke()
+            return final(handoff(body, items[0], {**items[1], "ref": "p9"}, items[2]))
+        return final(handoff(body, *items))
+
+    def repair(packet):
+        assert not packet.get("tools") and value not in json.dumps(packet)
+        return final(handoff("", *items))
+
+    app.transport.steps[:] = [
+        lambda _: tool("preview", "inspect", kind="source", ref=source, limit=1),
+        compute("table", independent, "emit_table('sales', data('t'))"),
+        author,
+        *([repair] if when == "during_handoff" else []),
+        audit,
+    ]
+
+    def web_ask(on, question):
+        status, run = call(on, session, "requests", "POST", data=json.dumps({"question": question}).encode())
+        assert status == 200, run
+        endpoint = f"/api/requests/{run['request_id']}/answer"
+        deadline = monotonic() + 10
+        while monotonic() < deadline:
+            status, response, _ = Web(on).handle("GET", endpoint, {"session_id": [session]}, b"")
+            assert status == 200, response
+            if response["answer"]:
+                return run, response["answer"]
+            sleep(0.02)
+        pytest.fail(f"正式答复未提交：{run['request_id']}")
+
+    def download(on, ref, answer):
+        return call(on, session, f"results/{ref}/files/csv", params={"answer_id": [answer["answer_id"]]})
+
+    run, answer = web_ask(app, "给出 A 的金额表和 CSV，并报告 B 首笔金额。")
+    [ref] = answer["products"]
+    original = download(app, ref, answer)
+    assert original[0] == 200 and original[1].decode("utf-8-sig").splitlines() == ["amount", "12", "30"]
+    if when in ("authorized", "cold_read"):
+        assert value in answer["body"] and answer["delivery"] == "full"
+    if when == "cold_read":
+        def saw_old_answer(packet):
+            assert value in last_packet(app.transport.sent, "read-old")["body"]
+            return final("已读取。<!--claims:none-->")
+
+        app.transport.steps[:] = [
+            lambda _: tool("read-old", "inspect", kind="answer", ref=f"answer:{answer['answer_id']}"),
+            saw_old_answer,
+        ]
+        web_ask(app, "读取上一份答复。")
+        revoke()
+    reopened = create_app(app.store.root, app.config_dir, transport=app.transport)
+    endpoint = f"/api/requests/{run['request_id']}/answer"
+    status, response, _ = Web(reopened).handle("GET", endpoint, {"session_id": [session]}, b"")
+    cold = response["answer"]
+    assert status == 200 and cold["answer_id"] == answer["answer_id"] and cold["products"] == [ref]
+    assert download(reopened, ref, cold) == original
+    if when == "authorized":
+        assert call(reopened, session, f"sources/{source}")[0] == 200
+        assert cold == answer
+    else:
+        assert call(reopened, session, f"sources/{source}")[0] == 403
+        assert value not in json.dumps(cold) and cold["blocks"] == [] and cold["delivery"] == "partial"
+        assert {item["kind"] for item in cold["items"] if item["state"] == "delivered"} == {"table", "file"}
+    [audit_call] = [call for call in list_model_calls(reopened.store, session, request_id=run["request_id"])
+                    if call["purpose"] == "review"]
+    [actual_audit] = audit_packets
+    saved = json.loads(get_artifact(reopened.store, audit_call["request_sha"]))
+    assert saved["messages"] == actual_audit["messages"]
+    if dispatch_race:
+        assert revocations == [when]
+        basis = review(actual_audit)
+        assert [item["file"]["format"] for item in basis["candidate"] if "file" in item] == ["csv"]
+        assert value not in json.dumps(basis)
+
+    def next_turn(packet):
+        assert (value in json.dumps(packet)) == (when == "authorized")
+        return final("可以解释什么是报表。<!--claims:none-->")
+
+    app.transport.steps[:] = [next_turn]
+    web_ask(reopened, "解释什么是报表。")
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_audited_removal_of_ancillary_text_keeps_required_delivery(app, required):
+    session = runtime.open_session(app)
+    source = upload(app, session, "orders.csv", b"amount\n15\n25\n")["ref"]
+    items = [{"kind": "table", "ref": "p1", "block": "b1"}]
+    if required:
+        items.append({"kind": "text", "block": "b2", "label": "确定原因"})
+
+    def audit(_):
+        return final(json.dumps({"verdicts": [
+            {"id": "b1", "action": "keep", "reason": "所求表已交付"},
+            {"id": "b2", "action": "remove", "reason": "断言因果的证据不足"},
+        ], "missing": []}, ensure_ascii=False))
+
+    app.transport.steps[:] = [
+        compute("table", source, "emit_table('shown', data('t'))"),
+        lambda _: final(handoff("金额见表 [[p1]]。\n\n促销是差异的原因。", *items)),
+        audit,
+    ]
+    run = runtime.submit_request(app, session, "给实际金额表。" + ("另查明差异原因。" if required else ""))
+    answer = request_answer(app, session, run["request_id"])
+    assert "促销" not in answer["body"] and answer["review"]["withheld"] == 1
+    assert answer["delivery"] == ("partial" if required else "full")
+    cold = create_app(app.store.root, app.config_dir)
+    assert request_answer(cold, session, run["request_id"]) == answer
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_redaction_of_optional_or_required_table_updates_cold_coverage(app, required):
+    session = runtime.open_session(app)
+    a = upload(app, session, "a.csv", b"amount\n15\n")["ref"]
+    b = upload(app, session, "b.csv", b"amount\n25\n")["ref"]
+    app.transport.steps[:] = [
+        compute("a", a, "emit_table('a', data('t'))"), compute("b", b, "emit_table('b', data('t'))"),
+        lambda _: final(handoff("A 表 [[p1]]。\n\nB 表 [[p2]]。",
+                                {"kind": "table", "ref": "p1", "block": "b1"},
+                                {"kind": "table", "ref": "p2", "block": "b2", "required": required})),
+        lambda _: verdict("b1", "b2"),
+    ]
+    run = runtime.submit_request(app, session, "给 A 的表。" + ("再给 B 表。" if required else ""))
+    assert request_answer(app, session, run["request_id"])["delivery"] == "full"
+    runtime.revoke_source(app, session, b)
+    cold = request_answer(create_app(app.store.root, app.config_dir), session, run["request_id"])
+    assert cold["redacted"] and "B 表" not in cold["body"] and len(cold["products"]) == 1
+    assert cold["delivery"] == ("partial" if required else "full")
 
 
 @pytest.mark.parametrize("approve", [False, True])

@@ -264,9 +264,58 @@ try {
   assert.deepEqual(await answer(reopened, ordersSession, spanishRequest), spanish);
   await reopened.reload();
   assert.deepEqual(await answer(reopened, ordersSession, spanishRequest), spanish);
+
+  stage = "upload network failure with a valid entry";
+  const sourcePath = `/api/sessions/${ordersSession}/sources`;
+  const isUpload = (req) => req.method() === "POST" && new URL(req.url()).pathname === sourcePath;
+  const file = { name: "restartcheck.csv", mimeType: "text/csv", buffer: Buffer.from("id,amount\n" +
+    Array.from({ length: 90000 }, (_, index) => `${index},${index * 17 + 50}\n`).join("")) };
+  const selected = () => reopened.locator("#upload").setInputFiles(file);
+  const sources = async () => {
+    const response = await protectedRequest(reopened, sourcePath);
+    assert(response.ok());
+    return response.json();
+  };
+  const beforeSources = await sources();
+  const beforeAccess = await reopened.evaluate(() => localStorage.getItem("kratos.access"));
+  const uploadPattern = `**${sourcePath}?*`;
+  let interruptedUploads = 0;
+  const interrupt = (route) => { interruptedUploads += 1; return route.abort("failed"); };
+  await reopened.route(uploadPattern, interrupt);
+  try {
+    const [probe] = await Promise.all([reopened.waitForResponse((response) => new URL(response.url()).pathname === "/api/settings"), selected()]);
+    assert.equal(probe.status(), 200);
+    await reopened.locator("#banner").filter({ hasText: "Failed to fetch" }).waitFor();
+    assert(await reopened.locator("#workspace").isVisible());
+    assert.equal(await reopened.evaluate(() => localStorage.getItem("kratos.access")), beforeAccess);
+    assert.deepEqual(await sources(), beforeSources);
+    assert.equal(interruptedUploads, 1);
+  } finally { await reopened.unroute(uploadPattern, interrupt); }
+  receipt.cases.uploadNetworkFailure = { first_deviation: null, probe_http: 200, uploads: interruptedUploads, same_access: true };
+
+  stage = "uploading from the stale page after same-port restart";
   await server.stop();
   server = await serve(port);
+  let staleUploads = 0;
+  const countUpload = (request) => { if (isUpload(request)) staleUploads += 1; };
+  reopened.on("request", countUpload);
+  try {
+    await selected();
+    await reopened.locator("#access-message").filter({ hasText: "请从当前本机启动入口进入。" }).waitFor({ timeout: 8000 });
+    assert.equal(await reopened.locator("#workspace").isVisible(), false);
+    assert.equal(await reopened.evaluate(() => localStorage.getItem("kratos.access")), null);
+    assert.equal(staleUploads, 1);
+  } finally { reopened.off("request", countUpload); }
   assert.equal(await open(reopened, server.url), ordersSession);
+  assert.deepEqual(await sources(), beforeSources);
+  const [uploaded] = await Promise.all([reopened.waitForResponse((response) => isUpload(response.request())), selected()]);
+  assert.equal(uploaded.status(), 200);
+  assert.equal((await uploaded.json()).row_count, 90000);
+  await reopened.locator("#sources li").filter({ hasText: "restartcheck v1" }).waitFor();
+  receipt.cases.staleUpload = { first_deviation: null, bytes: file.buffer.length, stale_uploads: staleUploads,
+    reentry_prompt: true, no_rejected_file: true, same_session: true, accepted_http: uploaded.status(), accepted_rows: 90000 };
+
+  stage = "checking cold answers and downloads after revocation";
   assert.deepEqual(await answer(reopened, ordersSession, spanishRequest), spanish);
   assert.equal(sha(await readFile(log)), before);
   receipt.cases.cold = { first_deviation: null, answer_id: spanish.answer_id, new_dispatches: 0 };

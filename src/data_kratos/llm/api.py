@@ -10,7 +10,7 @@ from data_kratos.llm import _count, _wire
 from data_kratos.llm._config import (GLM_5_3_FLASH, PRESET, PROTOCOL, ModelProfile, ResolvedConfig,
                                      Unconfigured, default_config_dir, describe, profile_for, resolve_config,
                                      restore, settings_status, test_and_save)
-from data_kratos.llm._http import HttpTransport
+from data_kratos.llm._http import FirstWrite, HttpTransport
 from data_kratos.llm._replay import ScriptedTransport, sse
 
 __all__ = ["Transport", "HttpTransport", "ScriptedTransport", "sse", "ModelRequest", "ModelReply",
@@ -21,7 +21,8 @@ __all__ = ["Transport", "HttpTransport", "ScriptedTransport", "sse", "ModelReque
 
 
 class Transport(Protocol):
-    def send(self, url: str, body: bytes, headers: dict, cancelled: Callable[[], bool] | None = None
+    def send(self, url: str, body: bytes, headers: dict, cancelled: Callable[[], bool] | None = None, *,
+             first_write: FirstWrite | None = None
              ) -> Iterator[bytes]: ...
 
 
@@ -52,6 +53,7 @@ class ModelReply:
     upstream_id: str | None = None
     detail: str = ""
     wire: _wire.WireRecord | None = None
+    dispatched: bool = False
 
     @property
     def ok(self) -> bool:
@@ -59,25 +61,39 @@ class ModelReply:
 
 
 def stream_request(request: ModelRequest, config: ResolvedConfig, transport: Transport | None = None,
-                   cancelled: Callable[[], bool] | None = None) -> ModelReply:
-    """``cancelled`` 是运行给出的中止信号：在途传输收到后关闭，并如实回报为取消。"""
+                   cancelled: Callable[[], bool] | None = None, *,
+                   dispatch: Callable[[WireRecord, Callable[[], None]], None] | None = None) -> ModelReply:
+    """准备请求，由传输交接首次写入。写入与协议终止分别报告。"""
     transport = transport or HttpTransport()
     body, record = _wire.build_body(
         request.messages, request.tools, model=config.model, max_tokens=request.max_tokens,
         reasoning_effort=request.reasoning_effort)
     headers = {"Authorization": f"Bearer {config.credential}", "Content-Type": "application/json",
                "Accept": "text/event-stream"}
+    dispatched = False
+
+    def first_write(write: Callable[[], None]) -> None:
+        def start() -> None:
+            nonlocal dispatched
+            dispatched = True
+            write()
+
+        if dispatch is None:
+            start()
+        else:
+            dispatch(record, start)
+
     try:
-        outcome = _wire.parse_sse(transport.send(config.endpoint, body, headers, cancelled))
+        outcome = _wire.parse_sse(transport.send(config.endpoint, body, headers, cancelled, first_write=first_write))
     except _wire.HttpStatusError as error:
-        return ModelReply(error.kind, detail=f"HTTP {error.status}：{error.detail[:200]}", wire=record)
+        return ModelReply(error.kind, detail=f"HTTP {error.status}：{error.detail[:200]}", wire=record, dispatched=dispatched)
     except _wire.TransportError as error:
-        return ModelReply(error.kind, detail=error.detail, wire=record)
+        return ModelReply(error.kind, detail=error.detail, wire=record, dispatched=dispatched)
     except ValueError as error:
-        return ModelReply("protocol_error", detail=f"事件流含非法 JSON：{error}", wire=record)
+        return ModelReply("protocol_error", detail=f"事件流含非法 JSON：{error}", wire=record, dispatched=dispatched)
     common = dict(calls=tuple(_wire.confirm_calls(outcome)), usage=outcome.usage,
                   returned_model=outcome.returned_model, upstream_id=outcome.upstream_id,
-                  wire=record)
+                  wire=record, dispatched=dispatched)
     if outcome.stream_error:
         return ModelReply("stream_error", detail=json.dumps(outcome.stream_error, ensure_ascii=False)[:300], **common)
     if outcome.finish_reason is None or not outcome.done:
