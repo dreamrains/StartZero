@@ -238,17 +238,34 @@ async function enter() {
   if (!localStorage.getItem(ACCESS_KEY)) throw new Error("请从当前本机启动入口进入。");
 }
 
+async function closeOnAccessDenial(response, access) {
+  if (response.status !== 403) return false;
+  const failure = await response.clone().json().catch(() => null);
+  if (failure?.error !== "access_denied" || (localStorage.getItem(ACCESS_KEY) || "") !== access) return false;
+  localStorage.removeItem(ACCESS_KEY);
+  closeWorkspace(failure.detail);
+  return true;
+}
+
 async function protectedFetch(url, options = {}) {
+  const access = localStorage.getItem(ACCESS_KEY) || "";
   const headers = new Headers(options.headers);
-  headers.set("X-Kratos-Access", localStorage.getItem(ACCESS_KEY) || "");
-  const response = await fetch(url, { ...options, headers, mode: "same-origin" });
-  if (response.status === 403) {
-    const failure = await response.clone().json().catch(() => ({}));
-    if (failure.error === "access_denied") {
-      localStorage.removeItem(ACCESS_KEY);
-      closeWorkspace(failure.detail);
+  headers.set("X-Kratos-Access", access);
+  let response;
+  try {
+    response = await fetch(url, { ...options, headers, mode: "same-origin" });
+  } catch (error) {
+    if (error instanceof TypeError && options.body instanceof File && access) {
+      // 上传中断可能丢失 403。以本次凭据只读核对实例资格。
+      const probe = await fetch("/api/settings", {
+        headers: { "X-Kratos-Access": access }, mode: "same-origin", cache: "no-store",
+        signal: AbortSignal.timeout(1500),
+      }).catch(() => null);
+      if (probe && await closeOnAccessDenial(probe, access)) return probe;
     }
+    throw error;
   }
+  await closeOnAccessDenial(response, access);
   return response;
 }
 

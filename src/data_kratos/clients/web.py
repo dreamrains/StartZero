@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+import socket
 import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from time import monotonic
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from data_kratos.clients._access import BrowserAccess, EXCHANGE
@@ -22,6 +24,9 @@ from data_kratos.runtime.api import (cancel_attempt, confirm_source_description,
 
 STATIC = Path(__file__).resolve().parent / "static"
 _ERROR_STATUS = {Conflict: 409, Denied: 403, Invalid: 400, Unavailable: 404, Missing: 404, ExportFailed: 500}
+_ACCESS_DENIED = (403, {"error": "access_denied", "detail": "请从当前本机启动入口进入。"}, {})
+_REJECT_BODY_LIMIT = 8192
+_REJECT_BODY_TIMEOUT = 0.5
 
 __all__ = ["Web", "serve"]
 
@@ -221,6 +226,12 @@ class _Server(ThreadingHTTPServer):
         self.web = web
         self.access = BrowserAccess(f"127.0.0.1:{self.server_address[1]}")
 
+    def server_bind(self) -> None:
+        if sys.platform == "win32":
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     def entry_url(self):
         return self.access.entry_url()
 
@@ -248,25 +259,60 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _response(self, method):
         access = self.server.access
-        denied = (403, {"error": "access_denied", "detail": "请从当前本机启动入口进入。"}, {})
         if self.headers.get_all("Host") != [access.host]:
-            return denied
+            return self._reject_unread(method)
         parts = urlsplit(self.path)
         path = unquote(parts.path)
         if path == EXCHANGE:
             if method != "POST" or not access.same_origin(self.headers):
-                return denied
+                return self._reject_unread(method)
             try:
                 entry = json_body(self._body()).get("entry")
             except (ValueError, Invalid):
-                return denied
+                return _ACCESS_DENIED
             token = access.exchange(entry)
-            return (200, {"access": token}, {}) if token else denied
+            return (200, {"access": token}, {}) if token else _ACCESS_DENIED
         public = method == "GET" and path in ("/", "/api/health")
         if not public and not access.admitted(self.headers):
-            return denied
+            return self._reject_unread(method)
         query = parse_qs(parts.query, keep_blank_values=path.endswith(("/files", "/files/page")))
         return self.server.web.handle(method, path, query, self._body())
+
+    def _reject_unread(self, method: str):
+        if method == "POST":
+            self._discard_small_body()
+        return _ACCESS_DENIED
+
+    def _discard_small_body(self) -> None:
+        """判定拒绝后丢弃小请求体，避免 Windows 关闭未读连接时丢失 403。"""
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or self.headers.get("Transfer-Encoding") is not None:
+            return
+        raw = lengths[0].strip(" \t")
+        if not raw.isascii() or not raw.isdecimal():
+            return
+        try:
+            remaining = int(raw)
+        except ValueError:
+            return
+        if not 0 < remaining <= _REJECT_BODY_LIMIT:
+            return
+        timeout = self.connection.gettimeout()
+        deadline = monotonic() + _REJECT_BODY_TIMEOUT
+        try:
+            while remaining:
+                wait = deadline - monotonic()
+                if wait <= 0:
+                    break
+                self.connection.settimeout(wait)
+                chunk = self.rfile.read1(remaining)
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass  # 超时或对端中断时仍尝试返回既定拒绝响应
+        finally:
+            self.connection.settimeout(timeout)
 
     def _body(self):
         length = int(self.headers.get("Content-Length") or 0)

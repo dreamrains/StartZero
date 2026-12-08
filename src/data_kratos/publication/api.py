@@ -8,41 +8,52 @@ import re
 
 from data_kratos.contracts.citations import citations, marker_values, replace_citations, replace_markers
 from data_kratos.contracts.errors import KratosError
-from data_kratos.evidence.read_api import (attempt_results, execution_revisions, file_page_available, file_page_sources, read_execution,
-                                           read_members, read_ref, readable_blocks, result_files, source_preview, source_refs,
-                                           source_summaries)
+from data_kratos.evidence.read_api import (AUDIT_BASIS_LOST, answer_sources, attempt_results, delivery_after_loss,
+                                           execution_coverage, execution_revisions, file_page_available,
+                                           file_page_sources, read_execution, read_members, read_ref, readable_blocks,
+                                           result_files, retained_review_content, review_note_digest, source_preview,
+                                           source_refs, source_summaries, visible_delivery_item)
 
 __all__ = ["prepare_candidate", "review_messages", "parse_verdict", "apply_verdict", "direct_delivery",
-           "product_only", "compose", "resolve_delivery", "handoff_feedback", "align_handoff", "REVIEW_SYSTEM", "NO_REVIEW"]
+           "product_only", "compose", "resolve_delivery", "withhold_author", "handoff_feedback", "align_handoff",
+           "REVIEW_SYSTEM", "NO_REVIEW"]
 
 REVIEW_SYSTEM = """你是数据分析答复的审核模型。对照原问、候选答复的分块内容和证据，逐块裁决。
 结合原问、有效确认、候选原文和所求项核对实际业务交付。限定、补正和具体缺项沿候选及用户指定的语言表达。只核本次供给，无工具、补算、制图、独立翻译或重新询问。
 证据都是本轮实际执行并登记的结果，或是此前已发布、本轮按原身份明确复用的结果及其父依赖。
 证据里没有的数值、已证因果或收益不能写成已确认事实；与证据冲突的陈述必须处理。
 每项证据带 sources（它实际依赖的源版）和 parents（父结果）。未选入候选的证据可能改变结论，须一并核对。
-表的 profile 是各列的非空数和数值列的最小、最大值。rows 按登记的读取范围、适用的表首和最值行供给；omitted 是未供给的行数。
+表的 profile 是各列的非空数和数值列的最小、最大值。rows 按登记的读取范围、适用的表首和最值行供给；omitted 是本次未送审的结果行数。只在完整记录对照、逐条回执或其他实际记录级证据直接证实时，才在理由、正文或缺项中点名漏计、重计的记录及其金额、分组。某条记录未出现在有省略的摘录里不能证明它未计入。只有总行数短缺时，说明能核到的行数缺口，具体记录、金额和分组保持未知。
 summary_only 表示候选没有精确引用，只提供本轮登记摘要与实际读过的页。只能核这些材料直接支持的主张，证据不足时限定原段或写具体缺项。
 file_page 是本轮实际读取的文件字符区间，offset 含端点、end_offset 不含端点。只核该页内容能够支持的陈述。
 sources 是这些源版的概况；其中的 description 是本次分析实际采用的已确认说明及其修订。同一源版有多套修订时，按 execution_ids 分别核每次执行的口径。
 原问或确认回复中明确给出的单位按用户口径核对，可在正文注明出处。unit_declared 是模型申报值，空 unit 表示产物没有已核的列单位。
 executions 是产生这些证据的实际执行：limits 是方法或样本的适用限制；failed 是声明失败、没有登记的结果。
+coverage 限于 input_ref 对应的源版或确切父表。核全量和每条恰好一次时，区分输入行、计入行、返回组及送审摘录。分组排名按实际 order_by 和 group_limit 核对。汇总数相等不能证实输入记录都恰计一次。父表覆盖不能替代原始来源覆盖。过滤与排除原因只用证据可确认的条件；原因未知时说明未知。
+filters 中的 column_lineage 把 where 使用的列名映射到 input_ref 对应表的实际输入列。核筛选口径时按实际输入列判断，重命名后的列名和结果数值相等不能证明筛选使用了原问指定的列。
+变换的 result_column_lineage 把 result_ref 的输出列映射到同次 input_ref 的输入列。子执行的输入是父表时，按子 input_ref 匹配父 result_ref，再沿父执行的映射核对原列。缺少映射的父表只能核对该表本地列，原列身份未知。
 parameter_rejections 是宿主在执行前拒绝的实际工具调用，可核对参数错误及未执行的说明。
 每块给出一个 action：
 - keep：数值、来源、方法和结论与证据及原问一致。
 - limit：内容有价值但表述过强或超出证据。在 text 里基于已有证据原位改写，保留成立的限定内容，并就近写明缺少的支持或适用条件。改写时沿用证据短号，不要引入新数值。
 - remove：数值或来源错误、无依据的已证因果或收益、引用了不存在的产物。
-对照原问和有效修订核 items。证据能支持的所求项必须保留；算不出、缺数据、登记失败或漏报的所求项，在 missing 里各用一句话说明具体缺项。不要补写终稿交接字段。
+对照原问和有效修订核 items，保留有证据支持的所求项，也检查候选漏报的明确所求。不要补写终稿交接字段。
 按原问核实际表、图和文件。正文里的「见附件」或原始结果定位符没有建立正式引用。所求产物已有适格证据且可与该段准确对应时，在同次 limit 改写中用它的 [E数字] 关联；缺适格产物或无法绑定时写入 missing。无关的试作失败不写入 missing。
-candidate 中带 file 的审查项对应 items 中的具体文件。按原问逐项核对 ref 的来源、处理和 format，沿该审查项的 id 给 keep 或 remove；只认可符合原问的实际文件。正文的 keep 只裁决正文，同一结果的不同文件格式分别裁决。缺项在 missing 中说明。文件项不会生成正文。
+candidate 中带 file 的审查项对应 items 中的具体文件。按原问逐项核对 ref 的来源、处理和 format，沿该审查项的 id 给 keep 或 remove；只认可符合原问的实际文件。正文的 keep 只裁决正文，同一结果的不同文件格式分别裁决。文件项的 remove reason 写明该文件实际缺口，发布会按文件项展示，missing 不重复。候选漏报或文件裁决未覆盖的真实缺项仍列入 missing。文件项不会生成正文。
 已核事实、带明确限制的有用洞察和通用说明可以保留。候选里的 [E数字] 对应同号证据。
 同次审核核对探索图、图旁说明和关联正文。图的数据与计算可核但归因不足时，保留图及原证据短号，写明来源口径、所欠条件和可成立的观察。若已有反证，就近披露。原问要求确定原因而证据不够时明确列为缺项。
 分组计数只支持总差对应哪些组。如果正文把组别差值写成已证实的业务原因（例如依据两期笔数断言「下降由该渠道造成」），保留实际分组差值，并在同一处写明证据能否确定原因。
 confirmation 若给出，是宿主本轮向用户发出的确认卡及用户的答复，它确定本次请求采用的口径，与原问同等有效：
 口径与用户答复一致的陈述按已确认处理，不要因为原问本身没有写明而改弱或列为缺项；它不是数据证据，数值仍须有证据支持。
 
+missing 只记录原问或最后有效修订所求、应用本次裁决后仍未交付的部分。即使保留了部分结果，或 limit 的 text 已说明缺口，实际未交付的所求仍须列明。仅收窄表述且所求均已交付时没有缺项。
+逐条区分未交付的目标与它的原因状态。已核原因随该缺口说明，无法确认时写「原因未知」。用户只要求如实说明数据范围或限制时，明确披露原因未知已经交付这项说明，不能再把原因说明列为未交付。只有用户明确要求查明原因、裁决后仍不能确定时，才把查明原因列为所求缺项。
+所有所求项已交付时必须返回 "missing": []。已交付的判断写在 reason，必要的适用限制随 text 说明。合法筛选排除的记录、按要求只取前 N 时未展示的组、可选展示建议，以及只要求各组时未要求的总计，都不得写入 missing。
+missing 是非空字符串组成的数组。每个缺项用一条字符串同时承载所求及缺口，不使用对象。比如原问明确要求汇总整个期间，而结果缺四月记录时，使用 "missing": ["全期间汇总缺少四月原始记录，原因未知。"]。
+
 只输出一个 JSON 对象，不要输出其他文字：
-{"verdicts": [{"id": "b1", "action": "keep", "reason": "简短理由", "text": ""}], "missing": ["具体缺项"]}
-verdicts 必须覆盖每一个候选块；action 为 limit 时 text 不能为空。"""
+{"verdicts": [{"id": "b1", "action": "keep", "reason": "所求表已按实际口径交付", "text": ""}], "missing": []}
+verdicts 必须覆盖每一个候选块；action 为 limit 时 text 不能为空。missing 必须显式给出数组。"""
 
 AUDIT_ROWS = 30  # 被引表固定给出的首部行；实际读到的行和最值行按各自规则取材
 EXTREME_ROWS = 20
@@ -224,12 +235,35 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     return {
         "blocks": blocks, "products": own, "evidence": evidence, "broken_blocks": broken,
         "resolve": resolve, "exports": exports, "items": items, "views": views,
+        "author_basis": candidate.get("input_basis"),
         "file_only": bool(not blocks and items and all(item["kind"] == "file" for item in items)),
         "file_pages": file_pages, "file_pages_lost": bool(lost), "summary_only": summary_only,
         "deliverable": any(view["status"] == "available" for view in own.values()),
         "needs_audit": bool(facts["data_seen"] or candidate.get("claimed_new") == "new"
                             or any(cite in own and own[cite]["kind"] in PRODUCTS for block in blocks for cite in block["cites"])),
         "truncated": bool(candidate.get("truncated"))}
+
+
+def withhold_author(prepared: dict) -> None:
+    """失权稿件只保可核验的结构化交接，候选原文留内部。"""
+    prepared["author_withheld"] = True
+    prepared["broken_blocks"] = [block["id"] for block in prepared["blocks"]]
+    if prepared["items"] is None:
+        return
+    blocks = {block["id"]: block["refs"] for block in prepared["blocks"]}
+    labels = {"table": "表格", "value": "数值", "summary": "统计摘要", "file": "文件", "text": "正文", "chart": "图表"}
+    items = []
+    for original in prepared["items"]:
+        ref, block, kind = original.get("ref"), original.get("block"), original["kind"]
+        item = {**original, "label": labels[kind]}
+        if "missing" in item:
+            item["missing"] = "所求项未交付。"
+        if ref and ref not in prepared["views"]:
+            item.pop("ref")
+        if kind in ("table", "value", "summary", "file") and block and ref in blocks.get(block, ()):
+            item.pop("block")
+        items.append(item)
+    prepared["items"] = items
 
 
 def _history_cites(body: str, own: dict, carried: dict, by_ref: dict) -> tuple[str, dict]:
@@ -348,10 +382,23 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
     for source_id, revision in (attempt["facts"].get("descriptions") or {}).items():
         adopted.setdefault(source_id, {revision: []})  # 没有计算结果回指的来源按本次读到的修订
     summaries = source_summaries(store, session_id, relevant, adopted)
+    views = {item["view"]["ref"]: item["view"] for item in prepared["evidence"]}
+    tables = {view["execution_id"]: view for view in views.values() if view["kind"] == "table"}
+    authorized_refs = {item["ref"] for item in summaries}
+    readable_sources = {source_id: ref for source_id, ref in sources.items() if ref in authorized_refs}
+    execution_details = []
+    for execution in executions:
+        details = _execution_limits(execution)
+        table = tables.get(execution["execution_id"])
+        if table is not None:
+            coverage = execution_coverage(execution, table, views, readable_sources)
+            if coverage is not None:
+                details["coverage"] = coverage
+        execution_details.append(details)
     basis = {"question": attempt["question"], "candidate": candidate, "evidence": evidence, "citations": numbers,
              "items": prepared["items"], "claim": (attempt["facts"].get("candidate") or {}).get("claimed_new"),
              **({"sources": summaries} if summaries else {}),
-             **({"executions": [_execution_limits(execution) for execution in executions]} if executions else {}),
+             **({"executions": execution_details} if execution_details else {}),
              **({"parameter_rejections": attempt["facts"]["parameter_rejections"]}
                 if attempt["facts"].get("parameter_rejections") else {}),
              **({"confirmation": _confirmation(attempt)} if attempt["facts"].get("resume") else {})}
@@ -465,7 +512,7 @@ def parse_verdict(text: str) -> dict | None:
     """取回复里的一个 JSON 对象并核形状；没有可解析的完整裁决时返回 None。
 
     可用裁决与审核合同同一口径：``verdicts`` 是逐块的裁决列表，每项有块 id、已知动作（keep／limit／remove）
-    和非空理由，limit 另带非空的改写正文；``missing`` 若给出须是文本列表。
+    和非空理由，limit 另带非空的改写正文；``missing`` 是显式给出的缺项文本列表，无缺项为空列表。
     """
     start = text.find("{")
     if start < 0:
@@ -496,8 +543,8 @@ def _shaped(verdict) -> bool:
     ruled = [_key(item["id"]) for item in verdict["verdicts"]]
     if len(set(ruled)) != len(ruled):  # 每块一个裁决：同一块出现两次不是可用裁决，不静默取后一条
         return False
-    missing = verdict.get("missing", [])
-    return isinstance(missing, list) and all(isinstance(note, str) for note in missing)
+    missing = verdict.get("missing")
+    return isinstance(missing, list) and all(isinstance(note, str) and note.strip() for note in missing)
 
 
 def _key(block_id: str) -> str:
@@ -587,6 +634,11 @@ def compose(store, delivery: dict, prepared: dict, status: str, review: dict) ->
             notes = ["答复正文经核对未保留。"]
     if prepared["file_pages_lost"]:
         notes.append(FILE_PAGE_GAP)
+    if prepared.get("author_withheld"):
+        notes.append(AUDIT_BASIS_LOST)
+        review = {**review, "author_withheld": True}
+    if prepared.get("author_basis"):
+        review = {**review, "author_basis": prepared["author_basis"]}
     gaps = list(delivery["gaps"])
     verified = []
     if items is not None:
@@ -607,6 +659,9 @@ def compose(store, delivery: dict, prepared: dict, status: str, review: dict) ->
                 refs.append(ref)
             if not fulfilled and item["required"]:
                 gap = item.get("missing") or reason
+                # 文件裁决已绑定具体文件项。旧回包若原样重复该裁决，只展示一份。
+                if refusal and refusal == gap:
+                    gaps = [note for note in gaps if note != refusal]
                 gaps.append(f"{item['label']} · {gap}")
             # 只发布经过身份核验的引用；未交付的项保标签与原因。
             shown = {key: value for key, value in item.items() if key not in ("missing", "ref", "block")}
@@ -625,14 +680,21 @@ def compose(store, delivery: dict, prepared: dict, status: str, review: dict) ->
         blocks = [_without_refs(block, withheld_exports) for block in blocks]
     if reviewed:
         scoped = {item.get("ref") for _, item in _file_subjects(prepared)}
-        review = {**review, "file_scoped_refs": sorted(scoped & prepared["views"].keys())}
+        review = {**review, "file_scoped_refs": sorted(scoped & prepared["views"].keys()), "note_digests": []}
     if gaps:
-        notes.append("未完成项：\n" + "\n".join(f"- {gap}" for gap in dict.fromkeys(gaps)))
+        gap_note = "未完成项：\n" + "\n".join(f"- {gap}" for gap in dict.fromkeys(gaps))
+        notes.append(gap_note)
+        if reviewed:
+            review["note_digests"].append(review_note_digest(gap_note))
     delivered = bool(refs or (blocks and (items is None or not gaps))
                      or any(item["state"] == "delivered" for item in verified))
     coverage = "none"
     if delivered:
-        if withheld or notes:
+        reviewed_complete = reviewed and not gaps and not prepared["file_pages_lost"] and any(
+            item["required"] and item["state"] == "delivered" for item in verified)
+        if reviewed_complete:
+            coverage = "full"
+        elif withheld or notes:
             coverage = "partial"
         elif items is None:
             coverage = "unknown"
@@ -702,16 +764,21 @@ def resolve_delivery(store, session_id: str, composed: dict) -> tuple[dict, list
 
     refs = [ref for ref in composed["products"] if usable(ref)]
     blocks = readable_blocks(composed["blocks"], composed["products"], usable)
-    notes = composed["notes"]
+    review_scope = answer_sources(store, session_id, composed, page_usable)
+    review_visible = review_scope is not None
+    blocks, notes = retained_review_content(blocks, composed["notes"], composed["review"], review_visible)
     with_files = [block for block in blocks if all(page_usable(page) for page in block.get("file_pages", []))]
     if len(with_files) != len(blocks):
         notes = []
+    if not review_visible:
+        notes = notes if AUDIT_BASIS_LOST in notes else [*notes, AUDIT_BASIS_LOST]
     surviving = {block["id"] for block in with_files}
     items, lost_exports, file_gaps = [], set(), []
-    for item in composed["delivery_items"]:
-        ref, block = item.get("ref"), item.get("block")
-        if (ref and ref not in refs) or (block and block not in surviving):
+    for original in composed["delivery_items"]:
+        item = visible_delivery_item(original, refs, surviving, review_visible)
+        if item is None:
             continue
+        ref = item.get("ref")
         if ref and item["kind"] == "file" and item["state"] == "delivered":
             if ref not in files:
                 files[ref] = {file["format"]: file for file in result_files(store, views[ref])}
@@ -730,16 +797,20 @@ def resolve_delivery(store, session_id: str, composed: dict) -> tuple[dict, list
         refs = [ref for ref in refs if ref not in lost_exports]
         with_files = [block for block in with_files if not lost_exports.intersection(block["refs"])]
         surviving = {block["id"] for block in with_files}
-        items = [item for item in items if not item.get("block") or item["block"] in surviving]
-    if len(with_files) != len(composed["blocks"]) or len(refs) != len(composed["products"]):
+        items = [visible for item in items
+                 if (visible := visible_delivery_item(item, refs, surviving, review_visible)) is not None]
+    content_lost = len(with_files) != len(composed["blocks"]) or len(refs) != len(composed["products"])
+    if content_lost:
         note = "部分结果或其依赖当前已不可读，相应内容未提供。"
         notes = notes if note in notes else notes + [note]
-        composed = {**composed, "delivery": "partial" if with_files or refs else "none"}
     if file_gaps:
         notes = notes + ["未完成项：\n" + "\n".join(f"- {gap}" for gap in file_gaps)]
-        composed = {**composed, "delivery": "partial" if with_files or refs else "none"}
+    if content_lost or file_gaps or not review_visible:
+        remaining = bool(with_files or refs or any(item["state"] == "delivered" for item in items))
+        delivery = delivery_after_loss(composed["delivery"], composed["delivery_items"], items, remaining)
+        composed = {**composed, "delivery": delivery}
 
-    sources, seen, pending = set(), set(), list(refs)
+    sources, seen, pending = review_scope or set(), set(), list(refs)
     while pending:
         ref = pending.pop()
         if ref in seen:

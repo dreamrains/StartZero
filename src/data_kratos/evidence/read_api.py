@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from hashlib import sha256
+from itertools import chain
 import json
 
 from data_kratos.contracts.citations import citations, replace_citations, with_refs
@@ -12,12 +15,17 @@ from data_kratos.evidence import _table_exports
 from data_kratos.sources.read_api import check_read_access, inspect_version, read_source_file, resolve_source
 from data_kratos.storage.api import (get_artifact, get_artifact_text, list_attempt_results, list_session_answers, read_answer,
                                      read_attempt, read_card, read_execution, read_history, read_legacy_file_reviews, read_request_answer,
-                                     read_result, read_source, read_source_authorization, read_source_description)
+                                     read_model_request_sha,
+                                     read_result, read_source, read_source_authorization, read_source_description,
+                                     sources_are_readable)
 
 __all__ = ["read_ref", "read_members", "availability", "attempt_results", "execution_receipt", "read_execution",
            "download", "answer_view", "request_answer_view", "session_answers", "source_summaries", "source_refs",
            "source_preview", "execution_revisions", "authorized_history", "read_result_file", "file_page_sources",
-           "file_page_available", "result_files", "readable_blocks"]
+           "file_page_available", "result_files", "readable_blocks", "execution_coverage",
+           "audit_basis", "author_basis", "audit_sources", "answer_sources", "retained_review_content", "delivery_after_loss",
+           "review_note_digest", "visible_delivery_item",
+           "AUDIT_BASIS_LOST"]
 
 PAGE_MAX = 200
 
@@ -182,6 +190,165 @@ def execution_receipt(store, session_id: str, execution_id: str) -> dict:
         if item.get("source_id"):
             check_read_access(store, session_id, item["source_id"])
     return execution
+
+
+def execution_coverage(execution: dict, output: dict, views: dict[str, dict],
+                       readable_sources: dict[str, str]) -> dict | None:
+    """从已有单源回执投影实际输入与结果的覆盖摘要。"""
+    if execution["mode"] != "method" or execution["status"] != "completed" or len(execution["inputs"]) != 1:
+        return None
+    method = execution["spec"].get("method")
+    if method not in ("transform.table@1", "aggregate.groups@1"):
+        return None
+    bound = execution["inputs"][0]
+    input_ref = bound.get("ref")
+    parent_ref = bound.get("result_id")
+    if parent_ref:
+        parent = views.get(parent_ref)
+        if (input_ref != parent_ref or output["parents"] != [parent_ref]
+                or not parent or parent["kind"] != "table"
+                or parent["row_count"] != bound.get("row_count")):
+            return None
+    else:
+        source_id = bound.get("source_id")
+        if (not input_ref or output["parents"] or output["depends"] != [source_id]
+                or readable_sources.get(source_id) != input_ref):
+            return None
+    if not _single_source_view(output, views, readable_sources):
+        return None
+
+    receipt = execution["receipt"]
+    sample, effects = receipt.get("sample") or {}, receipt.get("effects") or {}
+    input_rows, output_rows = sample.get("input_rows"), sample.get("output_rows")
+    if (type(input_rows) is not int or type(output_rows) is not int or not 0 <= output_rows <= input_rows
+            or input_rows != bound.get("row_count") or output_rows != output["row_count"]):
+        return None
+    coverage = {"input_ref": input_ref, "result_ref": output["ref"], "input_rows": input_rows}
+    if method == "transform.table@1":
+        members = effects.get("output_input_rows")
+        if (not isinstance(members, list) or _covered_row_count(members, input_rows) != output_rows
+                or sample.get("excluded_rows") != input_rows - output_rows):
+            return None
+        projection = _transform_filters_and_lineage(effects.get("steps"))
+        if projection is None:
+            return None
+        filters, lineage = projection
+        recorded = effects.get("column_lineage")
+        if recorded == lineage and output.get("columns") == list(lineage):
+            coverage["result_column_lineage"] = recorded
+        return {**coverage, "output_rows": output_rows, "excluded_rows": input_rows - output_rows,
+                "filters": filters}
+
+    groups, total_groups = effects.get("groups"), sample.get("groups_total")
+    if (not isinstance(groups, list) or len(groups) != output_rows or type(total_groups) is not int
+            or not output_rows <= total_groups <= input_rows or sample.get("groups_omitted") != total_groups - output_rows):
+        return None
+    if not all(isinstance(group, dict) and isinstance(group.get("input_rows"), list) for group in groups):
+        return None
+    returned_rows = _covered_row_count(chain.from_iterable(group["input_rows"] for group in groups), input_rows)
+    if returned_rows is None or (total_groups == output_rows and returned_rows != input_rows):
+        return None
+    args = execution["spec"].get("args") or {}
+    group_limit = args.get("limit")
+    if group_limit is None:
+        if output_rows != total_groups:
+            return None
+    elif type(group_limit) is not int or group_limit < 1 or output_rows != min(group_limit, total_groups):
+        return None
+    # 该版本按输入行划分互斥分组，空键也成组。按组度量的非空、有限值及去重另用实际统计。
+    return {**coverage, "grouped_input_rows": input_rows, "total_groups": total_groups,
+            "output_groups": output_rows, "input_rows_in_output_groups": returned_rows,
+            **({"group_limit": group_limit} if group_limit is not None else {}),
+            **({"order_by": args["order_by"]} if args.get("order_by") else {})}
+
+
+def _transform_filters_and_lineage(steps) -> tuple[list[dict], dict[str, str]] | None:
+    """按回执顺序追踪各次筛选和最终输出所对应的输入列。"""
+    if not isinstance(steps, list) or not steps or not all(isinstance(step, dict) for step in steps):
+        return None
+    initial = steps[0].get("input_columns")
+    if not _receipt_columns(initial):
+        return None
+    lineage = dict(zip(initial, initial, strict=True))
+    filters = []
+    for step in steps:
+        before, after = step.get("input_columns"), step.get("output_columns")
+        if before != list(lineage) or not _receipt_columns(after):
+            return None
+        op = step.get("op")
+        if op == "rename":
+            # 重命名只改列名，列位置不变。逐步取回执，保留连续重命名和同一步交换的含义。
+            if len(after) != len(before):
+                return None
+            lineage = dict(zip(after, lineage.values(), strict=True))
+        elif op == "select":
+            if not all(column in lineage for column in after):
+                return None
+            lineage = {column: lineage[column] for column in after}
+        elif op not in ("sort", "filter") or before != after:
+            return None
+
+        if op == "filter":
+            origins = _filter_origins(step.get("where"), lineage)
+            unknown = step.get("unknown_input_rows")
+            if origins is None or not isinstance(unknown, list) or not {"input_rows", "output_rows"} <= step.keys():
+                return None
+            filters.append({"where": step["where"], "column_lineage": origins,
+                            "input_rows": step["input_rows"], "output_rows": step["output_rows"],
+                            "unknown_condition_rows": len(unknown)})
+    return filters, lineage
+
+
+def _receipt_columns(columns) -> bool:
+    return (isinstance(columns, list) and all(isinstance(column, str) for column in columns)
+            and len(set(columns)) == len(columns))
+
+
+def _filter_origins(condition, lineage: dict[str, str]) -> dict[str, str] | None:
+    if not isinstance(condition, dict):
+        return None
+    column = condition.get("column")
+    if isinstance(column, str) and column in lineage:
+        return {column: lineage[column]}
+    if len(condition) != 1:
+        return None
+    op, children = next(iter(condition.items()))
+    if op not in ("all", "any") or not isinstance(children, list) or not children:
+        return None
+    columns = {}
+    for child in children:
+        origins = _filter_origins(child, lineage)
+        if origins is None:
+            return None
+        columns.update(origins)
+    return columns
+
+
+def _covered_row_count(positions: Iterable[int], input_rows: int) -> int | None:
+    """成员位置必须逐条对应实际输入，同一行不能计两次。"""
+    seen = bytearray(input_rows)
+    count = 0
+    for position in positions:
+        if type(position) is not int or not 1 <= position <= input_rows or seen[position - 1]:
+            return None
+        seen[position - 1] = 1
+        count += 1
+    return count
+
+
+def _single_source_view(view: dict, views: dict[str, dict], readable_sources: dict[str, str]) -> bool:
+    """沿本次已有的可读证据走到一个源版，不扩大取材范围。"""
+    seen = set()
+    while view["status"] == "available" and view["ref"] not in seen:
+        seen.add(view["ref"])
+        if not view["parents"]:
+            return len(view["depends"]) == 1 and view["depends"][0] in readable_sources
+        if view["depends"] or len(view["parents"]) != 1:
+            return False
+        view = views.get(view["parents"][0])
+        if view is None:
+            return False
+    return False
 
 
 FORMATS = {("table", "csv"): "text/csv; charset=utf-8", ("chart", "html"): "text/html; charset=utf-8"}
@@ -416,7 +583,218 @@ def execution_revisions(executions) -> dict:
     return adopted
 
 
-def kept_parts(record: dict, usable, touched: bool = False, file_usable=None) -> tuple[list[dict], list[str], list[str]]:
+AUDIT_BASIS_LOST = "答复正文或审核说明所依据的部分材料当前不可核对，相应内容未提供。"
+
+
+def audit_basis(messages) -> dict | None:
+    """只从实际审核包提取精确的来源、结果和文件原件身份。"""
+    try:
+        payload = json.loads(messages[-1]["content"])
+        evidence = payload["evidence"]
+        if messages[-1]["role"] != "user" or not isinstance(evidence, list):
+            return None
+        refs = {source["ref"] for source in payload.get("sources", [])}
+        pages = set()
+        for entry in evidence:
+            refs.update(entry.get("sources", ()))
+            if entry["kind"] == "file_page":
+                pages.add((entry["ref"], entry["sha256"]))
+            elif entry.get("ref"):
+                refs.add(entry["ref"])
+        if not all(isinstance(ref, str) and ref.startswith(("source:", "result:")) for ref in refs):
+            return None
+        card = (payload.get("confirmation") or {}).get("card_id")
+        return {"refs": sorted(refs), "pages": [{"ref": ref, "sha256": digest} for ref, digest in sorted(pages)],
+                **({"card": card} if card else {})}
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError):
+        return None
+
+
+def author_basis(store, session_id: str, messages, *, original=None) -> dict:
+    """沿实际发给作者的业务回包登记范围。目录、方法及已扣留回包不计入。"""
+    refs = set((original or {}).get("refs", ()))
+    pages = {(page["ref"], page["sha256"]) for page in (original or {}).get("pages", ())}
+    answers, cards = set(), set()
+    for message in messages:
+        if message["role"] != "tool":
+            continue
+        try:
+            packet = json.loads(message.get("content") or "")
+        except ValueError:
+            continue
+        if not isinstance(packet, dict) or packet.get("withheld") or packet.get("error"):
+            continue
+        ref = packet.get("ref")
+        if isinstance(ref, str):
+            if ref.startswith("result:") or (ref.startswith("source:") and packet.get("rows")):
+                refs.add(ref)
+            elif ref.startswith(("file:source:", "file:result:")) and packet.get("content") and packet.get("sha256"):
+                pages.add((ref, packet["sha256"]))
+        for item in [*(packet.get("results") or []), *(packet.get("products") or [])]:
+            if isinstance(item, dict) and str(item.get("ref", "")).startswith("result:"):
+                refs.add(item["ref"])
+        if packet.get("answer_id") and packet.get("body") and not packet.get("redacted"):
+            answers.add(packet["answer_id"])
+        if packet.get("card_id") and packet.get("questions"):
+            cards.add(packet["card_id"])
+    for answer_id in answers:
+        answer = read_answer(store, answer_id)
+        if not answer or answer["session_id"] != session_id:
+            continue
+        review = answer["review"] or {}
+        author = None if review.get("author_withheld") else review.get("author_basis")
+        for scope in (author, _stored_audit_basis(store, session_id, answer)):
+            if scope:
+                refs.update(scope["refs"])
+                pages.update((page["ref"], page["sha256"]) for page in scope["pages"])
+                if scope.get("card"):
+                    cards.add(scope["card"])
+    for card_id in cards:
+        card = read_card(store, card_id)
+        if card and card["session_id"] == session_id:
+            refs.update(binding["ref"] for binding in card["bindings"])
+    return {"refs": sorted(refs), "pages": [{"ref": ref, "sha256": digest} for ref, digest in sorted(pages)]}
+
+
+def audit_sources(store, session_id: str, page_usable, *scopes: dict | None) -> set[str] | None:
+    """按实际审材核当前读权，并给提交事务保留源版身份。"""
+    if any(scope is None for scope in scopes):
+        return None
+    try:
+        refs = {ref for scope in scopes for ref in scope["refs"]}
+        pages = {(page["ref"], page["sha256"]) for scope in scopes for page in scope["pages"]}
+        sources, results = set(), []
+        for card_id in {scope["card"] for scope in scopes if scope.get("card")}:
+            card = read_card(store, card_id)
+            if not card or card["session_id"] != session_id:
+                return None
+            for binding in card["bindings"]:
+                ref = binding["ref"]
+                refs.add(ref)
+        for ref in refs:
+            if ref.startswith("source:"):
+                sources.add(resolve_source(store, session_id, ref)["source_id"])
+            elif ref.startswith("result:"):
+                results.append(ref)
+            else:
+                return None
+        sources.update(_result_source_ids(store, session_id, *results, strict=True))
+        for ref, digest in pages:
+            if not page_usable({"ref": ref, "sha256": digest}):
+                return None
+            sources.update(file_page_sources(store, session_id, ref))
+        if not sources_are_readable(store, session_id, sources):
+            return None
+    except (KratosError, KeyError, TypeError, AttributeError):
+        return None
+    return sources
+
+
+def review_note_digest(note: str) -> str:
+    return sha256(note.encode("utf-8")).hexdigest()
+
+
+def _review_note(note: str, review: dict) -> bool:
+    marked = review.get("note_digests")
+    return marked is None or review_note_digest(note) in marked
+
+
+def review_needs_basis(blocks: list[dict], notes: list[str], review: dict) -> bool:
+    return review.get("state") == "passed" and (bool(blocks) or any(_review_note(note, review) for note in notes))
+
+
+def retained_review_content(blocks: list[dict], notes: list[str], review: dict,
+                            review_visible: bool) -> tuple[list[dict], list[str]]:
+    if review_visible:
+        return blocks, notes
+    # A citation identifies a result, without attesting to the rest of the prose.
+    return [], [note for note in notes if not _review_note(note, review)]
+
+
+def _stored_request(store, session_id: str, attempt_id: str, call_id: str, purpose: str) -> dict:
+    digest = read_model_request_sha(store, session_id, attempt_id, call_id, purpose)
+    try:
+        request = json.loads(get_artifact(store, digest)) if digest else None
+        return request if isinstance(request, dict) else {}
+    except (KratosError, TypeError, ValueError):
+        return {}
+
+
+def _stored_audit_basis(store, session_id: str, record: dict) -> dict | None:
+    review = record["review"] or {}
+    if "basis" in review or not review.get("call_id"):
+        return review.get("basis")
+    return audit_basis(_stored_request(store, session_id, record["attempt_id"], review["call_id"], "review").get("messages", []))
+
+
+def _stored_author_basis(store, session_id: str, record: dict) -> dict | None:
+    attempt_id = record["attempt_id"]
+    attempt = read_attempt(store, attempt_id)
+    facts = attempt["facts"] if attempt else {}
+    candidate = facts.get("candidate") or {}
+    if "input_basis" in candidate:
+        return candidate["input_basis"]
+    call_id = candidate.get("call_id")
+    if not call_id:
+        return None
+    request = _stored_request(store, session_id, attempt_id, call_id, "analysis")
+    if not request.get("messages"):
+        return None
+    original = None
+    calls = facts.get("dispatches") or []
+    if request.get("tools") is None and call_id in calls and (index := calls.index(call_id)):
+        previous = _stored_request(store, session_id, attempt_id, calls[index - 1], "analysis")
+        original = author_basis(store, session_id, previous.get("messages", []))
+    return author_basis(store, session_id, request["messages"], original=original)
+
+
+def _review_visible(store, session_id: str, record: dict, page_usable) -> bool:
+    review = record["review"] or {}
+    if "basis" not in review and review_needs_basis(record["blocks"], record["notes"], review):
+        review = {**review, "basis": _stored_audit_basis(store, session_id, record)}
+    if "author_basis" not in review and record["blocks"]:
+        review = {**review, "author_basis": _stored_author_basis(store, session_id, record)}
+    return answer_sources(store, session_id, {**record, "review": review}, page_usable) is not None
+
+
+def answer_sources(store, session_id: str, answer: dict, page_usable) -> set[str] | None:
+    review = answer["review"]
+    scopes = []
+    if review.get("author_basis") and not review.get("author_withheld"):
+        scopes.append(review["author_basis"])
+    if review_needs_basis(answer["blocks"], answer["notes"], review):
+        scopes.append(review.get("basis"))
+    return audit_sources(store, session_id, page_usable, *scopes)
+
+
+def delivery_after_loss(delivery: str, original_items: list[dict], visible_items: list[dict], delivered: bool) -> str:
+    if not delivered:
+        return "none"
+    required = {item["id"] for item in original_items if item["required"]}
+    if delivery == "full" and required and required <= {item["id"] for item in visible_items if item["state"] == "delivered"}:
+        return "full"
+    return "partial"
+
+
+def visible_delivery_item(item: dict, refs, blocks: set[str], prose_visible: bool) -> dict | None:
+    independent_labels = {"table": "表格", "value": "数值", "summary": "统计摘要", "file": "文件"}
+    ref, block = item.get("ref"), item.get("block")
+    independent = bool(ref and item["kind"] in independent_labels and item["state"] == "delivered")
+    if ref and ref not in refs:
+        return None
+    if not prose_visible and not independent:
+        return None
+    if block and block not in blocks:
+        if not independent:
+            return None
+        item = {key: value for key, value in item.items() if key != "block"}
+    if not prose_visible:
+        item = {**item, "label": independent_labels[item["kind"]]}
+    return item
+
+
+def kept_parts(record: dict, usable, touched: bool = False, file_usable=None,
+               review_visible: bool = True) -> tuple[list[dict], list[str], list[str]]:
     """一份正式答复在当前权限下仍可读的块、产物和备注。
 
     没有引用的块无法证明与失效产物无关，产物里有任何一个不可读时一并扣留。审核缺项备注是审核模型据证据写的，
@@ -425,13 +803,19 @@ def kept_parts(record: dict, usable, touched: bool = False, file_usable=None) ->
     """
     products = [ref for ref in record["products"] if usable(ref)]
     blocks = readable_blocks(record["blocks"], record["products"], usable)
-    notes = list(record["notes"]) if products == record["products"] else []
+    review = record["review"] or {}
+    notes = list(record["notes"]) if products == record["products"] or review_needs_basis(
+        record["blocks"], record["notes"], review) else []
+    lost_page = False
     if file_usable is not None:
         reviewed = [block for block in blocks if all(file_usable(page) for page in block.get("file_pages", []))]
-        if len(reviewed) != len(blocks):
-            blocks, notes = reviewed, ["用于作答的文件页当前不可读，相应内容未提供。"]
+        lost_page = len(reviewed) != len(blocks)
+        blocks = reviewed
     if not record["products"] and touched:
-        return [], [], notes
+        blocks, notes = [], []
+    blocks, notes = retained_review_content(blocks, notes, review, review_visible)
+    if lost_page:
+        notes = ["用于作答的文件页当前不可读，相应内容未提供。"]
     return blocks, products, notes
 
 
@@ -502,6 +886,7 @@ def _legacy_independent_formats(blocks, views, candidate, delivery_items, notes,
 def _project(store, session_id: str, record: dict) -> dict:
     """公开视图只带审核状态与扣留数量，审核理由等内部记录不外露。所沿用的来源说明按实际执行回指。"""
     cache: dict[str, dict] = {}
+    pages = {}
 
     def usable(ref):
         if ref not in cache:
@@ -513,11 +898,20 @@ def _project(store, session_id: str, record: dict) -> dict:
                 cache[ref] = {"status": "other_session"}
         return cache[ref]["status"] == "available"
 
+    def page_usable(page):
+        key = (page["ref"], page["sha256"])
+        if key not in pages:
+            pages[key] = file_page_available(store, session_id, page)
+        return pages[key]
+
+    review_visible = _review_visible(store, session_id, record, page_usable)
     blocks, products, notes = kept_parts(record, usable, touched=not record["products"] and _touched(store, session_id, record),
-                                         file_usable=lambda page: file_page_available(store, session_id, page))
+                                         file_usable=page_usable, review_visible=review_visible)
     withheld = (len(record["blocks"]) - len(blocks) + len(record["products"]) - len(products)
                 + max(len(record["notes"]) - len(notes), 0))
-    states = {view["status"] for view in cache.values()}
+    if not review_visible and (record["notes"] or blocks or products) and AUDIT_BASIS_LOST not in notes:
+        notes.append(AUDIT_BASIS_LOST)
+    states = {cache[ref]["status"] for ref in record["products"]}
     if "corrupt" in states:
         notes.append("部分登记结果的原件损坏，相应内容未显示。")
     if "missing" in states:
@@ -547,7 +941,7 @@ def _project(store, session_id: str, record: dict) -> dict:
             allowed = set()
             if record["status"] == "complete" and review.get("state") == "passed":
                 confirmed = read_legacy_file_reviews(store, record["answer_id"], review.get("call_id", ""))
-                allowed = _legacy_independent_formats(blocks, views, candidate, delivery_items, record["notes"], confirmed)
+                allowed = _legacy_independent_formats(record["blocks"], views, candidate, delivery_items, record["notes"], confirmed)
     file_loss = False
     for view in views:
         if view["ref"] in scoped:
@@ -561,10 +955,11 @@ def _project(store, session_id: str, record: dict) -> dict:
     items = []
     if file_loss:
         notes.append("原答复的导出文件缺少可核对的逐项交付记录，未提供下载。")
-    for item in delivery_items:
-        ref, block = item.get("ref"), item.get("block")
-        if (ref and ref not in available_files) or (block and block not in visible_blocks):
+    for original in delivery_items:
+        item = visible_delivery_item(original, available_files, visible_blocks, review_visible)
+        if item is None:
             continue
+        ref = item.get("ref")
         if withheld and item["state"] != "delivered":
             continue
         if ref and item["kind"] == "file" and item["format"] not in available_files[ref]:
@@ -576,8 +971,9 @@ def _project(store, session_id: str, record: dict) -> dict:
         items.append(item)
     delivery = record["delivery"]
     if withheld or file_loss:
-        delivery = "partial" if blocks or any(item["state"] == "delivered" for item in items) or any(
-            view["kind"] != "export" or available_files[view["ref"]] for view in views) else "none"
+        remaining = bool(blocks or any(item["state"] == "delivered" for item in items) or any(
+            view["kind"] != "export" or available_files[view["ref"]] for view in views))
+        delivery = delivery_after_loss(delivery, delivery_items, items, remaining)
     adopted = execution_revisions(_answer_executions(store, session_id, products, cache))
     for source_id, revision in (facts.get("descriptions") or {}).items():
         adopted.setdefault(source_id, {revision: []})
@@ -633,6 +1029,7 @@ def _scan(store, session_id: str, rows: list[dict]):
     可用性判定 ``available(ref)`` 对来源引用按当前授权、对结果沿依赖与父结果判可用，同一份扫描内缓存。
     """
     cache: dict[str, bool] = {}
+    past_answers: dict[str, tuple[bool, list[str]]] = {}
 
     def readable(source_id: str) -> bool:
         if source_id not in cache:
@@ -675,9 +1072,20 @@ def _scan(store, session_id: str, rows: list[dict]):
     def problem(packet: dict) -> bool:
         """回包依赖的对象里有不可用的。"""
         refs = refs_of(packet)
-        if isinstance(packet.get("answer_id"), str) and not packet.get("redacted"):
-            record = read_answer(store, packet["answer_id"])
-            refs += record["products"] if record else []
+        answer_id = packet.get("answer_id")
+        if isinstance(answer_id, str) and packet.get("body"):
+            if answer_id not in past_answers:
+                record = read_answer(store, answer_id)
+                if not record or record["session_id"] != session_id:
+                    return True
+                visible = _review_visible(store, session_id, record,
+                                          lambda page: file_page_available(store, session_id, page))
+                past_answers[answer_id] = visible, record["products"]
+            visible, products = past_answers[answer_id]
+            if not visible:
+                return True
+            if not packet.get("redacted"):
+                refs += products
         if isinstance(packet.get("card_id"), str):  # 提问的题目与选项是模型据数据写的
             card = read_card(store, packet["card_id"])
             refs += [binding["ref"] for binding in card["bindings"]] if card else []
@@ -728,8 +1136,8 @@ def _scan(store, session_id: str, rows: list[dict]):
     return available, withheld, exposed
 
 
-def _result_source_ids(store, session_id: str, ref: str) -> set[str]:
-    sources, seen, pending = set(), set(), [ref]
+def _result_source_ids(store, session_id: str, *refs: str, strict: bool = False) -> set[str]:
+    sources, seen, pending = set(), set(), list(refs)
     while pending:
         current = pending.pop()
         if current in seen:
@@ -739,6 +1147,8 @@ def _result_source_ids(store, session_id: str, ref: str) -> set[str]:
         if record is not None and record["session_id"] == session_id:
             sources.update(record["depends"])
             pending.extend(_parents(record))
+        elif strict:
+            raise Unavailable(f"无法核对结果依赖：{current}")
     return sources
 
 
@@ -814,8 +1224,12 @@ def _redacted(store, session_id: str, row: dict, available, exposed) -> str | No
     record = read_request_answer(store, row["request_id"]) if row.get("request_id") else None
     if record is None or record["session_id"] != session_id:
         return None
+    def page_usable(page):
+        return file_page_available(store, session_id, page)
+
+    review_visible = _review_visible(store, session_id, record, page_usable)
     kept, _, notes = kept_parts(record, available, touched=_read_before(exposed, row),
-                               file_usable=lambda page: file_page_available(store, session_id, page))
+                               file_usable=page_usable, review_visible=review_visible)
     if len(kept) == len(record["blocks"]) and len(notes) == len(record["notes"]):
         return None
     body = "\n\n".join([with_refs(block["text"], dict(zip(block["cites"], block["refs"]))) for block in kept] + notes)

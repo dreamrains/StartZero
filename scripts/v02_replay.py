@@ -92,9 +92,16 @@ class Replay:
     def __init__(self, root, *, originals=None, missing_chart=False):
         self.root, self.originals, self.missing_chart = root, originals or {}, missing_chart
 
-    def send(self, url, body, headers, cancelled=None):
+    def send(self, url, body, headers, cancelled=None, *, first_write=None):
         request = json.loads(body)
-        _record(self.root / "dispatches.jsonl", url, request, headers, cancelled)
+
+        def record():
+            _record(self.root / "dispatches.jsonl", url, request, headers, cancelled)
+
+        if first_write is None:
+            record()
+        else:
+            first_write(record)
         messages = request["messages"]
         if not request.get("tools"):
             lines = (self.review(messages[-1]["content"]) if messages[0]["content"] == REVIEW_SYSTEM

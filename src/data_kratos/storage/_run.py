@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 
 from data_kratos.storage import _engine
 from data_kratos.storage._engine import Store
@@ -116,26 +117,59 @@ def read_events(store: Store, session_id: str, after_seq: int = 0) -> list[dict]
              "payload": json.loads(row["payload"]), "created_at": row["created_at"]} for row in rows]
 
 
-def write_model_call(store: Store, record: dict) -> str:
-    """每个物理请求一份记录：配置与凭据版本、脱敏的实际传输字段、终止与用量。"""
+def session_revocation_count(store: Store, session_id: str) -> int:
+    """会话授权变更标记。源版撤权只追加一次，投影跨过撤权时需重建。"""
+    with store._read() as conn:
+        return conn.execute("SELECT count(*) FROM source_authorization a JOIN sources s USING(source_id)"
+                            " WHERE s.session_id = ?", (session_id,)).fetchone()[0]
+
+
+@contextmanager
+def model_dispatch(store: Store):
+    """与取消和撤权共用写事务，首写后在同一顺序中登记调用与进度。"""
     with store._write() as conn:
-        conn.execute(
-            "INSERT INTO model_calls(call_id, session_id, attempt_id, request_id, purpose, step, config_version,"
-            " credential_version, wire, request_sha, termination, usage, returned_model, upstream_id, detail,"
-            " capacity, reply, started_at, finished_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            [record["call_id"], record["session_id"], record["attempt_id"], record["request_id"],
-             record["purpose"], record["step"], record["config_version"], record["credential_version"],
-             _engine.canonical(record["wire"]), record["request_sha"], record["termination"],
-             _engine.canonical(record["usage"]), record.get("returned_model"), record.get("upstream_id"),
-             record.get("detail", ""), _engine.canonical(record["capacity"]), _engine.canonical(record["reply"]),
-             record["started_at"], record["finished_at"]])
-    return record["call_id"]
+        yield lambda record, facts: _register_dispatch(conn, record, facts)
+
+
+def _register_dispatch(conn, record: dict, facts: dict) -> None:
+    conn.execute(
+        "INSERT INTO model_calls(call_id, session_id, attempt_id, request_id, purpose, step, config_version,"
+        " credential_version, wire, request_sha, termination, usage, detail, capacity, reply, started_at, finished_at)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,'in_flight','null','',?,'{}',?,?)",
+        [record["call_id"], record["session_id"], record["attempt_id"], record["request_id"],
+         record["purpose"], record["step"], record["config_version"], record["credential_version"],
+         _engine.canonical(record["wire"]), record["request_sha"], _engine.canonical(record["capacity"]),
+         record["started_at"], ""])
+    conn.execute("UPDATE attempts SET facts = ? WHERE attempt_id = ?",
+                 (_engine.canonical(facts), record["attempt_id"]))
+    if record["purpose"] == "review":
+        conn.execute("INSERT INTO events(session_id, attempt_id, kind, payload, created_at) VALUES (?,?,?,?,?)",
+                     (record["session_id"], record["attempt_id"], "progress",
+                      _engine.canonical({"stage": "reviewing"}), _engine.now()))
+
+
+def finish_model_call(store: Store, call_id: str, outcome: dict) -> None:
+    """终止及用量归已经登记的调用。"""
+    with store._write() as conn:
+        conn.execute("UPDATE model_calls SET termination=?, usage=?, returned_model=?, upstream_id=?,"
+                     " detail=?, reply=?, finished_at=? WHERE call_id=?",
+                     (outcome["termination"], _engine.canonical(outcome["usage"]), outcome["returned_model"],
+                      outcome["upstream_id"], outcome["detail"], _engine.canonical(outcome["reply"]),
+                      outcome["finished_at"], call_id))
 
 
 def count_model_calls(store: Store, session_id: str, request_id: str) -> int:
     with store._read() as conn:
         return conn.execute("SELECT count(*) FROM model_calls WHERE request_id = ? AND session_id = ?",
                             [request_id, session_id]).fetchone()[0]
+
+
+def read_model_request_sha(store: Store, session_id: str, attempt_id: str, call_id: str, purpose: str) -> str | None:
+    """按会话、尝试、调用及用途读取原始请求摘要。"""
+    with store._read() as conn:
+        row = conn.execute("SELECT request_sha FROM model_calls WHERE call_id = ? AND session_id = ?"
+                           " AND attempt_id = ? AND purpose = ?", (call_id, session_id, attempt_id, purpose)).fetchone()
+    return row["request_sha"] if row else None
 
 
 def list_model_calls(store: Store, session_id: str, request_id: str | None = None,

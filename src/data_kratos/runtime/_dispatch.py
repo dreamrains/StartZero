@@ -1,0 +1,76 @@
+"""分析与审核共用的首写许可、调用记账和在途取消。"""
+
+from __future__ import annotations
+
+from data_kratos.contracts.clock import now
+from data_kratos.contracts.codec import encode
+from data_kratos.contracts.ids import new_id
+from data_kratos.llm.api import ModelRequest, ResolvedConfig, stream_request
+from data_kratos.runtime import _run
+from data_kratos.storage.api import count_model_calls, finish_model_call, model_dispatch, put_artifact
+
+
+class DispatchDeclined(Exception):
+    def __init__(self, reason: str, detail: str = ""):
+        super().__init__(reason)
+        self.reason, self.detail = reason, detail
+
+
+def check(app, attempt: dict, left: int, clock) -> None:
+    if _run.is_cancelled(app, attempt["attempt_id"]):
+        raise DispatchDeclined("cancelled")
+    exhausted = _run.exhausted(attempt, left, attempt["facts"]["deadline_epoch"] - clock())
+    if exhausted:
+        raise DispatchDeclined(*exhausted)
+
+
+def send(app, attempt: dict, request: ModelRequest, config: ResolvedConfig, capacity: dict, clock, validate):
+    store, facts = app.store, attempt["facts"]
+    session_id, attempt_id, request_id = (attempt[key] for key in ("session_id", "attempt_id", "request_id"))
+    call_id = new_id("call")
+    is_review = request.purpose == "review"
+    material = {"messages": request.messages}
+    if not is_review:
+        material["tools"] = request.tools
+    request_bytes = encode(material)
+
+    def cancelled() -> bool:
+        return clock() >= facts["deadline_epoch"] or _run.is_cancelled(app, attempt_id)
+
+    def dispatch(wire, write) -> None:
+        # 写入抛错时也已开始，先持久登记，再交传输归类终止。
+        error = None
+        with model_dispatch(store) as register:
+            used = count_model_calls(store, session_id, request_id)
+            left = attempt["budget"]["max_calls"] - used
+            check(app, attempt, left, clock)
+            validate()
+            request_sha = put_artifact(store, request_bytes)
+            check(app, attempt, left, clock)
+            dispatched_facts = {**facts, "dispatches": [*facts["dispatches"], call_id]}
+            if is_review:
+                dispatched_facts["review"] = {"state": "running", "call_id": call_id}
+            register({"call_id": call_id, "session_id": session_id, "attempt_id": attempt_id,
+                      "request_id": request_id, "purpose": request.purpose, "step": used + 1,
+                      "config_version": config.config_version, "credential_version": config.credential_version,
+                      "wire": wire.as_dict(), "request_sha": request_sha, "capacity": capacity,
+                      "started_at": now()}, dispatched_facts)
+            check(app, attempt, left, clock)
+            try:
+                write()
+            except Exception as exc:
+                error = exc
+        facts.update(dispatched_facts)
+        if error is not None:
+            raise error
+
+    reply = stream_request(request, config, app.transport, cancelled, dispatch=dispatch)
+    if not reply.dispatched:
+        return reply, None
+    calls = [] if is_review else [{"id": call.id, "name": call.name, "arguments": call.arguments,
+                                   "complete": call.complete} for call in reply.calls]
+    finish_model_call(store, call_id, {"termination": reply.termination, "usage": reply.usage,
+                                     "returned_model": reply.returned_model, "upstream_id": reply.upstream_id,
+                                     "detail": reply.detail, "reply": {"text": reply.text, "calls": calls},
+                                     "finished_at": now()})
+    return reply, call_id

@@ -12,13 +12,13 @@ from data_kratos.analysis.api import catalog, modes
 from data_kratos.context.api import build_model_view, model_view, parse_candidate, with_notices
 from data_kratos.contracts.citations import citations
 from data_kratos.contracts.clock import now
-from data_kratos.contracts.codec import compact, encode
-from data_kratos.contracts.ids import new_id
-from data_kratos.llm.api import ModelRequest, Unconfigured, assess_capacity, stream_request
+from data_kratos.contracts.codec import compact
+from data_kratos.evidence.read_api import author_basis
+from data_kratos.llm.api import ModelRequest, Unconfigured, assess_capacity
 from data_kratos.publication.api import align_handoff
-from data_kratos.runtime import _publish, _run, _tools
-from data_kratos.storage.api import (append_event, append_history, cancel_card, count_model_calls, put_artifact,
-                                     read_attempt, read_card, update_attempt, write_model_call)
+from data_kratos.runtime import _dispatch, _publish, _run, _tools
+from data_kratos.storage.api import (append_event, append_history, cancel_card, count_model_calls,
+                                     read_attempt, read_card, session_revocation_count, update_attempt)
 
 PRODUCTS = ("table", "chart", "value", "summary")
 LATE = "回包在整轮运行时间用尽后到达，只按原尝试记录，未进入工具执行或提交"
@@ -49,17 +49,24 @@ def run(app, attempt: dict) -> dict:
         refused = _refused(app, attempt, left)
         if refused:
             return _close(app, attempt, *refused)
+        outgoing_notices = notices.copy()
         if facts["deadline_epoch"] - time() < budget["reserve_time_s"]:
-            notices.append(f"剩余运行时间约 {facts['deadline_epoch'] - time():.0f} 秒，请基于已有结果尽快成文。")
+            outgoing_notices.append(f"剩余运行时间约 {facts['deadline_epoch'] - time():.0f} 秒，请基于已有结果尽快成文。")
+        revocations = session_revocation_count(store, session_id)
+
+        def validate():
+            if session_revocation_count(store, session_id) != revocations:
+                raise _dispatch.DispatchDeclined("analysis_view_changed")
+
         view = [system, *model_view(app, session_id, current_seq)]
         offered_tools = None if repairing else tools
-        capacity = assess_capacity(config, with_notices(view, notices), offered_tools, effort, max_tokens)
+        capacity = assess_capacity(config, with_notices(view, outgoing_notices), offered_tools, effort, max_tokens)
         # 逼近可用上限：距上限已不足本次输出预留。容量无法确认时没有上限可比，不触发
         near = capacity.get("limit") is not None and capacity["input_tokens"] > capacity["limit"] - max_tokens
         # 基础收敛：越过 token 或字节软目标，或逼近、超过可用上限
         if capacity.get("soft_exceeded") or capacity.get("bytes_exceeded") or near:
             shorter = [system, *model_view(app, session_id, current_seq, converge=True)]
-            rechecked = assess_capacity(config, with_notices(shorter, notices), offered_tools, effort, max_tokens)
+            rechecked = assess_capacity(config, with_notices(shorter, outgoing_notices), offered_tools, effort, max_tokens)
             if (rechecked.get("input_tokens") or 0) < (capacity.get("input_tokens") or 0):
                 reason = ("soft_target" if capacity.get("soft_exceeded")
                           else "bytes_target" if capacity.get("bytes_exceeded") else "near_limit")
@@ -69,48 +76,45 @@ def run(app, attempt: dict) -> dict:
                     "packets": sum(1 for was, now in zip(view, shorter)
                                    if was["role"] == "tool" and was["content"] != now["content"])}}
                 view = shorter
-        outgoing, notices = with_notices(view, notices), []
+        outgoing = with_notices(view, outgoing_notices)
         if capacity["decision"] != "ok":
+            if session_revocation_count(store, session_id) != revocations:
+                continue
             if repairing:
                 return _publish.publish(app, attempt, config)
             reason = "over_capacity" if capacity["decision"] == "over" else "capacity_unconfirmed"
             return _close(app, attempt, "stopped", reason, capacity.get("reason")
                           or f"拟发输入 {capacity['input_tokens']} token，可容纳上限 {capacity['limit']}")
-        refused = _refused(app, attempt, left)  # 投影与计量之后，在实际派发前再核一次
-        if refused:
-            return _close(app, attempt, *refused)
-        started = now()
-        reply = stream_request(ModelRequest("analysis", max_tokens, outgoing, effort, offered_tools), config, app.transport,
-                               lambda: time() >= facts["deadline_epoch"] or _run.is_cancelled(app, attempt_id))
-        call_id = new_id("call")
-        write_model_call(store, {
-            "call_id": call_id, "session_id": session_id, "attempt_id": attempt_id, "request_id": request_id,
-            "purpose": "analysis", "step": used + 1, "config_version": config.config_version,
-            "credential_version": config.credential_version, "wire": reply.wire.as_dict(),
-            "request_sha": put_artifact(store, encode({"messages": outgoing, "tools": offered_tools})),
-            "termination": reply.termination, "usage": reply.usage, "returned_model": reply.returned_model,
-            "upstream_id": reply.upstream_id, "detail": reply.detail, "capacity": capacity,
-            "reply": {"text": reply.text, "calls": [{"id": call.id, "name": call.name,
-                                                     "arguments": call.arguments, "complete": call.complete}
-                                                    for call in reply.calls]},
-            "started_at": started, "finished_at": now()})
-        facts["dispatches"].append(call_id)
-        left_after = left - 1
+        try:
+            reply, call_id = _dispatch.send(app, attempt, ModelRequest("analysis", max_tokens, outgoing, effort,
+                                                                     offered_tools), config, capacity, time, validate)
+        except _dispatch.DispatchDeclined as error:
+            if error.reason == "analysis_view_changed":
+                continue
+            if error.reason == "cancelled":
+                return _close(app, attempt, "cancelled", "cancelled", update=False)
+            return _close(app, attempt, "stopped", error.reason, error.detail)
+        notices = []
+        left_after = left - int(call_id is not None)
         if _run.is_cancelled(app, attempt_id):  # 回包已按原尝试记录；取消生效后不再执行工具或成文
             return _close(app, attempt, "cancelled", "cancelled", update=False)
         if time() >= facts["deadline_epoch"]:  # 迟到回包：工具调用不执行，正文不进入提交
             if reply.calls:
                 append_history(store, session_id, attempt_id, request_id,
                                _tool_group(app, attempt, reply, call_id, left_after, execute=False))
-            detail = "整轮运行时间用尽，已中止在途模型传输" if reply.termination == "cancelled" else LATE
+            detail = "整轮运行时间用尽，模型请求未派发" if call_id is None else (
+                "整轮运行时间用尽，已中止在途模型传输" if reply.termination == "cancelled" else LATE)
             return _close(app, attempt, "stopped", "budget_exhausted", detail)
         if repairing:
             repaired = parse_candidate(reply.text)
-            if not repaired["body"] and any(item.get("block") for item in repaired["items"] or []):
+            reuses_body = not repaired["body"] and any(item.get("block") for item in repaired["items"] or [])
+            if reuses_body:
                 repaired["body"] = facts["candidate"]["body"]
             repaired, feedback = align_handoff(repaired)
             if reply.ok and not reply.calls and repaired["items"] and not feedback:
-                facts["candidate"] = {**repaired, "call_id": call_id, "saved_at": now()}
+                previous = facts["candidate"].get("input_basis") if reuses_body else None
+                facts["candidate"] = {**repaired, "call_id": call_id, "saved_at": now(),
+                                      "input_basis": author_basis(store, session_id, outgoing, original=previous)}
             _save(app, attempt)
             return _publish.publish(app, attempt, config)
         if not reply.ok and reply.termination != "length":
@@ -147,7 +151,8 @@ def run(app, attempt: dict) -> dict:
         if (not feedback and candidate["items"] is None and candidate["claimed_new"] is None
                 and facts.get("data_seen") and citations(candidate["body"])):
             feedback = "已有实际分析及正文，尚缺末行交接。"
-        facts["candidate"] = {**candidate, "call_id": call_id, "saved_at": now()}
+        facts["candidate"] = {**candidate, "call_id": call_id, "saved_at": now(),
+                              "input_basis": author_basis(store, session_id, outgoing)}
         _save(app, attempt)
         if (feedback and left_after >= max(2, budget["reserve_calls"])
                 and facts["deadline_epoch"] - time() > budget["reserve_time_s"]):

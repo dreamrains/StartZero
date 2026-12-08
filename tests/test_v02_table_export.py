@@ -317,6 +317,7 @@ def test_one_review_separates_file_formats_on_the_same_mixed_answer_result(app, 
     assert answer["review"]["state"] == "passed" and answer["delivery"] == "partial"
     assert {item["id"]: item["state"] for item in answer["items"]} == {
         "summary": "delivered", "csv": "delivered", "json": "missing"}
+    assert answer["body"].count("JSON 未按金额大于 20 筛选") == 1
     [exported] = last_packet(app.transport.sent, "export")["results"]
     [product] = answer["product_views"]
     assert product["ref"] == exported["ref"] and [file["format"] for file in product["files"]] == ["csv"]

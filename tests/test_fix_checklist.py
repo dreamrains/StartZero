@@ -282,8 +282,8 @@ class BlockingTransport:
         self.sent, self.observed = [], []
         self.started = threading.Event()
 
-    def send(self, url, body, headers, cancelled=None):
-        self.sent.append(json.loads(body))
+    def send(self, url, body, headers, cancelled=None, *, first_write=None):
+        first_write(lambda: self.sent.append(json.loads(body)))
         self.started.set()
         while True:
             if cancelled is not None and cancelled():
@@ -454,7 +454,7 @@ def test_revocation_before_a_later_dispatch_removes_the_material_from_the_model_
 
 
 def test_a_truncated_draft_is_projected_by_its_own_dependencies(app):
-    """截断稿引用 A 的表，最终答复只引用 B 的表：撤销 A 后草稿不进入后续视图，最终答复照常可读。"""
+    """撤权收回截断稿及曾实际收到 A 的自由正文，独立 B 表仍可读。"""
     session = upload_two(app)
     app.transport.steps[:] = [
         run_python("c1", inputs=[{"name": "a", "ref": "source:a:v1"}], code=group("a", TITLE_A)),
@@ -472,7 +472,8 @@ def test_a_truncated_draft_is_projected_by_its_own_dependencies(app):
     assert submit_request(app, session, "再看一下")["state"] == "committed"
     text = json.dumps(seen[0]["messages"], ensure_ascii=False)
     assert "草稿：A 共 2 笔" not in text and "987654321" not in text, "截断稿按它自己引用的产物判读"
-    assert "此前被输出长度截断的草稿" in text and "B 共 5 笔订单" in text
+    assert "此前被输出长度截断的草稿" in text and "B 共 5 笔订单" not in text
+    assert "b_orders" in text and request_answer(app, session, "req_draft")["product_views"][0]["meta"]["row_count"] == 5
 
 
 def two_sources(name, count):
@@ -482,7 +483,7 @@ def two_sources(name, count):
 
 
 def test_two_consecutive_narrowings_keep_independent_items_in_order(app, monkeypatch):
-    """提交前连续两次撤权：两次收窄各自只扣失去依赖的块，独立项保原顺序，缺项仍适用，说明只给一次，审核仍为一次。"""
+    """连续撤权保留已核独立项，无法验证依赖的自由缺项收回，同一状态只说明一次。"""
     session = open_session(app)
     steps = []
     for name, count in (("a", 2), ("b", 3), ("c", 4), ("d", 5)):
@@ -506,9 +507,10 @@ def test_two_consecutive_narrowings_keep_independent_items_in_order(app, monkeyp
     result = submit_request(app, session, "各 source 有几笔订单？", request_id="req_twice")
     view = request_answer(app, session, "req_twice")
     assert (result["state"], view["delivery"]) == ("committed", "partial")
-    assert [block["text"] for block in view["blocks"]] == ["C 共 4 笔 [[p3]]", "D 共 5 笔 [[p4]]"], "独立项原顺序"
+    assert not view["blocks"], "没有单独核定来源的自由正文随审材收窄"
     assert [item["meta"]["title"] for item in view["product_views"]] == ["c 表", "d 表"]
-    assert "未完成项：\n- E 的数据缺失" in view["body"], "仍适用的缺项保留"
+    assert "E 的数据缺失" not in view["body"], "自由缺项的独立依赖未获证"
+    assert view["body"].count("答复正文或审核说明所依据的部分材料当前不可核对") == 1
     assert view["body"].count("已不可读") == 1, "连续两次收窄只说明一次"
     assert "A 共 2 笔" not in json.dumps(view, ensure_ascii=False) and "B 共 3 笔" not in json.dumps(view, ensure_ascii=False)
     assert purposes(app, session, "req_twice") == ["analysis"] * 5 + ["review"], "一次审核"
@@ -566,9 +568,13 @@ def test_business_values_in_the_view_trigger_one_review_without_declaration_or_c
 
 
 @pytest.mark.parametrize("text", [
+    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}]}),
     json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}], "missing": 3}),
     json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}], "missing": "没有缺项"}),
     json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}], "missing": [None]}),
+    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}], "missing": [" "]}),
+    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}],
+                "missing": [{"item": "全期间汇总", "detail": "少了四月"}]}),
     json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以", "text": 5}]}),
     json.dumps({"verdicts": [{"id": 1, "action": "keep", "reason": "可以"}]}),
     json.dumps({"verdicts": "b1 keep"}),
@@ -613,7 +619,8 @@ def test_only_explicitly_reused_old_results_enter_the_review_and_the_delivery(ap
     view = request_answer(app, session, "req_reuse")
     assert (view["products"], view["review"]["state"]) == ([table1], "passed")
     revoke_source(app, session, "source:other:v1")
-    assert request_answer(app, session, "req_reuse") == view, "无关未选产物失效不改变业务交付"
+    narrowed = request_answer(app, session, "req_reuse")
+    assert narrowed["blocks"] == [] and narrowed["products"] == view["products"], "实读旧材料失权仅收回未证明独立的正文"
 
 
 def test_a_useful_insight_keeps_its_limit_on_cold_read_and_an_unfounded_claim_is_removed(app, data_dir, config_dir):
@@ -1020,10 +1027,10 @@ class Mixed:
     def __init__(self, http, steps):
         self.http, self.scripted = http, ScriptedTransport(steps)
 
-    def send(self, url, body, headers, cancelled=None):
+    def send(self, url, body, headers, cancelled=None, *, first_write=None):
         if json.loads(body)["messages"][0]["content"].startswith("你是数据分析答复的审核模型"):
-            return self.http.send(url, body, headers, cancelled)
-        return self.scripted.send(url, body, headers, cancelled)
+            return self.http.send(url, body, headers, cancelled, first_write=first_write)
+        return self.scripted.send(url, body, headers, cancelled, first_write=first_write)
 
 
 def test_cancel_aborts_the_wait_for_response_headers():
@@ -1260,7 +1267,7 @@ def test_model_text_beside_tool_calls_is_withheld_once_its_basis_is_revoked(app)
     assert [item["ref"] for item in basis["sources"]] == ["source:b:v1"]
     view = request_answer(app, session, "req_beside")
     assert ([block["text"] for block in view["blocks"]], [item["depends"] for item in view["product_views"]]) == (
-        ["B 共 5 笔订单，明细见表。[[p4]]"], [[b_id]]), "正式答复及其证据只含 B"
+        [], [[b_id]]), "实际读过 A 的自由正文收回，独立 B 表按原依赖保留"
     with pytest.raises(Denied):
         result_file(app, session, a_table, "csv")  # 旧下载入口按现行授权拒绝
 
@@ -1280,7 +1287,7 @@ def test_an_uncited_truncated_draft_is_withheld_once_its_basis_is_revoked(app):
     assert submit_request(app, session, "再看一下", request_id="req_draft_plain_later")["state"] == "committed"
     text = json.dumps(seen[0]["messages"], ensure_ascii=False)
     assert "987654321" not in text and "草稿：大额订单" not in text, "漏引用的截断稿按它实际读过的回包判读"
-    assert DRAFT_WITHHELD in text and "B 共 5 笔订单" in text
+    assert DRAFT_WITHHELD in text and "B 共 5 笔订单" not in text and "b_orders" in text
 
 
 # ---------------------------------------------------------------- 审核依据与裁决可用性
@@ -1644,7 +1651,7 @@ def test_model_text_written_in_a_later_request_from_a_revoked_packet_is_withheld
         "inputs"] == B_INPUT, "旁白扣留；请求 2 自己的调用与回包照常成对"
     drafts = [row["message"] for row in read_history(app.store, session) if row["message"].get("draft")]
     assert drafts and "987654321" in drafts[0]["content"], "持久记录不改写"
-    assert "b_orders" in text and "B 共 5 笔订单" in text, "独立的 B 照常可用"
+    assert "b_orders" in text and "B 共 5 笔订单" not in text, "独立的 B 表照常可用"
 
 
 def test_text_answered_from_a_source_preview_is_withheld_once_revoked(app):

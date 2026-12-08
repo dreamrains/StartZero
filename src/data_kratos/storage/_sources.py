@@ -171,6 +171,20 @@ def read_source_authorization(store: Store, source_id: str) -> dict | None:
     return {"revoked_at": row["revoked_at"]} if row else None
 
 
+def sources_are_readable(store: Store, session_id: str, source_ids: set[str]) -> bool:
+    """在同一读快照核对整组精确源版的归属和当前授权。"""
+    if not source_ids:
+        return True
+    with store._read() as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) FROM sources s JOIN json_each(?) ids ON ids.value = s.source_id"
+            " LEFT JOIN source_authorization a ON a.source_id = s.source_id"
+            " WHERE s.session_id = ? AND a.source_id IS NULL",
+            (json.dumps(sorted(source_ids)), session_id),
+        ).fetchone()[0]
+    return count == len(source_ids)
+
+
 def write_source_description(store: Store, source_id: str, expected_revision: int,
                              payload: dict) -> str:
     """追加一版已确认说明。当前生效修订不等于预期时返回 changed，零写入。"""

@@ -165,11 +165,15 @@ class Routed(ScriptedTransport):
         super().__init__([])
         self.log = log
 
-    def send(self, url, body, headers, cancelled=None):
+    def send(self, url, body, headers, cancelled=None, *, first_write=None):
         request = json.loads(body)
-        self.steps.append(lambda request: route(request))
-        _record(self.log, url, request, headers, cancelled)
-        return super().send(url, body, headers, cancelled)
+
+        def record(write):
+            (first_write or _write)(write)
+            self.steps.append(route)
+            _record(self.log, url, request, headers, cancelled)
+
+        return super().send(url, body, headers, cancelled, first_write=record)
 
 
 class Logged(HttpTransport):
@@ -179,9 +183,26 @@ class Logged(HttpTransport):
         super().__init__()
         self.log = log
 
-    def send(self, url, body, headers, cancelled=None):
-        _record(self.log, url, json.loads(body), headers, cancelled)
-        return super().send(url, body, headers, cancelled)
+    def send(self, url, body, headers, cancelled=None, *, first_write=None):
+        def record(write):
+            started = False
+
+            def start():
+                nonlocal started
+                started = True
+                write()
+
+            try:
+                (first_write or _write)(start)
+            finally:
+                if started:
+                    _record(self.log, url, json.loads(body), headers, cancelled)
+
+        return super().send(url, body, headers, cancelled, first_write=record)
+
+
+def _write(write):
+    write()
 
 
 def serve(root: Path, port: int, link: Path | None, live: bool = False) -> int:

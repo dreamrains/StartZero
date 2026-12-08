@@ -207,7 +207,8 @@ def test_mb02_revoking_a_before_commit_narrows_on_the_same_review(app):
     assert [row[0] for row in rows(app, "SELECT source_id FROM source_authorization")] == [
         source_id(app, session, "a")], "来源事务只更新 A 权限"
     assert (result["state"], [block["text"] for block in view["blocks"]]) == (
-        "committed", ["B 共 5 笔订单，明细见表。[[p4]]"]), "提交前只有 B 的五笔取得正式资格"
+        "committed", []), "同次送审的正文随审材收窄"
+    assert view["products"] == [member(app, "c2", "table")["ref"]], "独立 B 表仍正式交付"
     exposed = json.dumps(view, ensure_ascii=False)
     for withheld_text in ("A 共 2 笔", TITLE_A, A_ROWS, B_ROWS):
         assert withheld_text not in exposed, f"正式答复里不出现：{withheld_text}"
@@ -238,8 +239,7 @@ def test_mb02_revoking_a_after_commit_redacts_every_read_surface(app):
     revoke_source(app, session, "source:a:v1")
     after = request_answer(app, session, "req_redact")
     assert (after["answer_id"], after["redacted"], after["delivery"]) == (before["answer_id"], True, "partial")
-    assert ([block["text"] for block in after["blocks"]], after["products"]) == (
-        ["B 共 5 笔订单，明细见表。[[p4]]"], [b_table]), "有引用且仍可读的块保留；不能证明无关的无引用块扣留"
+    assert (after["blocks"], after["products"]) == ([], [b_table]), "引用只保独立登记表的身份"
     assert A_ROWS not in json.dumps(after, ensure_ascii=False), "写在正文里的 A 数据行不披露"
     assert request_answer(app, session, "req_redact") == after, "刷新读回同一投影"
     assert rows(app, "SELECT * FROM answers WHERE answer_id = ?", [done["answer_id"]]) == stored, "原始记录未改写"
@@ -267,9 +267,9 @@ def test_mb02_revoking_a_after_commit_redacts_every_read_surface(app):
     follow = submit_request(app, session, "再看一下")
     messages = seen[0]["messages"]
     text = json.dumps(messages, ensure_ascii=False)
-    for leak in ("A 共 2 笔", TITLE_A, "a_orders", "a_chart", "a_count", A_ROWS, "987654321", "123456789", B_ROWS):
+    for leak in ("A 共 2 笔", "B 共 5 笔", TITLE_A, "a_orders", "a_chart", "a_count", A_ROWS, "987654321", "123456789", B_ROWS):
         assert leak not in text, f"后续模型视图不披露 A 的内容或标题：{leak}"
-    for kept in ("B 共 5 笔", TITLE_B, "b_orders"):
+    for kept in (TITLE_B, "b_orders"):
         assert kept in text, f"独立内容原样保留：{kept}"
     a_call = next(m for m in messages if m.get("tool_calls") and m["tool_calls"][0]["id"] == "c1")
     assert (a_call["content"], a_call["tool_calls"][0]["function"]["arguments"]) == (WITHHELD, '{"withheld": true}')
