@@ -30,12 +30,16 @@ class HttpTransport:
             if cancelled is None:
                 yield from _stream(client, url, body, headers, None)
                 return
+            if cancelled():
+                raise TransportError("cancelled", CANCELLED)
             stop = threading.Event()
+            interrupted = threading.Event()
             # 看门线程从请求发出就在：等响应头期间没有响应可关，取消只能靠关闭连接来中止
-            watcher = threading.Thread(target=_watch, args=(client, cancelled, stop), daemon=True)
+            watcher = threading.Thread(target=_watch, args=(client, cancelled, stop, interrupted), daemon=True)
             watcher.start()
             try:
-                yield from _stream(client, url, body, headers, cancelled)
+                # 数据分片只检查内存信号。持久取消和截止由同一个线程轮询。
+                yield from _stream(client, url, body, headers, interrupted.is_set)
             finally:
                 stop.set()
                 watcher.join(timeout=5)
@@ -66,9 +70,11 @@ def _stream(client: httpx.Client, url: str, body: bytes, headers: dict,
         raise
 
 
-def _watch(client: httpx.Client, cancelled: Callable[[], bool], stop: threading.Event) -> None:
+def _watch(client: httpx.Client, cancelled: Callable[[], bool], stop: threading.Event,
+           interrupted: threading.Event) -> None:
     """取消信号到达时关闭客户端：等响应头或读响应体的阻塞随之中断，由调用方按实际结果收口。"""
     while not stop.wait(POLL_SECONDS):
         if cancelled():
+            interrupted.set()
             client.close()
             return

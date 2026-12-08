@@ -1,0 +1,270 @@
+{
+  "tail": [
+    [
+      "2026-02-27",
+      58
+    ],
+    [
+      "2026-02-28",
+      59
+    ],
+    [
+      "2026-03-01",
+      60
+    ]
+  ],
+  "daily": [
+    [
+      "2026-01-05",
+      2
+    ],
+    [
+      "2026-01-06",
+      1
+    ],
+    [
+      "2026-01-07",
+      2
+    ],
+    [
+      "2026-01-08",
+      1
+    ]
+  ],
+  "distribution": {
+    "valid": 5,
+    "missing": 1,
+    "zeros": 1,
+    "quartiles": [
+      10.0,
+      20.0,
+      30.0
+    ],
+    "median": 20
+  },
+  "periods": [
+    {
+      "start": "2026-01-05",
+      "end": "2026-01-06",
+      "valid": 3,
+      "missing": 0,
+      "sum": 30
+    },
+    {
+      "start": "2026-01-07",
+      "end": "2026-01-08",
+      "valid": 2,
+      "missing": 1,
+      "sum": 70
+    }
+  ],
+  "difference": 40,
+  "relative_difference": "40/30",
+  "net": {
+    "both": 85,
+    "coupon": 100
+  },
+  "sources": {
+    "a": {
+      "rows": 2,
+      "min": 123456789,
+      "max": 987654321,
+      "sum": 1111111110
+    },
+    "b": {
+      "rows": 5,
+      "min": 5,
+      "max": 25,
+      "sum": 75
+    },
+    "online": {
+      "rows": 2,
+      "min": 10,
+      "max": 20,
+      "sum": 30
+    },
+    "store": {
+      "rows": 2,
+      "min": 12,
+      "max": 18,
+      "sum": 30
+    }
+  },
+  "operations": {
+    "零": {
+      "size": 3,
+      "count": 2,
+      "nunique": 1,
+      "sum": 0,
+      "missing_before": 1,
+      "bad": 0
+    },
+    "全缺": {
+      "size": 1,
+      "count": 0,
+      "nunique": 0,
+      "sum": null,
+      "missing_before": 1,
+      "bad": 0
+    },
+    "坏值": {
+      "size": 1,
+      "count": 0,
+      "nunique": 0,
+      "sum": null,
+      "missing_before": 0,
+      "bad": 1
+    },
+    "有效": {
+      "size": 1,
+      "count": 1,
+      "nunique": 1,
+      "sum": 4,
+      "missing_before": 0,
+      "bad": 0
+    }
+  },
+  "timestamps": {
+    "duplicate": "2026-01-05T10:00:00",
+    "unobserved_day": "2026-01-06",
+    "last_day_partial_through": "2026-01-07T10:01:00"
+  },
+  "export": {
+    "columns": [
+      "id",
+      "group",
+      "amount",
+      "stamp",
+      "note"
+    ],
+    "rows_in_source_order": [
+      [
+        "001",
+        "零",
+        "0",
+        "2026-01-05T10:00:00",
+        "制表\t符"
+      ],
+      [
+        "002",
+        "零",
+        "",
+        "2026-01-05T10:00:00",
+        "跨\n行"
+      ],
+      [
+        "003",
+        "零",
+        "0",
+        "2026-01-05T11:00:00",
+        ""
+      ],
+      [
+        "004",
+        "全缺",
+        "",
+        "2026-01-07T09:00:00",
+        ""
+      ],
+      [
+        "005",
+        "坏值",
+        "bad",
+        "2026-01-07T10:00:00",
+        ""
+      ],
+      [
+        "006",
+        "有效",
+        "4",
+        "2026-01-07T10:01:00",
+        ""
+      ]
+    ]
+  },
+  "channels": {
+    "before": {
+      "A": 4,
+      "B": 2
+    },
+    "after": {
+      "A": 4
+    }
+  },
+  "retention": {
+    "D7": "5/10",
+    "D30": null
+  },
+  "all_groups": [
+    [
+      "g01",
+      1,
+      1
+    ],
+    [
+      "g02",
+      1,
+      2
+    ],
+    [
+      "g03",
+      1,
+      3
+    ],
+    [
+      "g04",
+      1,
+      4
+    ],
+    [
+      "g05",
+      1,
+      5
+    ],
+    [
+      "g06",
+      1,
+      6
+    ],
+    [
+      "g07",
+      1,
+      7
+    ],
+    [
+      "g08",
+      1,
+      8
+    ],
+    [
+      "g09",
+      1,
+      9
+    ],
+    [
+      "g10",
+      1,
+      10
+    ],
+    [
+      "g11",
+      1,
+      11
+    ],
+    [
+      "g12",
+      1,
+      12
+    ]
+  ],
+  "manual_boundaries": {
+    "zero_baseline_ratio": null,
+    "all_missing_sum": null,
+    "empty_window": null,
+    "unknown_optional_inputs": [
+      "bad_numeric",
+      "invalid_20230229"
+    ],
+    "cleaning_zero_four_blank_mean_and_median": 2
+  }
+}

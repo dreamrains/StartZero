@@ -38,3 +38,7 @@ class Missing(Unavailable):
 
 class Corrupt(Unavailable):
     """原件存在但与登记的校验摘要不符。"""
+
+
+class ExportFailed(KratosError):
+    """指定格式未能生成或保存。"""

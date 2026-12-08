@@ -5,33 +5,117 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from data_kratos.contracts.errors import Unavailable
-from data_kratos.storage import _engine
+from data_kratos.contracts.errors import Conflict, Unavailable
+from data_kratos.storage import _engine, _files
 from data_kratos.storage._engine import Store
+
+_SOURCE = ("SELECT s.*, b.file_version_id, b.worksheet, b.table_info, v.file_id, v.parser FROM sources s"
+           " LEFT JOIN source_files b ON b.source_id = s.source_id"
+           " LEFT JOIN file_versions v ON v.file_version_id = b.file_version_id")
 
 
 def write_source_version(store: Store, record: dict, expected_current: int | None) -> str:
     """同一事务写来源版本并切换当前指针。``expected_current`` 是调用方读到的指针；已变返回 changed。"""
     try:
         with store._write() as conn:
-            row = conn.execute("SELECT version FROM source_pointers WHERE session_id = ? AND name = ?",
-                               [record["session_id"], record["name"]]).fetchone()
-            current = row["version"] if row else None
+            prior = _current_source(conn, record["session_id"], record["name"])
+            current = prior["version"] if prior else None
             if current != expected_current:
                 return "changed"
-            conn.execute(
-                "INSERT INTO sources(source_id, session_id, name, version, filename, sha256, columns,"
-                " row_count, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                [record["source_id"], record["session_id"], record["name"], record["version"],
-                 record["filename"], record["sha256"], json.dumps(record["columns"], ensure_ascii=False),
-                 record["row_count"], record["created_at"]])
-            conn.execute(
-                "INSERT INTO source_pointers(session_id, name, version) VALUES (?,?,?) "
-                "ON CONFLICT(session_id, name) DO UPDATE SET version = excluded.version",
-                [record["session_id"], record["name"], record["version"]])
+            _insert_version(conn, record, prior)
     except sqlite3.IntegrityError as error:
         raise Unavailable(f"来源版本未能登记：{error}") from error
     return "applied"
+
+
+def _current_source(conn, session_id: str, name: str):
+    return conn.execute("SELECT s.source_id, p.version FROM source_pointers p JOIN sources s"
+                        " ON s.session_id=p.session_id AND s.name=p.name AND s.version=p.version"
+                        " WHERE p.session_id=? AND p.name=?", [session_id, name]).fetchone()
+
+
+def _insert_version(conn, record: dict, prior) -> None:
+    conn.execute(
+        "INSERT INTO sources(source_id, session_id, name, version, filename, sha256, columns,"
+        " row_count, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        [record["source_id"], record["session_id"], record["name"], record["version"],
+         record["filename"], record["sha256"], _engine.canonical(record["columns"]),
+         record["row_count"], record["created_at"]])
+    record.update(_files.record_version(conn, record, prior["source_id"] if prior else None))
+    conn.execute(
+        "INSERT INTO source_pointers(session_id, name, version) VALUES (?,?,?) "
+        "ON CONFLICT(session_id, name) DO UPDATE SET version = excluded.version",
+        [record["session_id"], record["name"], record["version"]])
+
+
+def write_source_import(store: Store, session_id: str, ticket_id: str, payload: dict) -> None:
+    digest = _engine.digest_of({"session_id": session_id, **payload})
+    try:
+        with store._write() as conn:
+            existing = conn.execute("SELECT digest FROM source_imports WHERE ticket_id=?", [ticket_id]).fetchone()
+            if existing:
+                if existing["digest"] != digest:
+                    raise Conflict("导入命令已用不同内容登记", "command_id")
+                return
+            target = None
+            replace_name = payload["replace_name"]
+            if replace_name is not None:
+                current = _current_source(conn, session_id, replace_name)
+                if current is None:
+                    raise Unavailable(f"当前会话没有名为 {replace_name} 的来源")
+                expected = payload["expected_version"]
+                if expected is not None and current["version"] != expected:
+                    raise Conflict("目标已换版，请重新打开当前记录")
+                target = {"name": replace_name, "source_id": current["source_id"]}
+            _engine.claim(conn, "source_imports", "ticket_id", digest, {
+                "ticket_id": ticket_id, "session_id": session_id, "digest": digest,
+                "payload": _engine.canonical({**payload, "target": target}), "created_at": _engine.now(),
+            })
+    except sqlite3.IntegrityError as error:
+        raise Unavailable("导入的目标会话不存在") from error
+
+
+def _import_ticket(conn, session_id: str, ticket_id: str) -> dict:
+    row = conn.execute("SELECT * FROM source_imports WHERE session_id = ? AND ticket_id = ?",
+                       [session_id, ticket_id]).fetchone()
+    if row is None:
+        raise Unavailable("当前会话没有这个导入票据")
+    return {"ticket_id": ticket_id, "result_source_id": row["result_source_id"], **json.loads(row["payload"])}
+
+
+def read_source_import(store: Store, session_id: str, ticket_id: str) -> dict:
+    with store._read() as conn:
+        return _import_ticket(conn, session_id, ticket_id)
+
+
+def finish_source_import(store: Store, session_id: str, ticket_id: str, record: dict) -> dict:
+    with store._write() as conn:
+        ticket = _import_ticket(conn, session_id, ticket_id)
+        if ticket["result_source_id"] is not None:
+            result = _source(conn.execute(_SOURCE + " WHERE s.source_id = ?", [ticket["result_source_id"]]).fetchone())
+            if result["worksheet"] != record.get("worksheet"):
+                raise Conflict("此导入票据已选定其他工作表")
+            return result
+        name = ticket["name"]
+        target = ticket["target"]
+        if target:
+            prior = _current_source(conn, session_id, target["name"])
+            if not prior or prior["source_id"] != target["source_id"]:
+                raise Conflict("目标已换版，请重新打开当前记录")
+            name = target["name"]
+        else:
+            prior = None
+            existing = {row["name"] for row in conn.execute("SELECT name FROM source_pointers WHERE session_id=?",
+                                                            [session_id])}
+            ordinal = 2
+            while name in existing:
+                name = f"{ticket['name']} ({ordinal})"
+                ordinal += 1
+        record.update(name=name, version=(prior["version"] + 1 if prior else 1))
+        _insert_version(conn, record, prior)
+        conn.execute("UPDATE source_imports SET result_source_id = ? WHERE ticket_id = ? AND session_id = ?",
+                     [record["source_id"], ticket_id, session_id])
+    return record
 
 
 def read_pointer(store: Store, session_id: str, name: str) -> int | None:
@@ -43,14 +127,14 @@ def read_pointer(store: Store, session_id: str, name: str) -> int | None:
 
 def read_source_version(store: Store, session_id: str, name: str, version: int) -> dict | None:
     with store._read() as conn:
-        row = conn.execute("SELECT * FROM sources WHERE session_id = ? AND name = ? AND version = ?",
+        row = conn.execute(_SOURCE + " WHERE s.session_id = ? AND s.name = ? AND s.version = ?",
                            [session_id, name, version]).fetchone()
     return _source(row) if row else None
 
 
 def read_source(store: Store, source_id: str) -> dict | None:
     with store._read() as conn:
-        row = conn.execute("SELECT * FROM sources WHERE source_id = ?", [source_id]).fetchone()
+        row = conn.execute(_SOURCE + " WHERE s.source_id = ?", [source_id]).fetchone()
     return _source(row) if row else None
 
 
@@ -58,7 +142,7 @@ def list_session_sources(store: Store, session_id: str) -> list[dict]:
     """会话内各名称的当前版本。"""
     with store._read() as conn:
         rows = conn.execute(
-            "SELECT s.* FROM source_pointers p JOIN sources s ON s.session_id = p.session_id"
+            _SOURCE + " JOIN source_pointers p ON s.session_id = p.session_id"
             " AND s.name = p.name AND s.version = p.version WHERE p.session_id = ? ORDER BY s.name",
             [session_id]).fetchall()
     return [_source(row) for row in rows]
@@ -68,7 +152,8 @@ def _source(row: sqlite3.Row) -> dict:
     return {"source_id": row["source_id"], "session_id": row["session_id"], "name": row["name"],
             "version": row["version"], "filename": row["filename"], "sha256": row["sha256"],
             "columns": json.loads(row["columns"]), "row_count": row["row_count"],
-            "created_at": row["created_at"]}
+            "created_at": row["created_at"], "file_id": row["file_id"], "file_version_id": row["file_version_id"],
+            "worksheet": row["worksheet"], "table_info": json.loads(row["table_info"] or "{}"), "parser": row["parser"]}
 
 
 def write_source_authorization(store: Store, source_id: str, revoked_at: str) -> str:
@@ -91,6 +176,13 @@ def write_source_description(store: Store, source_id: str, expected_revision: in
     """追加一版已确认说明。当前生效修订不等于预期时返回 changed，零写入。"""
     digest = _engine.digest_of(payload)
     with store._write() as conn:
+        active = conn.execute(
+            "SELECT 1 FROM sources s JOIN source_pointers p"
+            " ON p.session_id=s.session_id AND p.name=s.name AND p.version=s.version"
+            " LEFT JOIN source_authorization a ON a.source_id=s.source_id WHERE s.source_id=? AND a.source_id IS NULL",
+            [source_id]).fetchone()
+        if not active:
+            return "changed"
         row = conn.execute("SELECT MAX(revision) AS revision FROM source_descriptions WHERE source_id = ?",
                            [source_id]).fetchone()
         current = row["revision"] or 0

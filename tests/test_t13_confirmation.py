@@ -9,9 +9,8 @@ import threading
 import time
 from urllib.parse import quote
 
-import httpx
 import pytest
-from conftest import final, last_packet, tool, verdict
+from conftest import admitted_client, final, last_packet, tool, verdict
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
 from data_kratos.contracts.errors import Conflict, Denied, Invalid, KratosError
@@ -128,8 +127,8 @@ def test_single_question_resumes_the_same_attempt_once(app, data_dir, config_dir
     assert "仍在等待用户确认" not in view[-1]["content"], "刚答复的卡不再列为待答"
     assert read_card(reopened.store, waiting["card_id"])["reply"] == {"answers": BOTH}
     assert review_basis(reopened, 3)["confirmation"] == {
-        "questions": [{"id": "cost", "question": "净额要扣哪些成本？", "options": ["券成本与渠道费都扣", "仅扣券成本"]}],
-        "reply": [{"id": "cost", "choice": "券成本与渠道费都扣"}]}, "审核依据带上确认卡与用户答复：口径已由用户确认"
+        "card_id": waiting["card_id"], "questions": ASK["questions"],
+        "reply": [{"id": "cost", "option_id": "both", "choice": "券成本与渠道费都扣"}]}, "审核依据保留确认卡与选择身份"
 
     sent = len(app.transport.sent)
     again = answer_confirmation(reopened, session, waiting["card_id"], BOTH)
@@ -244,7 +243,8 @@ def test_four_questions_keep_their_order_and_wording(app):
     done = answer_confirmation(app, session, waiting["card_id"], answers)
     assert done["state"] == "committed"
     text = app.transport.sent[1]["body"]["messages"][-1]["content"]
-    assert ("- q1：选择了「券成本与渠道费都扣」\n- q2：第二题我用自己的话回答\n- q3：选择了「仅扣券成本」\n"
+    assert ("- q1：选择了「券成本与渠道费都扣」（option_id=both）\n- q2：第二题我用自己的话回答\n"
+            "- q3：选择了「仅扣券成本」（option_id=coupon）\n"
             "- q4：第四题同上") in text
     assert read_card(app.store, waiting["card_id"])["reply"] == {"answers": answers}, "自由回复原样保存，宿主不推断选项"
 
@@ -303,7 +303,7 @@ def test_version_change_invalidates_the_old_card_until_the_user_adopts_the_new_v
         ("analysis", True), ("analysis", False), ("analysis", False), ("review", False)], "模型调用按请求累计"
     assert "用户选择按当前版本继续" in app.transport.sent[2]["body"]["messages"][-1]["content"]
     confirmation = review_basis(app, 4)["confirmation"]
-    assert (confirmation["reply"], confirmation["note"]) == ([{"id": "cost", "choice": "券成本与渠道费都扣"}],
+    assert (confirmation["reply"], confirmation["note"]) == ([{"id": "cost", "option_id": "both", "choice": "券成本与渠道费都扣"}],
                                                              "卡绑定的来源已换到当前版本，用户选择按当前版本继续")
     ended = [event["payload"] for event in read_events(app.store, session)
              if event["kind"] == "turn_ended" and event["attempt_id"] == waiting["attempt_id"]]
@@ -348,37 +348,38 @@ def test_other_session_and_unknown_card_are_refused(app):
 
 def test_web_shows_the_card_and_resumes_through_the_card_entry(app):
     session = ledger(app)
-    server, port = Web(app).listen(0)
+    server, _ = Web(app).listen(0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    web = admitted_client(server)
     try:
-        web = f"http://127.0.0.1:{port}"
         app.transport.steps[:] = [lambda body: tool("a1", "ask_user", **ASK)]
-        started = httpx.post(f"{web}/api/sessions/{session}/requests", json={"question": "算一下这笔的净额。"}).json()
+        started = web.post(f"/api/sessions/{session}/requests", json={"question": "算一下这笔的净额。"}).json()
         state = _until(web, started["request_id"], "awaiting_confirmation")
         assert [item["id"] for item in state["card"]["questions"]] == ["cost"]
-        assert httpx.get(f"{web}/api/requests/{started['request_id']}/answer", params={"session_id": session}).json() == {
+        assert web.get(f"/api/requests/{started['request_id']}/answer", params={"session_id": session}).json() == {
             "answer": None}
         app.transport.steps[:] = [compute(), FINAL_85, lambda body: verdict("b1")]
-        entry = f"{web}/api/sessions/{session}/cards/{quote(state['card']['card_id'], safe='')}/answer"
-        resumed = httpx.post(entry, json={"answers": BOTH})
+        entry = f"/api/sessions/{session}/cards/{quote(state['card']['card_id'], safe='')}/answer"
+        resumed = web.post(entry, json={"answers": BOTH})
         assert resumed.status_code == 200 and resumed.json()["attempt_id"] == started["attempt_id"]
         answer = _answer(web, session, started["request_id"])
         assert answer["product_views"][0]["meta"]["value"] == 85
         assert pending_card(app, started["attempt_id"]) is None
-        repeat = httpx.post(entry, json={"answers": BOTH})
+        repeat = web.post(entry, json={"answers": BOTH})
         assert repeat.status_code == 200 and repeat.json()["state"] == "committed", "同一答复再提交读回原状态"
         for bad in ({"answers": []}, {"answers": BOTH, "adopt_current": "yes"}):
-            assert httpx.post(entry, json=bad).status_code == 400
-        html = httpx.get(f"{web}/").text
+            assert web.post(entry, json=bad).status_code == 400
+        html = web.get("/").text
         assert "提交答复" in html and ".confirmation {" in html, "卡由页面按持久记录渲染"
     finally:
+        web.close()
         server.shutdown()
         server.server_close()
 
 
 def _until(web, request_id, target):
     for _ in range(500):
-        state = httpx.get(f"{web}/api/requests/{request_id}").json()
+        state = web.get(f"/api/requests/{request_id}").json()
         if state["state"] == target:
             return state
         time.sleep(0.02)
@@ -387,7 +388,7 @@ def _until(web, request_id, target):
 
 def _answer(web, session, request_id):
     for _ in range(500):
-        answer = httpx.get(f"{web}/api/requests/{request_id}/answer", params={"session_id": session}).json()["answer"]
+        answer = web.get(f"/api/requests/{request_id}/answer", params={"session_id": session}).json()["answer"]
         if answer:
             return answer
         time.sleep(0.02)

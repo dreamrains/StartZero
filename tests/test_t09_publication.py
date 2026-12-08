@@ -5,9 +5,8 @@ import sqlite3
 import threading
 import time
 
-import httpx
 import pytest
-from conftest import ORDERS, final, last_packet, packet, tool, verdict
+from conftest import admitted_client, ORDERS, final, handoff, last_packet, packet, tool, verdict
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
 from data_kratos.contracts.errors import Conflict, Denied
@@ -18,12 +17,13 @@ from data_kratos.read.api import read_answer, read_run, request_answer, session_
 from data_kratos.runtime import _publish
 from data_kratos.runtime.api import (Budget, cancel_attempt, open_session, request_state, revoke_source,
                                      submit_request, upload_source)
-from data_kratos.storage.api import list_model_calls, read_attempt, read_events, read_history
+from data_kratos.storage.api import list_model_calls, read_attempt, read_events, read_history, read_request_answer, read_result
 
 QUESTION = "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。"
 DISTRIBUTE = {"mode": "method", "inputs": [{"name": "orders", "ref": "source:orders:v1"}],
               "method": "describe.numeric@1", "args": {"input": "orders", "column": "amount"}}
-GOOD = "金额有效 5 个，缺失 1 个；P25/P50/P75 为 10/20/30。[[p1]]\n<!--claims:new-->"
+GOOD_BODY = "金额有效 5 个，缺失 1 个；P25/P50/P75 为 10/20/30。[[p1]]"
+GOOD = handoff(GOOD_BODY, {"kind": "summary", "block": "b1", "ref": "p1"})
 AUDITED = ["analysis", "analysis", "review"]  # 取证一次、成文一次、审核一次
 
 
@@ -48,7 +48,8 @@ def answer_rows(app):
 
 def test_direct_answer_commits_without_review_and_reads_back_by_identity(app, data_dir, config_dir):
     session = open_session(app)
-    app.transport.steps[:] = [lambda body: final("同比是本期与上年同期相比的指标。\n<!--claims:none-->")]
+    app.transport.steps[:] = [lambda body: final(handoff("同比是本期与上年同期相比的指标。",
+                                                        {"kind": "text", "block": "b1"}, claim="none"))]
     result = submit_request(app, session, "解释一下同比的含义", request_id="req_direct")
     assert (result["state"], result["calls"], result["review"], result["delivery"]) == ("committed", 1, "none", "full")
     view = request_answer(app, session, "req_direct")
@@ -114,7 +115,8 @@ def test_review_rulings_rewrite_or_withhold_blocks(app):
     assert view["body"] == "答复正文经核对未保留。" and len(view["products"]) == 1, "错值不成事实，原件仍可核"
 
     other = orders(app)
-    app.transport.steps[:] = [distribute("d1"), lambda body: final("P75 是 30。[[p1]]\n<!--claims:new-->"),
+    app.transport.steps[:] = [distribute("d1"), lambda body: final(handoff("P75 是 30。[[p1]]",
+                                                                          {"kind": "summary", "block": "b1", "ref": "p1"})),
                               lambda body: verdict("b1", action="limit",
                                                    text="本表 5 个有效金额的 P75 为 30 [E1]，不外推到其他期间。")]
     limited = submit_request(app, other, QUESTION)
@@ -284,7 +286,26 @@ def test_revocation_narrows_on_the_same_review_and_redacts_on_read(app):
     assert read_run(app, done["attempt_id"])["answer_id"] == before["answer_id"]
 
 
-def test_verbatim_read_back_has_zero_audit_and_keeps_the_original_products(app):
+def test_corrupt_result_before_commit_never_enters_the_formal_answer(app):
+    session = orders(app)
+
+    def damage(_):
+        ref = packet(app.transport.sent, 1, "c1")["results"][0]["ref"]
+        digest = read_result(app.store, ref)["artifact_sha"]
+        (app.store.root / "artifacts" / digest[:2] / digest).write_bytes(b"corrupt")
+
+    app.hooks["before_commit"] = damage
+    app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
+    run = submit_request(app, session, QUESTION)
+    stored = read_request_answer(app.store, run["request_id"])
+    cold = request_answer(create_app(app.store.root, app.config_dir), session, run["request_id"])
+    assert purposes(app, session) == AUDITED
+    assert run["delivery"] == stored["delivery"] == cold["delivery"] == "none"
+    assert stored["products"] == stored["blocks"] == cold["products"] == cold["blocks"] == []
+
+
+@pytest.mark.parametrize("history_ref", [False, True])
+def test_verbatim_read_back_has_zero_audit_and_keeps_the_original_products(app, history_ref):
     session = orders(app)
     app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
     first = submit_request(app, session, QUESTION)
@@ -294,8 +315,11 @@ def test_verbatim_read_back_has_zero_audit_and_keeps_the_original_products(app):
         assert f"answer:{original['answer_id']}" in body["messages"][-1]["content"], "视图给出可读回的正式答复"
         return tool("r1", "inspect", kind="answer", ref=f"answer:{original['answer_id']}")
 
-    # 真实模型的做法：把旧答正文连同 [[pN]] 原样转述，声明没有新主张
-    app.transport.steps[:] = [read_back, lambda body: final(GOOD.replace("<!--claims:new-->", "<!--claims:none-->"))]
+    # 真实模型可能沿原答作者引用，也可能照抄规范历史中的精确结果引用。
+    ref = original["products"][0] if history_ref else "p1"
+    body = GOOD_BODY.replace("[[p1]]", f"[{ref}]") if history_ref else GOOD_BODY
+    candidate = handoff(body, {"kind": "summary", "block": "b1", "ref": ref}, claim="none")
+    app.transport.steps[:] = [read_back, lambda body: final(candidate)]
     before = len(app.transport.sent)
     follow = submit_request(app, session, "把刚才那份结果再给我一次")
     assert (follow["state"], follow["review"], follow["executions"]) == ("committed", "none", 0)
@@ -305,6 +329,7 @@ def test_verbatim_read_back_has_zero_audit_and_keeps_the_original_products(app):
         original["answer_id"], original["body"], original["citations"])
     assert [item["ref"] for item in view["products"]] == original["products"]
     again = request_answer(app, session, follow["request_id"])
+    assert again["delivery"] == "full"
     assert (again["blocks"][0]["refs"], again["products"], again["citations"]) == (
         original["products"], original["products"], original["citations"]), "沿用的引用对应到原产物"
     assert again["review"] == {"state": "none", "withheld": 0} and again["redacted"] is False
@@ -333,30 +358,31 @@ def test_read_back_with_new_claims_is_audited_against_the_carried_products(app):
 def test_web_submits_reads_progress_and_reads_back_the_formal_answer(app):
     session = orders(app)
     app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
-    server, port = Web(app).listen(0)
+    server, _ = Web(app).listen(0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = admitted_client(server)
     try:
-        base = f"http://127.0.0.1:{port}"
-        started = httpx.post(f"{base}/api/sessions/{session}/requests", json={"question": QUESTION}).json()
+        started = client.post(f"/api/sessions/{session}/requests", json={"question": QUESTION}).json()
         assert started["state"] == "queued" and started["attempt_id"]
         request_id = started["request_id"]
         state = {}
         for _ in range(400):  # 通知只负责刷新；这里按身份回读直到终态
-            state = httpx.get(f"{base}/api/requests/{request_id}").json()
+            state = client.get(f"/api/requests/{request_id}").json()
             if state["state"] == "committed":
                 break
             time.sleep(0.05)
         assert (state["state"], state["review"], state["answer_id"]) == ("committed", "passed", state["answer_id"])
-        answer = httpx.get(f"{base}/api/requests/{request_id}/answer", params={"session_id": session}).json()["answer"]
+        answer = client.get(f"/api/requests/{request_id}/answer", params={"session_id": session}).json()["answer"]
         assert answer["answer_id"] == state["answer_id"] and "10/20/30" in answer["body"]
-        run = httpx.get(f"{base}/api/runs/{state['attempt_id']}").json()
+        run = client.get(f"/api/runs/{state['attempt_id']}").json()
         assert (run["stage"], run["dispatches"], run["executions"]) == ("committed", 3, 1)
-        events = httpx.get(f"{base}/api/sessions/{session}/events", params={"after": "0"}).json()
+        events = client.get(f"/api/sessions/{session}/events", params={"after": "0"}).json()
         assert [event["kind"] for event in events][-2:] == ["answer_committed", "turn_ended"]
-        assert httpx.get(f"{base}/api/requests/{request_id}/answer").status_code == 400
-        assert httpx.post(f"{base}/api/sessions/{session}/requests", json={"question": " "}).status_code == 400
-        cancelled = httpx.post(f"{base}/api/attempts/{state['attempt_id']}/cancel").json()
+        assert client.get(f"/api/requests/{request_id}/answer").status_code == 400
+        assert client.post(f"/api/sessions/{session}/requests", json={"question": " "}).status_code == 400
+        cancelled = client.post(f"/api/attempts/{state['attempt_id']}/cancel").json()
         assert (cancelled["applied"], cancelled["answer_id"]) == (False, state["answer_id"])
     finally:
+        client.close()
         server.shutdown()
         server.server_close()

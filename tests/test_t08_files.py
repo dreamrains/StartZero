@@ -6,9 +6,8 @@ import json
 import re
 import threading
 
-import httpx
 import pytest
-from conftest import ORDERS, final, packet, tool, verdict
+from conftest import admitted_client, ORDERS, final, packet, tool, verdict
 from data_kratos.clients.web import Web
 from data_kratos.contracts.errors import Denied, Invalid, Unavailable
 from data_kratos.read.api import read_run, result_file, result_view, session_events
@@ -108,19 +107,21 @@ def test_wrong_formats_missing_and_other_sessions_are_refused(app, run):
 
 
 def test_web_download_returns_the_real_file(app, run):
-    server, port = Web(app).listen(0)
+    server, _ = Web(app).listen(0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = admitted_client(server)
     try:
-        base = f"http://127.0.0.1:{port}/api/sessions/{run['session']}/results"
-        table = httpx.get(f"{base}/{run['table']}/files/csv")
+        base = f"/api/sessions/{run['session']}/results"
+        table = client.get(f"{base}/{run['table']}/files/csv")
         assert table.status_code == 200 and table.headers["content-type"].startswith("text/csv")
         assert "attachment" in table.headers["content-disposition"] and len(table.content) > 40
-        chart = httpx.get(f"{base}/{run['chart']}/files/html")
+        chart = client.get(f"{base}/{run['chart']}/files/html")
         assert chart.status_code == 200 and _points(chart.text)[1] == [2, 1, 2, 1]
-        assert httpx.get(f"{base}/{run['table']}/files/html").status_code == 400
+        assert client.get(f"{base}/{run['table']}/files/html").status_code == 400
         revoke_source(app, run["session"], "source:orders:v1")
-        assert httpx.get(f"{base}/{run['table']}/files/csv").status_code == 403, "旧链接每次重新校验授权"
+        assert client.get(f"{base}/{run['table']}/files/csv").status_code == 403, "旧链接每次重新校验授权"
     finally:
+        client.close()
         server.shutdown()
         server.server_close()
 

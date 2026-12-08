@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 
-from data_kratos.contracts.errors import Conflict
-from data_kratos.storage import _engine
+from data_kratos.contracts.errors import Conflict, Invalid
+from data_kratos.storage import _artifacts, _engine
 from data_kratos.storage._engine import Store
 
 _JSON = ("blocks", "notes", "products", "review")
@@ -69,6 +70,55 @@ def read_request_answer(store: Store, request_id: str) -> dict | None:
     with store._read() as conn:
         row = conn.execute("SELECT * FROM answers WHERE request_id = ?", [request_id]).fetchone()
     return _answer(row) if row else None
+
+
+def record_legacy_file_review(store: Store, receipt: dict) -> str:
+    """Import an operator-verified file decision without rewriting the original answer or review."""
+    keys = ("answer_id", "review_call_id", "review_reply_sha256", "item_id", "result_ref", "format", "file_sha256", "basis")
+    if not isinstance(receipt, dict) or set(receipt) != set(keys) or not all(
+            isinstance(receipt[key], str) and receipt[key].strip() for key in keys):
+        raise Invalid("旧文件核验收据字段不完整或无效")
+    answer_id, call_id, reply_sha, item_id, ref, fmt, file_sha, basis = (receipt[key] for key in keys)
+    with store._write() as conn:
+        row = conn.execute(
+            "SELECT a.status, a.review, a.products, a.blocks, t.facts, m.reply, r.meta FROM answers a"
+            " JOIN attempts t ON t.attempt_id = a.attempt_id AND t.state = 'committed'"
+            " JOIN model_calls m ON m.attempt_id = a.attempt_id AND m.call_id = ? AND m.purpose = 'review'"
+            " JOIN results r ON r.session_id = a.session_id AND r.result_id = ? AND r.kind = 'export'"
+            " WHERE a.answer_id = ?", [call_id, ref, answer_id]).fetchone()
+        if (row is None or row["status"] != "complete" or ref not in json.loads(row["products"])
+                or not any(block.get("action") in ("keep", "limit") and ref in block["refs"]
+                           for block in json.loads(row["blocks"]))):
+            raise Invalid("收据未定位到已提交旧答复中的审核和导出结果")
+        review = json.loads(row["review"])
+        text = json.loads(row["reply"]).get("text", "")
+        if (review.get("state") != "passed" or review.get("call_id") != call_id or "file_scoped_refs" in review
+                or not isinstance(text, str) or sha256(text.encode("utf-8")).hexdigest() != reply_sha):
+            raise Invalid("收据与原审核不一致，或答复已有逐文件裁决")
+        items = json.loads(row["facts"]).get("delivery_items") or []
+        if not any(item["id"] == item_id and item["kind"] == "file" and item["state"] == "delivered"
+                   and item.get("ref") == ref and item.get("format") == fmt for item in items):
+            raise Invalid("收据与原文件交付项不一致")
+        file = json.loads(row["meta"]).get("formats", {}).get(fmt, {})
+        if file.get("status") != "available" or file.get("sha256") != file_sha:
+            raise Invalid("收据与原文件格式或摘要不一致")
+        _artifacts.get(store.root, file_sha)
+        cursor = conn.execute(
+            "INSERT INTO legacy_file_reviews(answer_id, review_call_id, review_reply_sha256, item_id, result_ref,"
+            " format, file_sha256, basis, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (answer_id, review_call_id, item_id, result_ref, format, file_sha256) DO NOTHING",
+            [answer_id, call_id, reply_sha, item_id, ref, fmt, file_sha, basis, _engine.now()])
+        return "applied" if cursor.rowcount else "exists"
+
+
+def read_legacy_file_reviews(store: Store, answer_id: str, call_id: str) -> set[tuple[str, str, str, str]]:
+    with store._read() as conn:
+        rows = conn.execute(
+            "SELECT p.result_ref, p.format, p.item_id, p.file_sha256, p.review_reply_sha256, m.reply"
+            " FROM legacy_file_reviews p JOIN model_calls m ON m.call_id = p.review_call_id"
+            " WHERE p.answer_id = ? AND p.review_call_id = ?", [answer_id, call_id]).fetchall()
+    return {(row["result_ref"], row["format"], row["item_id"], row["file_sha256"]) for row in rows
+            if sha256(json.loads(row["reply"])["text"].encode("utf-8")).hexdigest() == row["review_reply_sha256"]}
 
 
 def _answer(row) -> dict:

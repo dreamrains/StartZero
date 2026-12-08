@@ -8,10 +8,13 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from data_kratos.analysis.api import catalog, signature
+from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import KratosError
 from data_kratos.llm.api import ResolvedConfig, Transport, default_config_dir, resolve_config
 from data_kratos.runtime.api import (Budget, app_status, get_settings_status, open_session, read_request_state,
                                     submit_request, test_and_save_settings)
+from data_kratos.sources.api import initialize_files
 from data_kratos.storage.api import Store
 
 __all__ = ["App", "create_app", "default_data_dir", "run_cli"]
@@ -29,28 +32,33 @@ class App:
     transport: Transport | None = None
     budget: Budget = field(default_factory=Budget)
     hooks: dict = field(default_factory=dict)
+    env_file: Path | None = None
+    static_files: dict[str, bytes] = field(default_factory=dict)
 
     def config(self) -> ResolvedConfig:
-        return resolve_config(self.config_dir, self.legacy_env)
+        return resolve_config(self.config_dir, self.legacy_env, env_file=self.env_file)
 
 
 def create_app(data_dir: Path | str, config_dir: Path | None = None, legacy_env: Path | None = None,
-               transport: Transport | None = None) -> App:
+               transport: Transport | None = None, *, env_file: Path | None = None) -> App:
     """干净目录即可启动；配置缺失只在实际派发前反馈。"""
-    return App(store=Store(data_dir), config_dir=config_dir or default_config_dir(),
-               legacy_env=legacy_env, transport=transport)
+    store = Store(data_dir)
+    initialize_files(store)
+    return App(store=store, config_dir=config_dir or default_config_dir(),
+               legacy_env=legacy_env, transport=transport, env_file=env_file,
+               static_files={item["id"]: encode(signature(item["id"])) for item in catalog(include_all=True)})
 
 
 def run_cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="data-kratos", description="Windows 本地优先的数据分析助手")
     parser.add_argument("--data-dir", type=Path, default=None, help="数据目录（SQLite 与原件），默认在用户配置目录下")
     parser.add_argument("--config-dir", type=Path, default=None, help="本机模型配置目录")
-    parser.add_argument("--legacy-env", type=Path, default=None,
-                        help="显式开发联调来源：旧项目 .env（只读 MODEL_ID、API_BASE、API_KEY）")
+    parser.add_argument("--env-file", type=Path, help="显式使用本项目的模型配置文件")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", help="显示数据目录与持久记录概况")
     serve = commands.add_parser("serve", help="启动本机 Web 服务")
     serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--open-browser", action="store_true", help="启动本机服务后打开默认浏览器")
     settings = commands.add_parser("settings", help="模型配置").add_subparsers(dest="action", required=True)
     settings.add_parser("show", help="当前生效来源（不含 Key）")
     settings.add_parser("test-and-save", help="从标准输入读 JSON 草稿，测试并保存")
@@ -62,7 +70,7 @@ def run_cli(argv: list[str] | None = None) -> int:
     options = parser.parse_args(argv)
 
     app = create_app(options.data_dir or default_data_dir(), options.config_dir or default_config_dir(),
-                     options.legacy_env)
+                     env_file=options.env_file)
     try:
         return _dispatch(app, options)
     except KratosError as error:
@@ -75,7 +83,7 @@ def _dispatch(app: App, options) -> int:
     if options.command == "serve":
         from data_kratos.clients.web import serve
 
-        return serve(app, options.port)
+        return serve(app, options.port, open_browser=options.open_browser)
     if options.command == "settings":
         if options.action == "show":
             return _emit(get_settings_status(app))

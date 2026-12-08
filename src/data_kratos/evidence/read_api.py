@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-import csv
-import io
 import json
-import re
 
-from data_kratos.contracts.citations import citations, with_refs
-from data_kratos.contracts.errors import Corrupt, Denied, Invalid, KratosError, Missing, Unavailable
+from data_kratos.contracts.citations import citations, replace_citations, with_refs
+from data_kratos.contracts.errors import Corrupt, Denied, ExportFailed, Invalid, KratosError, Missing, Unavailable
+from data_kratos.contracts.file_refs import file_ref, logical_path, split_file_ref
 from data_kratos.contracts.ids import source_ref
-from data_kratos.sources.read_api import check_read_access, detail, list_sources, resolve_source, read_version
-from data_kratos.storage.api import (get_artifact, list_attempt_results, list_session_answers, read_answer,
-                                     read_attempt, read_card, read_execution, read_history, read_request_answer,
+from data_kratos.evidence import _table_exports
+from data_kratos.sources.read_api import check_read_access, inspect_version, read_source_file, resolve_source
+from data_kratos.storage.api import (get_artifact, get_artifact_text, list_attempt_results, list_session_answers, read_answer,
+                                     read_attempt, read_card, read_execution, read_history, read_legacy_file_reviews, read_request_answer,
                                      read_result, read_source, read_source_authorization, read_source_description)
 
 __all__ = ["read_ref", "read_members", "availability", "attempt_results", "execution_receipt", "read_execution",
            "download", "answer_view", "request_answer_view", "session_answers", "source_summaries", "source_refs",
-           "source_preview", "execution_revisions", "authorized_history"]
+           "source_preview", "execution_revisions", "authorized_history", "read_result_file", "file_page_sources",
+           "file_page_available", "result_files", "readable_blocks"]
 
 PAGE_MAX = 200
 
@@ -29,26 +29,57 @@ def read_ref(store, session_id: str, ref: str, *, load: bool = True) -> dict:
     record = read_result(store, ref)
     if record is None:
         raise Unavailable(f"结果不存在：{ref}")
+    return _record_view(store, session_id, record, load=load)
+
+
+def _record_view(store, session_id: str, record: dict, *, load: bool) -> dict:
     if record["session_id"] != session_id:
         raise Denied("other_session", "该结果属于其他会话")
-    status, reason = availability(store, session_id, record)
+    status, reason, artifact = _verified_result(store, session_id, record)
     meta = record["meta"]
-    view = {"ref": ref, "kind": record["kind"], "execution_id": record["execution_id"],
+    view = {"ref": record["result_id"], "kind": record["kind"], "execution_id": record["execution_id"],
             "product_ref": record["product_ref"], "status": status, "reason": reason,
-            "depends": record["depends"], "parents": record["parents"],
+            "depends": record["depends"], "parents": _parents(record),
             "meta": {key: value for key, value in meta.items() if key != "preview"}}
     if record["kind"] == "table":
         view.update(columns=meta["columns"], row_count=meta.get("row_count"), scope=meta.get("scope"))
     if status == "available" and load:
-        view["data"] = json.loads(load_artifact(store, record))
+        view["data"] = json.loads(artifact)
         if record["kind"] == "value":  # 按引用读回与短回包、审核、产物概况同一事实：单位给登记的有效值
             view["data"] = {**view["data"], "unit": meta.get("unit", ""),
                             **({"unit_declared": meta["unit_declared"]} if meta.get("unit_declared") else {})}
     return view
 
 
-def availability(store, session_id: str, record: dict) -> tuple[str, str]:
+def availability(store, session_id: str, record: dict, *, ancestors: frozenset[str] = frozenset()) -> tuple[str, str]:
     """依赖的任一来源版不可读，结果即不可用；原件缺失或校验不符各自报告。"""
+    status, reason, _ = _verified_result(store, session_id, record, ancestors)
+    return status, reason
+
+
+def _verified_result(store, session_id: str, record: dict, ancestors: frozenset[str] = frozenset()) -> tuple[str, str, bytes | None]:
+    status, reason = _dependency_status(store, session_id, record, ancestors)
+    if status != "available":
+        return status, reason, None
+    try:
+        return "available", "", load_artifact(store, record)
+    except Missing as error:
+        return "missing", str(error), None
+    except Corrupt as error:
+        return "corrupt", str(error), None
+
+
+def _parents(record: dict) -> list[str]:
+    parent = (record["meta"].get("denominator") or {}).get("ref")
+    return list(dict.fromkeys([*record["parents"], *([parent] if parent else [])]))
+
+
+def _dependency_status(store, session_id: str, record: dict, ancestors: frozenset[str] = frozenset()) -> tuple[str, str]:
+    if record["session_id"] != session_id:
+        return "other_session", "该结果属于其他会话"
+    identity = record["result_id"]
+    if identity in ancestors:
+        return "corrupt", f"父结果引用形成循环：{identity}"
     for source_id in record["depends"]:
         try:
             check_read_access(store, session_id, source_id)
@@ -56,25 +87,62 @@ def availability(store, session_id: str, record: dict) -> tuple[str, str]:
             return "revoked", error.detail
         except Unavailable:
             return "missing", "结果依赖的来源版已不存在"
-    for parent in record["parents"]:
+    for parent in _parents(record):
         parent_record = read_result(store, parent)
         if parent_record is None:
             return "missing", f"父结果不存在：{parent}"
-        status, reason = availability(store, session_id, parent_record)
+        status, reason = availability(store, session_id, parent_record, ancestors=ancestors | {identity})
         if status != "available":
             return status, reason
-    try:
-        load_artifact(store, record)
-    except Missing as error:
-        return "missing", str(error)
-    except Corrupt as error:
-        return "corrupt", str(error)
     return "available", ""
 
 
 def load_artifact(store, record: dict) -> bytes:
     """按登记的校验摘要读原件。"""
     return get_artifact(store, record["artifact_sha"])
+
+
+def read_result_file(store, session_id: str, ref: str, *, text: bool = False) -> tuple[dict, bytes | tuple[str, int]]:
+    """登记产物及可读的原工具输出复用结果依赖，返回存储的原始内容。"""
+    record = read_result(store, ref)
+    if record is None:
+        raise Unavailable("登记文件不存在")
+    _require_result_access(store, session_id, record)
+    logical_path(record["name"], "ref")
+    data = get_artifact_text(store, record["artifact_sha"]) if text else load_artifact(store, record)
+    _require_result_access(store, session_id, record)
+    return record, data
+
+
+def _require_result_access(store, session_id: str, record: dict) -> None:
+    status, _ = _dependency_status(store, session_id, record)
+    if status == "missing":
+        raise Missing("结果依赖的文件或对象缺失")
+    if status == "corrupt":
+        raise Corrupt("结果依赖的原件损坏")
+    if status != "available":
+        message = "该结果文件依赖已撤销读取的来源" if status == "revoked" else "该结果文件属于其他会话"
+        raise Denied(status, message)
+
+
+def file_page_sources(store, session_id: str, ref: str) -> set[str]:
+    kind, identity = split_file_ref(ref)
+    return {identity} if kind == "source" else _result_source_ids(store, session_id, f"result:{identity}")
+
+
+def file_page_available(store, session_id: str, page: dict) -> bool:
+    """正式段落只沿成文时实际读取的精确原件身份保留。"""
+    kind, identity = split_file_ref(page["ref"])
+    try:
+        if kind == "source":
+            record, _ = read_source_file(store, session_id, identity, text=True)
+            return record["sha256"] == page["sha256"]
+        if kind == "result":
+            record, _ = read_result_file(store, session_id, f"result:{identity}", text=True)
+            return record["artifact_sha"] == page["sha256"]
+    except KratosError:
+        return False
+    return False
 
 
 def read_members(store, session_id: str, ref: str, offset: int = 0, limit: int | None = None) -> dict:
@@ -87,16 +155,19 @@ def read_members(store, session_id: str, ref: str, offset: int = 0, limit: int |
     if limit is not None and (type(limit) is not int or not 1 <= limit <= PAGE_MAX):
         raise Invalid(f"limit 须为 1—{PAGE_MAX} 的整数", ["limit"])
     data = view["data"]
+    original = file_ref("result", ref.removeprefix("result:"))
     if view["kind"] != "table":
-        return {"ref": ref, "kind": view["kind"], "data": data}
+        return {"ref": ref, "kind": view["kind"], "data": data, "file_ref": original}
     rows = data["rows"][offset:] if limit is None else data["rows"][offset:offset + limit]
+    end = offset + len(rows)
     return {"ref": ref, "kind": "table", "columns": data["columns"], "rows": rows, "offset": offset,
-            "returned": len(rows), "row_count": view["row_count"], "scope": view.get("scope")}
+            "returned": len(rows), "row_count": view["row_count"], "scope": view.get("scope"),
+            "next_offset": end if end < view["row_count"] else None, "file_ref": original}
 
 
 def attempt_results(store, session_id: str, attempt_id: str) -> list[dict]:
     """当前有效尝试内已登记的全部结果及其可用状态，供发布取证与上下文按引用读取。"""
-    return [read_ref(store, session_id, record["result_id"], load=False)
+    return [_record_view(store, session_id, record, load=False)
             for record in list_attempt_results(store, session_id, attempt_id)]
 
 
@@ -116,39 +187,94 @@ def execution_receipt(store, session_id: str, execution_id: str) -> dict:
 FORMATS = {("table", "csv"): "text/csv; charset=utf-8", ("chart", "html"): "text/html; charset=utf-8"}
 
 
-def download(store, session_id: str, ref: str, fmt: str) -> dict:
+def download(store, session_id: str, ref: str, fmt: str, answer_id: str | None = None) -> dict:
     """从登记的表与结构化图声明产出实际文件。图的数据表只按图记录里的 data_ref 解析，不接受改绑。"""
     view = read_ref(store, session_id, ref)
     if view["status"] != "available":
+        if view["kind"] == "chart" and view["status"] in ("missing", "corrupt"):
+            error = Missing if view["status"] == "missing" else Corrupt
+            raise error(view["reason"])
         raise Denied(view["status"], view["reason"] or f"结果当前不可用（{view['status']}）")
+    answer = _download_answer(store, session_id, ref, answer_id) if answer_id else None
+    registered = view["meta"].get("formats")
+    if registered is not None:
+        file = registered.get(fmt)
+        if file is None:
+            raise Invalid(f"该结果未登记 {fmt.upper()} 文件", ["fmt"])
+        if answer:
+            _require_answer_format(answer, ref, fmt)
+        if file["status"] == "failed":
+            raise ExportFailed(file["error"])
+        data = get_artifact(store, file["sha256"])
+        _require_result_access(store, session_id, read_result(store, ref))
+        if answer_id:
+            _download_answer(store, session_id, ref, answer_id, fmt)
+        return {**file, "data": data}
     if (view["kind"], fmt) not in FORMATS:
         raise Invalid(f"{view['kind']} 结果不提供 {fmt} 文件", ["fmt"])
     title = view["meta"].get("title") or ref.rsplit(":", 1)[-1]
     if fmt == "csv":
-        return _file(_csv_bytes(view["data"]), "csv", title, FORMATS[view["kind"], fmt])
+        data = _table_exports.csv_bytes(view["data"])
+        _require_result_access(store, session_id, read_result(store, ref))
+        if answer_id:
+            _download_answer(store, session_id, ref, answer_id, fmt)
+        return _file(data, "csv", title, FORMATS[view["kind"], fmt])
     chart = view["meta"]["chart"]
     table = read_ref(store, session_id, view["meta"]["data_ref"])
     if table["status"] != "available" or table["kind"] != "table":
         raise Denied(table["status"], "图依赖的数据表当前不可读，未渲染")
-    return _file(chart_html(table["data"], chart, title, table.get("scope") or ""), "html", title,
-                 FORMATS[view["kind"], fmt])
+    explanation = _chart_explanation(answer, ref) if answer else []
+    data = chart_html(table["data"], chart, title, table.get("scope") or "", table["ref"], explanation)
+    _require_result_access(store, session_id, read_result(store, ref))
+    if answer_id and explanation != _chart_explanation(_download_answer(store, session_id, ref, answer_id, fmt), ref):
+        raise Denied("revoked", "图的正式说明当前不可读")
+    return _file(data, "html", title, FORMATS[view["kind"], fmt])
+
+
+def _download_answer(store, session_id, ref, answer_id, fmt=None):
+    view = answer_view(store, session_id, answer_id)
+    if ref not in view["products"]:
+        raise Unavailable("该答复没有当前可读的指定结果")
+    if fmt is not None:
+        _require_answer_format(view, ref, fmt)
+    return view
+
+
+def _require_answer_format(view, ref, fmt):
+    result = next(product for product in view["product_views"] if product["ref"] == ref)
+    if not any(file["format"] == fmt for file in result["files"]):
+        raise Unavailable("该文件格式未由此答复交付")
+
+
+def _chart_explanation(view, ref):
+    placements = {item["block"] for item in view["items"] if item["kind"] == "chart"
+                  and item["state"] == "delivered" and item.get("ref") == ref}
+    return [replace_citations(block["text"], lambda _: "").strip() for block in view["blocks"]
+            if ref in block["refs"] and (not placements or block["id"] in placements)]
 
 
 def _file(data: bytes, extension: str, title: str, media_type: str) -> dict:
-    safe = re.sub(r"[\\/:*?\"<>|\r\n]+", "_", title).strip(" .")[:80] or "result"
-    return {"data": data, "media_type": media_type, "filename": f"{safe}.{extension}"}
+    return {"data": data, "media_type": media_type, "filename": _table_exports.filename(title, extension)}
 
 
-def _csv_bytes(table: dict) -> bytes:
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(table["columns"])
-    for row in table["rows"]:
-        writer.writerow(["" if value is None else value for value in row])
-    return buffer.getvalue().encode("utf-8-sig")
+def result_files(store, view: dict) -> list[dict]:
+    """Use the same format and artifact checks for coverage and the published download list."""
+    formats = view["meta"].get("formats")
+    if formats is None:
+        return [{"format": fmt, "status": "available"} for kind, fmt in FORMATS if kind == view["kind"]]
+    files = []
+    for file in formats.values():
+        if file["status"] == "available":
+            try:
+                get_artifact(store, file["sha256"])
+            except (Missing, Corrupt) as error:
+                state = "missing" if isinstance(error, Missing) else "corrupt"
+                file = {**file, "status": state, "error": str(error)}
+        files.append(file)
+    return files
 
 
-def chart_html(table: dict, chart: dict, title: str, scope: str) -> bytes:
+def chart_html(table: dict, chart: dict, title: str, scope: str, data_ref: str | None = None, explanation=()) -> bytes:
     """应用按已登记数据与图声明渲染 Plotly HTML；脚本内嵌，文件离线可打开。"""
     import plotly.graph_objects as go
     from html import escape
@@ -157,33 +283,52 @@ def chart_html(table: dict, chart: dict, title: str, scope: str) -> bytes:
     x_index, y_index = columns.index(chart["x"]), columns.index(chart["y"])
     xs = [row[x_index] for row in rows]
     ys = [row[y_index] for row in rows]
-    if chart["kind"] == "pie":
+    kind, notes, meta = chart["kind"], [], {"data_ref": data_ref}
+    if kind == "histogram":
+        ends = [row[columns.index(chart["bin_end"])] for row in rows]
+        widths = [end - start for start, end in zip(xs, ends, strict=True)]
+        centers = [start + width / 2 for start, width in zip(xs, widths, strict=True)]
+        bounds = [[start, end, "]" if index == len(xs) - 1 else ")"]
+                  for index, (start, end) in enumerate(zip(xs, ends, strict=True))]
+        figure = go.Figure(data=[go.Bar(x=centers, y=ys, width=widths, customdata=bounds,
+            hovertemplate="[%{customdata[0]}, %{customdata[1]}%{customdata[2]}<br>频数 %{y}<extra></extra>")])
+        meta["valid_count"] = sum(ys)
+        notes.append(f"左闭右开，末桶含右端点。已登记频数总计 {meta['valid_count']}。")
+    elif kind == "pie":
         figure = go.Figure(go.Pie(labels=xs, values=ys))
     else:
-        groups = sorted({str(row[columns.index(chart["group"])]) for row in rows}, key=_sort_key) if chart.get("group") else [None]
+        group_index = columns.index(chart["group"]) if "group" in chart else None
+        groups = {}
+        for row in rows:
+            group = row[group_index] if group_index is not None else None
+            groups.setdefault((type(group), group), []).append(row)
         traces = []
-        for group in groups:
-            picked = [row for row in rows if group is None or str(row[columns.index(chart["group"])]) == group]
+        for (_, group), picked in groups.items():
             x_values = [row[x_index] for row in picked]
             y_values = [row[y_index] for row in picked]
-            if chart["kind"] == "bar":
-                traces.append(go.Bar(x=x_values, y=y_values, name=group))
+            label = (str(group) if group is not None else "缺失") if group_index is not None else None
+            trace_meta = {"group": group} if group_index is not None else None
+            if kind == "bar":
+                traces.append(go.Bar(x=x_values, y=y_values, name=label, meta=trace_meta))
             else:
-                traces.append(go.Scatter(x=x_values, y=y_values, name=group, mode="markers" if chart["kind"] == "scatter" else "lines+markers"))
+                traces.append(go.Scatter(x=x_values, y=y_values, name=label, connectgaps=False,
+                                         mode="markers" if kind == "scatter" else "lines+markers", meta=trace_meta))
+            if missing := [str(x) for x, y in zip(x_values, y_values, strict=True) if y is None]:
+                notes.append(f"{label + ' · ' if label else ''}缺值：{'、'.join(missing)}。")
         figure = go.Figure(traces)
         if xs and all(isinstance(value, str) for value in xs):
             figure.update_xaxes(type="category")  # 文本刻度（如按天）逐项标出，不当成时间轴
-    figure.update_layout(title={"text": title}, xaxis_title=chart["x"], yaxis_title=chart["y"],
-                         template="plotly_white", margin={"l": 48, "r": 24, "t": 56, "b": 40})
+    units = table.get("column_units") or {}
+    y_axis = chart["y"]
+    unit = units.get(y_axis) or chart.get("unit")
+    figure.update_layout(title={"text": title}, xaxis_title=chart["x"], yaxis_title=f"{y_axis}（{unit}）" if unit else y_axis,
+                         template="plotly_white", margin={"l": 48, "r": 24, "t": 56, "b": 40}, meta=meta)
     plot = figure.to_html(full_html=False, include_plotlyjs=True, default_height="420px")
     page = ("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><title>" + escape(title)
             + "</title></head><body style='font-family: system-ui, \"Microsoft YaHei\", sans-serif; max-width: 960px; margin: 24px auto;'>"
-            + plot + ("<p style='color:#555'>" + escape(scope) + "</p>" if scope else "") + "</body></html>")
+            + plot + "".join(f"<p>{escape(item)}</p>" for item in (scope, *notes, *explanation) if item) + "</body></html>")
     return page.encode("utf-8")
 
-
-def _sort_key(value):
-    return (value != "", value)
 
 
 def answer_view(store, session_id: str, answer_id: str) -> dict:
@@ -220,118 +365,255 @@ def source_refs(store, source_ids) -> dict[str, str]:
     return refs
 
 
-def source_preview(store, session_id: str, source_id: str, limit: int) -> dict:
-    """来源前若干行的真实预览，供审核核对据预览作答的候选：按当前授权读取，来源不可读时如实抛出。
+def source_preview(store, session_id: str, source_id: str, limit: int, offset: int = 0) -> dict:
+    """指定位置的真实预览，供审核核对据预览作答的候选：按当前授权读取。
 
     返回来源引用、名称、列、行数（按字典的行）。
     """
-    record = read_source(store, source_id)
-    if record is None:
-        raise Unavailable(f"来源版不存在：{source_id}")
-    view = read_version(store, session_id, source_ref(record["name"], record["version"]))
-    page = detail(view, limit)
-    columns = [column["name"] for column in view.columns]
-    return {"ref": view.ref, "name": view.name, "columns": columns, "row_count": view.row_count,
+    record = check_read_access(store, session_id, source_id)
+    page, _ = inspect_version(store, session_id, source_ref(record["name"], record["version"]), limit, offset)
+    columns = page["columns"]
+    return {"ref": page["ref"], "name": page["name"], "columns": columns, "row_count": page["row_count"],
             "rows": [dict(zip(columns, row)) for row in page["rows"]]}
 
 
-def source_summaries(store, session_id: str, source_ids=None, adopted: dict | None = None) -> list[dict]:
+def source_summaries(store, session_id: str, source_ids, adopted: dict, *, overview: bool = True) -> list[dict]:
     """与本次审核证据相关的来源概况：名称、精确版本、行数、列，以及本次分析实际采用的已确认说明及其修订。
 
-    ``source_ids`` 给出时只列其中仍可读的源版。``adopted`` 是尝试记下的 {源版身份: 说明修订}：
-    分析绑定过的来源按当时修订回指（修订为 None 表示当时没有已确认说明），其余取当前修订。
+    分析绑定过的来源按逐次执行实际采用的修订回指。未采用的来源取当前修订。
     """
     summaries = []
-    for item in list_sources(store, session_id):
-        record = resolve_source(store, session_id, item["ref"])
-        if not item["readable"] or (source_ids is not None and record["source_id"] not in source_ids):
-            continue
-        bound = bool(adopted) and record["source_id"] in adopted
-        revision = adopted[record["source_id"]] if bound else None
-        description = (read_source_description(store, record["source_id"], revision) if revision
-                       else (None if bound else read_source_description(store, record["source_id"])))
-        summaries.append({"ref": item["ref"], "name": item["name"], "row_count": item["row_count"],
-                          "columns": item["columns"],
-                          "description": {key: description[key] for key in ("grain", "columns")} if description else None,
-                          "description_revision": description["revision"] if description else None})
-    return summaries
-
-
-def source_bindings(store, session_id: str, bindings: dict) -> list[dict]:
-    """答复所沿用的已确认来源说明：按产物实际执行时采用的修订回指，并随来源当前授权受限。"""
-    found = []
-    for source_id, revision in bindings.items():
+    for source_id in source_ids:
         try:
-            check_read_access(store, session_id, source_id)
-            record = read_source(store, source_id)
+            record = check_read_access(store, session_id, source_id)
         except KratosError:
             continue
-        description = read_source_description(store, source_id, revision) if revision else None
-        found.append({"ref": source_ref(record["name"], record["version"]), "description_revision": revision,
-                      "description": {key: description[key] for key in ("grain", "columns")} if description else None})
-    return sorted(found, key=lambda item: item["ref"])
+        brief = {"ref": source_ref(record["name"], record["version"])}
+        if overview:
+            brief.update(name=record["name"], row_count=record["row_count"],
+                         columns=[column["name"] for column in record["columns"]])
+        revisions = adopted.get(source_id, {None: []})
+        for revision, executions in sorted(revisions.items(), key=lambda pair: pair[0] or 0):
+            description = (read_source_description(store, source_id, revision)
+                           if revision is not None or source_id not in adopted else None)
+            summaries.append({**brief,
+                              "description": {key: description[key] for key in ("grain", "columns")} if description else None,
+                              "description_revision": description["revision"] if description else revision,
+                              **({"execution_ids": executions} if len(revisions) > 1 else {})})
+    return sorted(summaries, key=lambda item: item["ref"])
 
 
-def execution_revisions(store, refs) -> dict:
-    """产物沿实际执行回指的来源说明修订：{源版身份: 说明修订}，修订为 None 表示执行时没有已确认说明。
-
-    同一来源先到的产物说了算；之后的重读或改说明不改写已算结果的口径。
-    """
+def execution_revisions(executions) -> dict:
+    """以实际执行为依据，聚合同一源版的各说明修订及其采用者。"""
     adopted = {}
-    for ref in refs:
-        record = read_result(store, ref)
-        execution = read_execution(store, record["execution_id"]) if record else None
-        for item in (execution or {}).get("inputs", []):
-            if item.get("source_id") and item["source_id"] not in adopted:
-                adopted[item["source_id"]] = item.get("description_revision")
+    for execution in executions:
+        for item in execution["inputs"]:
+            if item.get("source_id"):
+                revisions = adopted.setdefault(item["source_id"], {})
+                used_by = revisions.setdefault(item.get("description_revision"), [])
+                if execution["execution_id"] not in used_by:
+                    used_by.append(execution["execution_id"])
     return adopted
 
 
-def kept_parts(record: dict, usable, touched: bool = False) -> tuple[list[dict], list[str], list[str]]:
+def kept_parts(record: dict, usable, touched: bool = False, file_usable=None) -> tuple[list[dict], list[str], list[str]]:
     """一份正式答复在当前权限下仍可读的块、产物和备注。
 
     没有引用的块无法证明与失效产物无关，产物里有任何一个不可读时一并扣留。审核缺项备注是审核模型据证据写的，
     同样没有引用，按同一规则处理。答复没有任何产物时无从按依赖判断，``touched`` 给出它成文前是否读到过
     后来失权的材料：读到过的整份答复只留说明。
     """
-    affected = not all(usable(ref) for ref in record["products"])
-    blocks = [block for block in record["blocks"]
-              if all(usable(ref) for ref in block["refs"]) and (block["refs"] or not affected)]
-    notes = [] if affected else list(record["notes"])
+    products = [ref for ref in record["products"] if usable(ref)]
+    blocks = readable_blocks(record["blocks"], record["products"], usable)
+    notes = list(record["notes"]) if products == record["products"] else []
+    if file_usable is not None:
+        reviewed = [block for block in blocks if all(file_usable(page) for page in block.get("file_pages", []))]
+        if len(reviewed) != len(blocks):
+            blocks, notes = reviewed, ["用于作答的文件页当前不可读，相应内容未提供。"]
     if not record["products"] and touched:
         return [], [], notes
-    return blocks, [ref for ref in record["products"] if usable(ref)], notes
+    return blocks, products, notes
+
+
+def readable_blocks(blocks: list[dict], products: list[str], usable) -> list[dict]:
+    """按当前依赖保留可读块。结果失效时，共同依赖未知的无引用块一并收回。"""
+    affected = not all(usable(ref) for ref in products)
+    return [block for block in blocks if all(usable(ref) for ref in block["refs"]) and (block["refs"] or not affected)]
+
+
+def _legacy_independent_formats(blocks, views, candidate, delivery_items, notes, confirmed) -> set[tuple[str, str]]:
+    """Recover legacy formats supported by the saved review and format records."""
+    reviewed_refs, reviewed_blocks, aliases = set(), {}, {}
+    for block in blocks:
+        if block.get("action") in ("keep", "limit"):
+            reviewed_refs.update(block["refs"])
+            reviewed_blocks[block["id"]] = set(block["refs"])
+            for cite, ref in zip(block["cites"], block["refs"]):
+                aliases.setdefault(cite, set()).add(ref)
+    declared = {item["id"]: item for item in candidate.get("items") or [] if item["kind"] == "file"}
+    missing = {}
+    delivered = {}
+    for item in delivery_items:
+        original = declared.get(item["id"])
+        if item["kind"] != "file" or not original or not original.get("ref") or original.get("format") != item.get("format"):
+            continue
+        if item["state"] == "missing":
+            missing.setdefault((original["ref"], item["format"]), []).append(item)
+        elif item["state"] == "delivered" and (
+                not original.get("block") or item["ref"] in reviewed_blocks.get(original["block"], ())):
+            delivered.setdefault((item["ref"], item["format"]), {})[item["id"]] = original["ref"]
+
+    allowed, candidates, technical_missing = set(), set(), set()
+    for view in views:
+        ref = view["ref"]
+        if view["kind"] != "export" or ref not in reviewed_refs:
+            continue
+        # Missing and corrupt bytes still count as originally generated formats.
+        generated = {(ref, f["format"]) for f in view["files"] if f["status"] != "failed"}
+        saved = generated & delivered.keys()
+        if not saved:
+            continue
+        identities = {ref, *(alias for pair in saved for alias in delivered[pair].values())} | {
+            cite for cite, targets in aliases.items() if targets == {ref}}
+        failures = set()
+        for file in view["files"]:
+            if file["status"] == "failed":
+                for identity in identities:
+                    for item in missing.get((identity, file["format"]), ()):
+                        if item.get("missing") == file.get("error"):
+                            failures.add((ref, file["format"]))
+                            technical_missing.add(item["id"])
+        verified = {(ref, file["format"]) for file in view["files"]
+                    if (ref, file["format"]) in saved and all(
+                        (ref, file["format"], item_id, file.get("sha256")) in confirmed
+                        for item_id in delivered[ref, file["format"]])}
+        if verified:
+            allowed.update(verified | failures)
+        if failures and saved == generated:
+            candidates.update(saved | failures)
+    # A retained result reference only suffices when the saved notes are fully explained by host failures.
+    gaps = [f"{item['label']} · {item['missing']}" for item in delivery_items
+            if item["required"] and item["id"] in technical_missing]
+    if gaps and notes == ["未完成项：\n" + "\n".join(f"- {gap}" for gap in dict.fromkeys(gaps))]:
+        allowed.update(candidates)
+    return allowed
 
 
 def _project(store, session_id: str, record: dict) -> dict:
     """公开视图只带审核状态与扣留数量，审核理由等内部记录不外露。所沿用的来源说明按实际执行回指。"""
-    cache: dict[str, tuple[str, str]] = {}
+    cache: dict[str, dict] = {}
 
     def usable(ref):
         if ref not in cache:
-            cache[ref] = availability(store, session_id, read_result(store, ref))
-        return cache[ref][0] == "available"
+            try:
+                cache[ref] = read_ref(store, session_id, ref, load=False)
+            except Unavailable:
+                cache[ref] = {"status": "missing"}
+            except Denied:
+                cache[ref] = {"status": "other_session"}
+        return cache[ref]["status"] == "available"
 
-    blocks, products, notes = kept_parts(record, usable, touched=_touched(store, session_id, record))
+    blocks, products, notes = kept_parts(record, usable, touched=not record["products"] and _touched(store, session_id, record),
+                                         file_usable=lambda page: file_page_available(store, session_id, page))
     withheld = (len(record["blocks"]) - len(blocks) + len(record["products"]) - len(products)
-                + len(record["notes"]) - len(notes))
+                + max(len(record["notes"]) - len(notes), 0))
+    states = {view["status"] for view in cache.values()}
+    if "corrupt" in states:
+        notes.append("部分登记结果的原件损坏，相应内容未显示。")
+    if "missing" in states:
+        notes.append("部分登记结果的原件缺失，相应内容未显示。")
     attempt = read_attempt(store, record["attempt_id"])
-    adopted = execution_revisions(store, record["products"])
-    for source_id, revision in ((attempt["facts"] if attempt else {}).get("descriptions") or {}).items():
-        adopted.setdefault(source_id, revision)  # 没有计算结果回指的来源（读过详情据此作答）按当时读到的修订
+    facts = attempt["facts"] if attempt else {}
+    views = [cache[ref] for ref in products]
+    for view in views:
+        view["files"] = result_files(store, view)
+        view["meta"].pop("formats", None)
+    delivery_items = facts.get("delivery_items") or []
+    candidate = facts.get("candidate") or {}
+    review = record["review"] or {}
+    allowed = {(item["ref"], item["format"]) for item in delivery_items
+               if item["kind"] == "file" and item["state"] == "delivered"}
+    scoped = review.get("file_scoped_refs")
+    legacy_unverified = False
+    if scoped is None:
+        old_file_review = (review.get("state") == "passed" and not candidate.get("body")
+                           and delivery_items and all(item["kind"] == "file" for item in delivery_items))
+        legacy_unverified = record["status"] in ("draft_empty", "review_incomplete", "stopped") or (
+            review.get("state") == "passed" and not old_file_review and bool(record["notes"])
+            and any(item["kind"] == "file" for item in delivery_items))
+        scoped = list(products) if old_file_review else []
+        if legacy_unverified:
+            scoped = [view["ref"] for view in views if view["kind"] == "export"]
+            allowed = set()
+            if record["status"] == "complete" and review.get("state") == "passed":
+                confirmed = read_legacy_file_reviews(store, record["answer_id"], review.get("call_id", ""))
+                allowed = _legacy_independent_formats(blocks, views, candidate, delivery_items, record["notes"], confirmed)
+    file_loss = False
+    for view in views:
+        if view["ref"] in scoped:
+            permitted = [file for file in view["files"] if (view["ref"], file["format"]) in allowed]
+            if legacy_unverified and any(file["status"] == "available" and file not in permitted for file in view["files"]):
+                file_loss = True
+            view["files"] = permitted
+    available_files = {view["ref"]: {file["format"] for file in view["files"] if file["status"] == "available"}
+                       for view in views}
+    visible_blocks = {block["id"] for block in blocks}
+    items = []
+    if file_loss:
+        notes.append("原答复的导出文件缺少可核对的逐项交付记录，未提供下载。")
+    for item in delivery_items:
+        ref, block = item.get("ref"), item.get("block")
+        if (ref and ref not in available_files) or (block and block not in visible_blocks):
+            continue
+        if withheld and item["state"] != "delivered":
+            continue
+        if ref and item["kind"] == "file" and item["format"] not in available_files[ref]:
+            missing = "所求文件当前不可下载。"
+            item = {**item, "state": "missing", "missing": missing}
+            if item["required"]:
+                file_loss = True
+                notes.append(f"{item['label']} · {missing}")
+        items.append(item)
+    delivery = record["delivery"]
+    if withheld or file_loss:
+        delivery = "partial" if blocks or any(item["state"] == "delivered" for item in items) or any(
+            view["kind"] != "export" or available_files[view["ref"]] for view in views) else "none"
+    adopted = execution_revisions(_answer_executions(store, session_id, products, cache))
+    for source_id, revision in (facts.get("descriptions") or {}).items():
+        adopted.setdefault(source_id, {revision: []})
     body = "\n\n".join([block["text"] for block in blocks] + notes)
     if not body and not products and (record["blocks"] or record["notes"]):
         body = REDACTED_NOTE  # 原有内容全部扣留、也没有产物可交：说明原因而不是留白
     return {"answer_id": record["answer_id"], "request_id": record["request_id"],
-            "attempt_id": record["attempt_id"], "status": record["status"], "delivery": record["delivery"],
+            "attempt_id": record["attempt_id"], "status": record["status"], "delivery": delivery,
             "created_at": record["created_at"], "body": body,
-            "blocks": blocks, "products": products, "product_views": [
-                read_ref(store, session_id, ref, load=False) for ref in products],
-            "sources": source_bindings(store, session_id, adopted),
+            "blocks": blocks, "notes": notes, "products": products, "product_views": views, "items": items,
+            "sources": source_summaries(store, session_id, adopted, adopted, overview=False),
             "review": {"state": (record["review"] or {}).get("state"),
                        "withheld": len((record["review"] or {}).get("withheld") or [])},
             "redacted": withheld > 0,
-            "citations": {cite: ref for block in record["blocks"] for cite, ref in zip(block["cites"], block["refs"])}}
+            "citations": {cite: ref for block in blocks for cite, ref in zip(block["cites"], block["refs"])}}
+
+
+def _answer_executions(store, session_id, products, known):
+    """可见产物及其父结果回指的实际执行。不同产物可来自同一次执行。"""
+    execution_ids, seen, pending = {}, set(), list(products)
+    while pending:
+        ref = pending.pop()
+        if ref in seen:
+            continue
+        seen.add(ref)
+        view = known.get(ref)
+        if view is None:
+            record = read_result(store, ref)
+            if record is None or record["session_id"] != session_id:
+                continue
+            view = {"execution_id": record["execution_id"], "parents": _parents(record)}
+        if "execution_id" not in view:
+            continue
+        execution_ids[view["execution_id"]] = None
+        pending.extend(view["parents"])
+    return [execution for identity in execution_ids if (execution := read_execution(store, identity)) is not None]
 
 
 REDACTED_NOTE = "（部分内容依赖的数据已撤销读取或不可读，未提供。）"
@@ -367,6 +649,14 @@ def _scan(store, session_id: str, rows: list[dict]):
             try:
                 if ref.startswith("source:"):
                     cache[ref] = readable(resolve_source(store, session_id, ref)["source_id"])
+                elif ref.startswith("file:"):
+                    kind, identity = split_file_ref(ref)
+                    if kind == "source":
+                        read_source_file(store, session_id, identity, text=True)
+                    elif kind == "result":
+                        read_result_file(store, session_id, f"result:{identity}", text=True)
+                    # 版本化方法资料来自程序登记，不依赖会话里的数据。
+                    cache[ref] = True
                 else:
                     cache[ref] = read_ref(store, session_id, ref, load=False)["status"] == "available"
             except KratosError:
@@ -375,7 +665,8 @@ def _scan(store, session_id: str, rows: list[dict]):
 
     def refs_of(packet: dict) -> list[str]:
         """回包所依赖的对象：结果与来源列表里的引用，以及回包顶层自己的引用（来源预览、结果页、图详情）。"""
-        refs = [item["ref"] for item in [*(packet.get("results") or []), *(packet.get("sources") or [])]
+        refs = [item["ref"] for item in [*(packet.get("results") or []), *(packet.get("sources") or []),
+                                        *(packet.get("files") or []), *(packet.get("products") or [])]
                 if isinstance(item, dict) and isinstance(item.get("ref"), str)]
         if isinstance(packet.get("ref"), str):
             refs.append(packet["ref"])
@@ -384,7 +675,7 @@ def _scan(store, session_id: str, rows: list[dict]):
     def problem(packet: dict) -> bool:
         """回包依赖的对象里有不可用的。"""
         refs = refs_of(packet)
-        if isinstance(packet.get("answer_id"), str):
+        if isinstance(packet.get("answer_id"), str) and not packet.get("redacted"):
             record = read_answer(store, packet["answer_id"])
             refs += record["products"] if record else []
         if isinstance(packet.get("card_id"), str):  # 提问的题目与选项是模型据数据写的
@@ -397,6 +688,13 @@ def _scan(store, session_id: str, rows: list[dict]):
         try:
             if ref.startswith("source:"):
                 return [resolve_source(store, session_id, ref)["source_id"]]
+            if ref.startswith("file:"):
+                kind, identity = split_file_ref(ref)
+                if kind == "source":
+                    return [identity]
+                if kind == "result":
+                    return _result_source_ids(store, session_id, f"result:{identity}")
+                return []
             record = read_result(store, ref)
             return list(record["depends"]) if record else []
         except KratosError:
@@ -428,6 +726,20 @@ def _scan(store, session_id: str, rows: list[dict]):
             if stamp:
                 exposed.append((row["seq"], stamp))
     return available, withheld, exposed
+
+
+def _result_source_ids(store, session_id: str, ref: str) -> set[str]:
+    sources, seen, pending = set(), set(), [ref]
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        record = read_result(store, current)
+        if record is not None and record["session_id"] == session_id:
+            sources.update(record["depends"])
+            pending.extend(_parents(record))
+    return sources
 
 
 def _read_before(exposed: list[tuple[int, str]], row: dict) -> bool:
@@ -502,7 +814,8 @@ def _redacted(store, session_id: str, row: dict, available, exposed) -> str | No
     record = read_request_answer(store, row["request_id"]) if row.get("request_id") else None
     if record is None or record["session_id"] != session_id:
         return None
-    kept, _, notes = kept_parts(record, available, touched=_read_before(exposed, row))
+    kept, _, notes = kept_parts(record, available, touched=_read_before(exposed, row),
+                               file_usable=lambda page: file_page_available(store, session_id, page))
     if len(kept) == len(record["blocks"]) and len(notes) == len(record["notes"]):
         return None
     body = "\n\n".join([with_refs(block["text"], dict(zip(block["cites"], block["refs"]))) for block in kept] + notes)

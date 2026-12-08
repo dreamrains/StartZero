@@ -53,7 +53,7 @@ TITLE = "本地 Python 自由计算"
 HINT = "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图"
 NOT_APPLICABLE = ("这是运行环境说明，不是可执行方法：调用时用 mode=\"python\" 且不填 method。"
                   "单列数值分布已有 describe.numeric@1。")
-ALIASES = ("自定义", "自由计算", "分组", "计数", "按天", "每日", "逐日", "逐月", "折线图", "柱状图", "散点图",
+ALIASES = ("自定义", "自由计算", "分组", "计数", "按天", "每日", "逐日", "逐月", "折线图", "柱状图", "柱图", "直方图", "散点图",
            "饼图", "图表", "差值", "相差", "派生", "python")
 ENV_HINT = f"运行环境与可用名称见 inspect(kind=\"method\", ref=\"{CONTRACT_ID}\")；输入只经 data('<输入别名>') 取得"
 EXAMPLE = {
@@ -90,8 +90,11 @@ def contract() -> dict:
             "imports": "允许 import：" + ", ".join(sorted(_worker.SAFE_MODULES)) + "；其他模块、文件与网络不可用",
             "builtins": "可用内置：" + ", ".join(builtins),
             "emit_table": "emit_table(name, frame, title='', scope='', download='csv') 登记一张表，scope 写明口径",
-            "emit_chart": "emit_chart(name, table, kind, x, y, title='', group=None) 按本次已登记的表声明图，kind 为 "
-                          + " / ".join(_worker.CHART_KINDS),
+            "emit_chart": "emit_chart(name, table, kind, x, y, title='', group=None, bin_end=None, unit='') "
+                          "table 用本次声明的表名或已登记表结果的输入别名。kind 为 "
+                          + " / ".join(_worker.CHART_KINDS) +
+                          "。histogram 使用登记好的桶下界 x、上界 bin_end 和频数 y，末桶含右端点。"
+                          "unit 写有依据的指标单位。",
             "emit_value": "emit_value(name, value, unit='', label='', scope='', parents=(), denominator=None) 登记一个"
                           "有限的 int 或 float 及其口径：parents 写所依据的表或此前已登记的值；比例另用 denominator "
                           "写作用分母的已登记值（须非零，缺失或为 0 时该比例记为缺项）；单位只写来源说明给出的，"
@@ -140,7 +143,7 @@ def environment(workdir: Path) -> dict[str, str]:
     return env
 
 
-def run_child(frames: dict[str, object], code: str, timeout: int, cancelled=None) -> dict:
+def run_child(frames: dict[str, object], code: str, timeout: int, cancelled=None, *, result_tables=()) -> dict:
     """启动一次子进程并收口。返回的 ``status`` 为 completed / failed / timeout / cancelled / protocol_error。"""
     workdir = Path(tempfile.mkdtemp(prefix="kratos-py-"))
     inputs = {}
@@ -150,7 +153,7 @@ def run_child(frames: dict[str, object], code: str, timeout: int, cancelled=None
             path = Path("inputs") / f"{name}.pickle"
             frame.to_pickle(workdir / path)
             inputs[name] = path.as_posix()
-        (workdir / "task.json").write_bytes(encode({"code": code, "inputs": inputs}))
+        (workdir / "task.json").write_bytes(encode({"code": code, "inputs": inputs, "result_tables": list(result_tables)}))
         outcome = _wait(subprocess.Popen(
             [sys.executable, "-I", "-X", "utf8", str(WORKER), str(workdir)], cwd=workdir,
             env=environment(workdir), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE),

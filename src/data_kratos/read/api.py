@@ -5,13 +5,16 @@ from __future__ import annotations
 from data_kratos.contracts.errors import KratosError, Unavailable
 from data_kratos.evidence.read_api import (answer_view, download, read_members, request_answer_view,
                                           session_answers as _session_answers)
-from data_kratos.sources.read_api import check_read_access, detail, list_sources, read_version
+from data_kratos.read._files import file_page, session_files
+from data_kratos.sources.read_api import check_read_access, inspect_version, list_sources, personal_files, preview_file_version
 from data_kratos.storage.api import read_attempt, read_card, read_events
 
 __all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
-           "read_answer", "request_answer", "session_answers", "pending_card"]
+           "read_answer", "request_answer", "session_answers", "pending_card", "personal_file_list",
+           "personal_file_preview", "file_page", "session_files"]
 
-STAGES = ("queued", "processing", "computing", "computed", "execution_failed", "awaiting_confirmation",
+STAGES = ("queued", "processing", "computing", "computed", "execution_failed", "exporting", "exported",
+          "export_partial", "export_failed", "awaiting_confirmation",
           "reviewing", "review_failed", "committed", "stopped", "cancelled", "failed", "superseded")
 
 
@@ -20,12 +23,21 @@ def session_sources(app, session_id: str) -> list[dict]:
 
 
 def source_detail(app, session_id: str, ref: str, limit: int | None = None, offset: int = 0) -> dict:
-    return detail(read_version(app.store, session_id, ref), limit, offset)
+    return inspect_version(app.store, session_id, ref, limit, offset)[0]
 
 
-def result_file(app, session_id: str, ref: str, fmt: str) -> dict:
+def personal_file_list(app) -> list[dict]:
+    return personal_files(app.store)
+
+
+def personal_file_preview(app, file_id: str, file_version_id: str, worksheet: str | None = None,
+                          limit: int = 10) -> dict:
+    return preview_file_version(app.store, file_id, file_version_id, worksheet, limit)
+
+
+def result_file(app, session_id: str, ref: str, fmt: str, answer_id: str | None = None) -> dict:
     """实际文件只经这一处授权读面取得；旧链接或文件引用只负责定位。"""
-    return download(app.store, session_id, ref, fmt)
+    return download(app.store, session_id, ref, fmt, answer_id)
 
 
 def result_view(app, session_id: str, ref: str, offset: int = 0, limit: int | None = None) -> dict:
@@ -53,6 +65,8 @@ def stage_of(attempt: dict) -> str:
         return state
     if facts.get("computing"):
         return "computing"
+    if facts.get("exporting"):
+        return "exporting"
     review = facts.get("review") or {}
     if review.get("state") == "running":
         return "reviewing"

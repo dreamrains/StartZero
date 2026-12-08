@@ -80,6 +80,10 @@
 
 核全量分组末项、非空计数与行数差异、空桶与真实零、完整周与末期不完整、重叠日历、单位未知及六源各自交付。
 
+V0.2 基础探索覆盖全部所选数值列的分布和全部所求基础分组。V0.3 联验多来源和对齐，V0.4 承接复杂时序、分组、漏斗、Cohort 及贡献分解。 [版本归属](roadmap.md#十份-prd-的功能归属) · [V02-10 设计](../design/v0.2-development-design.md#v02-03-与-v02-10-探索和两期比较)
+
+V0.3 先用代表性原问实测逐源独立分析和需要全部输入的联合分析。首条真实 SQLite＋文件链复验实际选择、范围、单位与单源失败，整版联验 AC-EDA-04 的六源和正式交付。若仍有可交付的独立业务候选，审核次数按其自身实际触发条件判定。 [多源开发与复验](../design/v0.3-development-plan.md#第三步多源交付与复现) · [审核触发](trusted-publication.md#一次审核的流程与判据)
+
 [VP 原例](../traceability/vp.md) · [CP 原例](../traceability/cp.md) · [原能力对照](../traceability/capabilities.md) · [首条链的独立预期](../design/module-design.md#71-输入与独立预期)
 
 [产品需求索引](README.md) · [原需求与能力追溯](../traceability/README.md)

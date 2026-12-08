@@ -1,6 +1,6 @@
 # 参考项目对照与设计讨论
 
-**状态：讨论稿 · 2026-12-04**
+**状态：讨论稿 · 2026-12-07 补首链后分期与已确认的语言取舍**
 
 对照 FreeHand、Pi、Codex、Kimi Code 和 PandasAI 的公开源码及配置文档，分析 Data Agent 当前设计中影响实际分析、交付和迭代的缺口。对照的对象是新项目文档及注明的旧实现路径。参考项目的行为提供设计依据，各项收益仍由 Data Agent 的真实场景验证。
 
@@ -37,6 +37,23 @@
 | 模型能力前提 | 首发先测 GLM 实际表现。可重复失败才同条件对照获准的更强模型，按实际失败阶段决定改模型、提示、工具返回还是方法供料。[模型对照](llm-client-design.md#截断恢复与模型对照) · [FreeHand 模型适用说明](https://github.com/microsoft/FreeHand#freehand) |
 
 附件第 3、6 项及第 1 项的首链部分已进入[三项建议](#已采纳的三项建议)。[版本路线图](../product/roadmap.md#已采纳的参考建议)维护各建议的版本归属和进入条件。[专项验收](first-runnable-chain.md#其他参考建议的承接)提供具体判据。
+
+首链后继续用 FreeHand 的模型档位对照提醒固定首发模型，用 PandasAI 的列语义要求检查真实表的字段、单位与粒度。Kimi Code 区分总窗口、独立输入上限及单次输出上限，V0.2 核字段实际生效。DeepSeek Harness 的可重建模型输入和 Pi 的历史投影用于交叉核对 V0.3 的设计，按本项目实际记录保调用与回包成对及授权读回。各项采用范围由本项目用例验证。 [FreeHand](https://github.com/microsoft/FreeHand#results) · [PandasAI](https://docs.pandas-ai.com/v3/semantic-layer/semantic-layer) · [Kimi Code](https://moonshotai.github.io/kimi-code/en/configuration/config-files#models) · [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md) · [Pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/compaction.md)
+
+## V0.2 复审后确认的作图与语言设计
+
+2026-12-07 确认首版业务协议取消 `language` 字段。固定网页文案由界面资源选择，LLM 结合用户原问与上下文生成分析答复、确认问题、图题和图注。此决定替代先前逐业务对象传递可选语言标签的提案。 [产品决定](../product/decisions.md#界面语言与模型答复语言)
+
+| 参考项目及公开实现 | 取舍与验收判据 |
+| --- | --- |
+| **Freehand** 在 Web／桌面外观设置提供语言选项，Web 把提交文字交给 Agent，运行时以用户消息入模。 | 采用固定界面设置与业务原问入模分开的做法。验证中文界面提交日语原问，实际主模型派发保原文及用户语言要求。 [使用说明](https://github.com/microsoft/FreeHand/blob/main/docs/usage.md#in-a-browser-and-the-desktop-app) · [Web 消息入口](https://github.com/microsoft/FreeHand/blob/main/src/freehand/server.py#L1091-L1106) · [Agent 循环](https://github.com/microsoft/FreeHand/blob/main/src/freehand/runtime/agent.py#L1542-L1565) |
+| **Pi Agent** 将普通提示组装为用户消息。仓库的 Chord 界面工具包另有按使用者渲染固定文案的资源。 | 采用通过原问和会话上下文表达语言偏好。界面切换只影响固定文案。验显式指定另一答复语言、原样读回和零分析增量。 [Pi 消息组装](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/agent-session.ts#L1935-L1944) · [Chord 固定语言资源](https://github.com/earendil-works/pi/blob/main/packages/chord/docs/tutorial/book.md) |
+| **DeepSeek Harness** Web 有独立语言资源及浏览器匹配策略，Agent 通过日志重建实际模型输入。 | V0.3 使用手动选择、浏览器匹配和英文回退。验模型派发仍只由原问及有效上下文构建，固定文案设置不进入业务协议。 [Web 语言资源](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/locale/README.md#choosing-a-language) · [Agent 架构](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md) |
+| **Data Formulator** 把表图放进 Data Thread，并维护独立的固定文案资源。它也将界面语言经 `Accept-Language` 注入 Agent 提示，用于约束图题、澄清问题和报告等文字。 | 采用图随分析解释交付和固定文案本地化。Data Kratos 的正文及图语言由原问与上下文决定，网页语言不注入提示。切换界面后核旧图、原字段、说明和实际下载沿原身份读取。 [Data Thread](https://github.com/microsoft/data-formulator#using-data-formulator) · [固定语言资源](https://github.com/microsoft/data-formulator/blob/main/src/i18n/TRANSLATION_GUIDE.md#language-detection) · [Agent 语言注入](https://github.com/microsoft/data-formulator/blob/main/docs/dev-guides/6-i18n-language-injection.md) |
+| **Kimi Code** 将固定本地化资源放在渲染端，确认类面板把实际选择转成 SDK 结果。 | 固定按钮和题面原文分别渲染。通过原卡与稳定选项身份恢复，验异语自由回复的原文、待答重送一次消费和确认时零新增审核。 [渲染端边界](https://github.com/MoonshotAI/kimi-code/blob/main/AGENTS.md) · [确认面板接线](https://github.com/MoonshotAI/kimi-code/blob/main/apps/kimi-code/AGENTS.md) |
+| **PandasAI** 把查询交给模型生成代码，再执行并解析真实结果。自然语言图表沿同一聊天入口。 | 采用模型选方法、图种与解释，宿主核实际执行、文件和正式引用。用等义问法及明确要图、主动图、撤回图对照实际值和交付覆盖。 [查询和执行](https://github.com/sinaptik-ai/pandas-ai/blob/main/pandasai/agent/base.py#L247-L268) · [图表用例](https://github.com/sinaptik-ai/pandas-ai#visualize-charts) |
+
+比较范围为公开实现及文档。验收以本项目实际入口为准。V0.2 重点核原问、卡、审材、图文和文件，V0.3 验固定 Web UI 切换。一致的业务证据和产物可用性以独立复算、实际送审关系和可打开的文件为准。 [V0.2 实现与验收](v0.2-development-design.md#开放语言实现与验收方案) · [客户端验收](../product/clients-and-artifacts.md#验收与追溯)
 
 ## 下一轮适合先决定的问题
 

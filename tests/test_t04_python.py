@@ -47,9 +47,9 @@ def pid_alive(pid: int) -> bool:
 
 
 def test_default_entry_executes_local_python_and_registers(app):
-    assert analysis.modes() == ("method", "python"), "工具声明与运行能力一致"
+    assert analysis.modes() == ("method", "python", "export"), "工具声明与运行能力一致"
     session = orders(app)
-    # 设计情景：先从来源详情确认“每行一笔订单，金额为实付元”，派生值的单位“笔”在行粒度里有依据
+    # 行粒度和金额列单位分别作为实际采用的说明，订单计数的单位仍可按用户口径写入正文。
     confirm_source_description(app, session, "source:orders:v1", 0, {
         "grain": "每行一笔订单", "columns": {"amount": {"meaning": "实付金额", "unit": "元"}}})
     app.transport.steps[:] = [run_python(),
@@ -58,14 +58,15 @@ def test_default_entry_executes_local_python_and_registers(app):
     result = submit_request(app, session, "每行是一笔订单。给我每日订单笔数的表和折线图。")
     assert (result["state"], result["executions"]) == ("committed", 1)
     assert app.transport.sent[0]["body"]["tools"][1]["function"]["parameters"]["properties"]["mode"]["enum"] == [
-        "method", "python"]
+        "method", "python", "export"]
     run = packet(app.transport.sent, 1, "c1")
     assert (run["status"], run["mode"]) == ("completed", "python")
     stdout, table, chart, value = run["results"]
     assert (table["kind"], table["product_ref"], table["preview"]) == ("table", "p1", [
         ["2026-01-05", 2], ["2026-01-06", 1], ["2026-01-07", 2], ["2026-01-08", 1]])
     assert (chart["kind"], chart["data_ref"], chart["product_ref"]) == ("chart", table["ref"], "p2")
-    assert (value["kind"], value["value"], value["unit"], value["label"]) == ("value", 1, "笔", "1 月 7 日比 6 日多的订单笔数")
+    assert (value["kind"], value["value"], value["unit"], value["label"]) == ("value", 1, "", "1 月 7 日比 6 日多的订单笔数")
+    assert value["unit_declared"] == "笔"
     assert "not_executed" not in run and "failed" not in run
 
     execution = read_execution(app.store, run["execution_id"])

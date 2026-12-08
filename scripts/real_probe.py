@@ -1,8 +1,8 @@
 """真实模型探针：沿正常应用接口提交一张表，记录每次物理派发、工具回包、用量、审核依据与正式答复身份。
 
-用法：uv run python scripts/real_probe.py --legacy-env <旧 .env> --out <报告路径> [--question ...]
+用法：uv run python scripts/real_probe.py --env-file <项目 .env> --out <报告路径> [--question ...]
       [--upload <CSV>] [--description <来源说明 JSON>] [--follow-up <续问>]
-显式开发来源只读取 MODEL_ID、API_BASE、API_KEY；报告不含凭据。默认上传合成订单；真实表的报告只保存在本地。
+配置沿应用的项目文件、进程环境和已保存连接优先级。默认上传合成订单；真实表的报告只保存在本地。
 """
 
 from __future__ import annotations
@@ -30,19 +30,20 @@ PYTHON_QUESTION = "每行是一笔订单。按天统计订单笔数，给我一�
 ORDERS = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "orders.csv"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None, *, transport=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--legacy-env", type=Path, required=True)
+    parser.add_argument("--env-file", type=Path, help="显式使用本项目模型配置文件")
+    parser.add_argument("--config-dir", type=Path, help="已保存的本项目连接目录")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--question", default=QUESTION)
     parser.add_argument("--workdir", type=Path, default=None, help="默认用一次性临时目录，不写入用户配置")
     parser.add_argument("--upload", type=Path, default=ORDERS, help="上传的表（CSV），默认是合成订单")
     parser.add_argument("--description", type=Path, default=None, help="提问前确认的来源说明（JSON：grain、columns）")
     parser.add_argument("--follow-up", default=None, help="首问完成后在同一会话里的续问，用来核冷读零重算")
-    options = parser.parse_args()
+    options = parser.parse_args(argv)
 
     root = options.workdir or Path(tempfile.mkdtemp(prefix="data-kratos-probe-"))
-    app = create_app(root / "data", root / "config", legacy_env=options.legacy_env)
+    app = create_app(root / "data", options.config_dir, env_file=options.env_file, transport=transport)
     config = app.config()
     from data_kratos.runtime.api import confirm_source_description, open_session, upload_source
 

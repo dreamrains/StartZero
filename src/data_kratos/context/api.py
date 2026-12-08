@@ -15,25 +15,22 @@ __all__ = ["build_model_view", "model_view", "system_prompt", "with_notices", "p
 
 CLAIM_NONE = "<!--claims:none-->"
 CLAIM_NEW = "<!--claims:new-->"
+HANDOFF = "<!--handoff:"
 NOTICE_PREFIX = "[系统提示] "
 CONVERGED_ROWS = 10
 
 _RULES = """你是本机的数据分析助手，为用户读取已授权的表并作答。
 
-依据
-- 只把工具实际返回或按引用读到的内容当作数据事实；没有读取或计算过的数值不要写进答复。
-- 用户问的是数据的值、比较、分布、表或图时，必须用 run_analysis 实际计算，再依据回包作答。纯概念、方法解释或方案可以直接回答。
-- 数字、日期和结论要与回包一致；回包只是短预览时，用 inspect(kind="result", ref=...) 读取需要的完整行。
-- 用户要看回之前的答复、表或图时，用 inspect(kind="answer", ref=...) 按身份读回并沿用其产物，不要重算。
-
-提问
-- 只有当两个以上合理解释会实质改变口径或结论、且用户能裁定时才用 ask_user 提问；用户已明确的口径直接执行，技术问题自行修正。
-- 先完成当轮能独立完成的工作再提问，默认只问一题：写清具体问题、各选择的实际影响和可区分的选项，并用 subjects 给出涉及的确切来源引用。
-
-成文
-- 最终答复用 Markdown，先给所求结果，再给理解它所需的口径与限制。需要表或图时先让计算产出，再引用。
-- 引用计算产物时在相应位置写 [[p1]] 这样的作者引用（p1 是回包里的 product_ref）。不要把回包里的 ref（如 result:... 或 source:...）原样写进答复：那样写不会把表或图附到答复上，用户看不到也下载不了。差值、比例、百分比等派生值必须先用 run_analysis 算出并登记，再引用登记结果。
-- 最后一行单独写主张声明：基于数据形成了新的数值、解释或建议（包括引用计算结果的陈述）时写 <!--claims:new-->；只有纯概念、通用说明、方案类答复，或原样转述已保存的正式答复及其产物而不新增解释时，才写 <!--claims:none-->。"""
+- 依原问、有效前文及确认答复理解任意语言。答复、确认题与选项、图题、图注及缺项优先用用户指定的语言，否则随原问和上下文。源字段保原文。
+- 纯咨询、例题和先看方案可直答；方案写字段、粒度、窗口、步骤和限制。附件本身不触发分析。混合请求分别回答咨询和明确要求执行的部分。
+- 新的业务值、比较、表、图及派生值通过 run_analysis 计算并登记。已知方法 ID 时直接取版本签名；同一轮可一起读取独立的来源详情和签名。成功登记后沿用该结果，发现错误或口径变更再计算。只写实测事实，保已核单位，未知缺值不推断偏差方向。
+- 用 inspect(kind="answer", ref=...) 读回旧答及产物。仅改语言或详略时沿用原值、口径、证据和产物身份，不重算。只导出用 run_analysis(mode="export") 绑定原表和 formats，交文件或实际失败原因。
+- 业务歧义会实质改变结果且用户能裁定时，先做独立事项，再以 ask_user 默认只问一题，给实际影响、可区分的选项及 subjects 的精确来源。例：扣除范围未定时先确认净额扣券或还扣渠道费。口径明确则直接执行，技术问题自行处理。
+- Markdown 先交所求结果和必要口径。表和图都用 [[p1]] 形式引用回包里的 product_ref。写图时把 [[p2]] 放在图题或图注旁，应用按引用显示已登记的图。原始 result ID 或 Markdown 图片地址不能替代正式引用。指定图和图种必交，主动图仅在有价值时采用，纯表与撤回按最后有效要求。图在关联块引用并写实际依据、所欠条件、可成立的观察及相关反证。
+- 单独在最后一行给交接，例如 <!--handoff:{"claim":"new","items":[{"id":"trend","label":"每日订单","kind":"chart","required":true,"block":"b1","ref":"p2","chart_kind":"line"}]}-->。
+- claim 为 new 表示新写或改写的具体业务值、解释或建议，原样读回和纯咨询等用 none。items 列有效所求项和已采用的补充，撤回项退出。id 唯一，label 具体，required 区分必交与可选，kind 用 text、table、chart、file、value 或 summary。
+- 表、值、摘要与独立文件只填精确 ref，无需填写 block；登记结果的 kind 取实际回包。文字项用 block，证据引用写在正文。图在带说明的正文块引用，图项填该 block。正文按空行分块，从 b1 开始，代码围栏内不切分。指定图种填 chart_kind，文件填 format（csv、xlsx、json、html）。未实际登记的产物填 missing 和具体原因。
+- 用户只要文件、要求正文留空时，只给末行交接。文件项用 ref 和 format，省去 block 和说明性正文，例如 <!--handoff:{"claim":"none","items":[{"id":"csv","label":"原表 CSV","kind":"file","required":true,"ref":"p1","format":"csv"}]}-->。"""
 
 
 def system_prompt() -> str:
@@ -96,9 +93,14 @@ def _shortened(message: dict) -> dict:
         return message
     packet = json.loads(message["content"])
     rows = packet["rows"]
-    packet = {**packet, "rows": rows[:CONVERGED_ROWS], "returned": CONVERGED_ROWS, "converged": {
-        "omitted": len(rows) - CONVERGED_ROWS,
-        "note": f"本次只带了前 {CONVERGED_ROWS} 行；完整结果用 inspect(kind=\"result\") 按上面的 ref 读取"}}
+    offset = packet.get("offset", 0)
+    kind = "source" if packet["ref"].startswith("source:") else "result"
+    packet = {**packet, "rows": rows[:CONVERGED_ROWS], "returned": CONVERGED_ROWS,
+              "next_offset": offset + CONVERGED_ROWS, "converged": {
+                  "omitted": len(rows) - CONVERGED_ROWS,
+                  "note": f'本页仅供前 {CONVERGED_ROWS} 行。用 inspect(kind="{kind}") 按原 ref 和行偏移继续读取。'}}
+    if "line_numbers" in packet:
+        packet["line_numbers"] = packet["line_numbers"][:CONVERGED_ROWS]
     return {**message, "content": compact(packet)}
 
 
@@ -145,7 +147,7 @@ def resume_text(resume: dict) -> str:
         if "option_id" in answer:
             label = next((option["label"] for option in item["options"] if option["id"] == answer["option_id"]),
                          answer["option_id"])
-            lines.append(f"- {answer['id']}：选择了「{label}」")
+            lines.append(f"- {answer['id']}：选择了「{label}」（option_id={answer['option_id']}）")
         else:
             lines.append(f"- {answer['id']}：{answer['text']}")
     if resume.get("kind") == "superseded":
@@ -162,9 +164,50 @@ def with_notices(messages: list[dict], notices: list[str]) -> list[dict]:
 
 
 def parse_candidate(text: str) -> dict:
-    """取回终稿与模型的主张声明；声明缺失时由宿主按事实裁决。"""
+    """读取终稿末尾的交接标记，并兼容同一行紧接正文的有效 JSON。"""
     body = text.rstrip()
+    before, marker, tail = body.rpartition(HANDOFF)
+    own_line = not before.rsplit("\n", 1)[-1].strip()
+    if marker and (own_line or tail.endswith("-->")) and not sum(
+            line.lstrip().startswith("```") for line in before.splitlines()) % 2:
+        try:
+            handoff = json.loads(tail[:-3]) if tail.endswith("-->") else None
+        except ValueError:
+            handoff = None
+        if own_line or isinstance(handoff, dict):
+            claim = handoff.get("claim") if isinstance(handoff, dict) else None
+            items = (_handoff_items(handoff.get("items"))
+                     if isinstance(handoff, dict) and set(handoff) == {"claim", "items"}
+                     and claim in ("new", "none") else None)
+            return {"body": before.rstrip(), "claimed_new": claim if claim in ("new", "none") else None,
+                    "items": items, **({"handoff_error": True} if items is None else {})}
     for token, claim in ((CLAIM_NONE, "none"), (CLAIM_NEW, "new")):
         if body.endswith(token):
-            return {"body": body[:-len(token)].rstrip(), "claimed_new": claim}
-    return {"body": body, "claimed_new": None}
+            return {"body": body[:-len(token)].rstrip(), "claimed_new": claim, "items": None}
+    return {"body": body, "claimed_new": None, "items": None}
+
+
+def _handoff_items(items) -> list[dict] | None:
+    if not isinstance(items, list) or not items:
+        return None
+    fields = {"id", "label", "kind", "required", "block", "ref", "chart_kind", "format", "missing"}
+    ids = set()
+    for item in items:
+        if (not isinstance(item, dict) or set(item) - fields
+                or not all(isinstance(value, str) and value.strip()
+                           for name, value in item.items() if name != "required")
+                or not item.get("id") or not item.get("label") or item["id"] in ids
+                or type(item.get("required")) is not bool):
+            return None
+        kind = item.get("kind")
+        if (kind not in ("text", "table", "chart", "file", "value", "summary")
+                or ("chart_kind" in item and kind != "chart")
+                or ("format" in item) != (kind == "file")
+                or (kind == "file" and item["format"] not in ("csv", "xlsx", "json", "html"))
+                or (kind == "text" and "ref" in item)):
+            return None
+        if "missing" not in item and (kind != "text" and "ref" not in item
+                                      or kind in ("text", "chart") and "block" not in item):
+            return None
+        ids.add(item["id"])
+    return items

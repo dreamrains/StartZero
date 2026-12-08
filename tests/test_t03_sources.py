@@ -3,11 +3,10 @@
 import sqlite3
 import threading
 
-import httpx
 import pytest
 
 from data_kratos.clients.web import Web
-from conftest import FIXTURES
+from conftest import admitted_client, FIXTURES
 from data_kratos.contracts.errors import Conflict, Denied, Invalid, Unavailable
 from data_kratos.read.api import session_sources, source_detail
 from data_kratos.runtime.api import (confirm_source_description, open_session, replace_source_version,
@@ -132,24 +131,25 @@ def test_revoke_denies_only_that_version(app):
 
 
 def test_web_upload_detail_and_description(app):
-    server, port = Web(app).listen(0)
+    server, _ = Web(app).listen(0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{port}"
+    client = admitted_client(server)
     try:
-        session = httpx.post(f"{base}/api/sessions").json()["session_id"]
-        ticket = httpx.post(f"{base}/api/sessions/{session}/sources?filename=orders.csv",
+        session = client.post("/api/sessions").json()["session_id"]
+        ticket = client.post(f"/api/sessions/{session}/sources?filename=orders.csv",
                             content=FIXTURES.joinpath("orders.csv").read_bytes()).json()
         assert ticket["ref"] == "source:orders:v1"
-        assert httpx.get(f"{base}/api/sessions/{session}/sources").json()[0]["row_count"] == 6
-        detail = httpx.get(f"{base}/api/sessions/{session}/sources/source:orders?v=x").json()
+        assert client.get(f"/api/sessions/{session}/sources").json()[0]["row_count"] == 6
+        detail = client.get(f"/api/sessions/{session}/sources/source:orders?v=x").json()
         assert detail["returned"] == 6 and detail["ref"] == "source:orders:v1"
-        assert httpx.get(f"{base}/api/sessions/{session}/sources/source:orders?limit=51").status_code == 400
-        saved = httpx.post(f"{base}/api/sessions/{session}/sources/source:orders:v1/description",
+        assert client.get(f"/api/sessions/{session}/sources/source:orders?limit=51").status_code == 400
+        saved = client.post(f"/api/sessions/{session}/sources/source:orders:v1/description",
                            json={"expected_revision": 0, **FORM})
         assert saved.status_code == 200 and saved.json()["revision"] == 1
-        assert httpx.get(f"{base}/api/sessions/{session}/sources/source:orders").json()["description"]["revision"] == 1
-        assert httpx.post(f"{base}/api/sessions/{session}/sources/source:orders:v1/description",
+        assert client.get(f"/api/sessions/{session}/sources/source:orders").json()["description"]["revision"] == 1
+        assert client.post(f"/api/sessions/{session}/sources/source:orders:v1/description",
                           json={"expected_revision": 0, **FORM}).status_code == 409
     finally:
+        client.close()
         server.shutdown()
         server.server_close()

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+TABLE_JSON_FORMAT = "data-kratos.table@1"
+
 
 def compact(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))

@@ -8,24 +8,26 @@ ALL = None
 
 SOURCE_OPS = {"write_source_version", "read_pointer", "read_source_version", "read_source",
               "list_session_sources", "write_source_authorization", "read_source_authorization",
-              "write_source_description", "read_source_description", "put_artifact", "get_artifact"}
+              "write_source_description", "read_source_description", "put_artifact", "get_artifact", "get_artifact_text",
+              "migrate_source_files", "read_file_version", "list_personal_files",
+              "write_source_import", "read_source_import", "finish_source_import"}
 
 STORAGE_OPS = {
     "app": {"Store"},
     "runtime": {"Store", "create_session", "count_sessions", "write_request", "read_request",
                 "list_requests", "put_artifact",
-                "write_attempt", "open_attempt", "read_attempt", "update_attempt", "request_attempts",
+                "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
                 "append_history", "read_history", "append_event", "read_events",
-                "write_model_call", "list_model_calls", "commit_answer", "read_request_answer",
-                "write_card", "read_card", "find_card", "answer_card", "supersede_card", "cancel_card",
-                "read_source_description", "read_source"},
-    "read": {"read_attempt", "read_events", "read_answer", "read_request_answer", "read_history", "read_card"},
+                "write_model_call", "list_model_calls", "count_model_calls", "commit_answer", "read_request_answer",
+                "write_card", "read_card", "find_card", "answer_card", "supersede_card", "cancel_card"},
+    "read": {"read_attempt", "read_events", "read_answer", "read_request_answer", "read_history", "read_card",
+             "snapshot_session_files"},
     "context": {"read_history", "session_cards"},
     "sources": SOURCE_OPS,
-    "evidence": {"put_artifact", "get_artifact", "register_execution_result", "read_execution",
+    "evidence": {"put_artifact", "get_artifact", "get_artifact_text", "register_execution_result", "read_execution",
                  "read_result", "list_attempt_results", "read_answer", "read_request_answer",
                  "list_session_answers", "read_card", "read_attempt", "read_source", "read_source_description",
-                 "read_source_authorization", "read_history"},
+                 "read_source_authorization", "read_history", "read_legacy_file_reviews"},
 }
 
 PUBLIC_ENTRIES = {
@@ -39,6 +41,7 @@ ALLOWED = {
             "contracts": ALL, "clients.web": ALL},
     "clients": {"runtime.api": ALL, "read.api": ALL, "contracts": ALL},
     "runtime": {"sources.api": ALL, "sources.read_api": ALL, "analysis.api": ALL,
+                "read.api": {"file_page", "session_files"},
                 "evidence.read_api": ALL, "publication.api": ALL, "context.api": ALL,
                 "llm.api": ALL, "storage.api": STORAGE_OPS["runtime"], "contracts": ALL},
     "context": {"sources.read_api": ALL, "evidence.read_api": ALL,

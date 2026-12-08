@@ -106,20 +106,23 @@ def test_invalid_calls_are_rejected_before_any_execution(app):
 
 
 def test_catalog_signature_and_search():
-    assert catalog() == [{"id": "describe.numeric@1", "title": "描述数值分布",
+    hints = catalog()
+    assert hints[:2] == [{"id": "describe.numeric@1", "title": "描述数值分布",
                           "hint": "按项目口径汇报数值分布、有效数、缺失及分位数"},
-                         {"id": "python@1", "title": "本地 Python 自由计算",
-                          "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图"}]
+                         {"id": "compare.periods@1", "title": "两期合计比较",
+                          "hint": "比较同一表两个闭自然日窗口的可加指标合计、差和相对变化"}]
+    assert hints[-1] == {"id": "python@1", "title": "本地 Python 自由计算",
+                         "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图"}
     full = signature("describe.numeric@1")
     assert set(full["params"]) == {"input", "column"} and full["example"]["method"] == "describe.numeric@1"
     assert full["unknown_rule"] and full["not_applicable"] and "q25" in full["result_shape"]
-    assert signature("describe.numeric@2") is None
+    assert signature("describe.numeric@9") is None
     assert search_methods("describe.numeric@1")[0]["matched_by"] == ["精确 ID"]
     assert "同义名「中位数」" in search_methods("中位数怎么算")[0]["matched_by"]
     assert "适用场景" in search_methods("有效数")[0]["matched_by"]
     assert search_methods("zzz_unrelated_topic")[0]["matched_by"] == ["没有匹配的标准方法，可用默认入口"]
     assert "同义名「折线图」" in search_methods("画折线图")[0]["matched_by"]
-    assert modes() == ("method", "python"), "默认入口同时提供登记方法和本地 Python"
+    assert modes() == ("method", "python", "export"), "沿现有入口提供登记方法、本地 Python 和导出"
 
 
 def test_python_contract_describes_the_real_executor():
