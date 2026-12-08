@@ -23,8 +23,8 @@ MEMBER_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 MAX_CELLS = 200_000
 MAX_MEMBER_BYTES = 8_000_000
 MAX_STDOUT = 64_000
-CHART_KINDS = ("line", "bar", "scatter", "pie")
-DOWNLOADS = ("csv",)
+CHART_KINDS = ("line", "bar", "histogram", "scatter", "pie")
+DOWNLOADS = ("csv", "xlsx", "json")
 SAFE_MODULES = {"pandas": pd, "numpy": np, "datetime": datetime, "math": math, "statistics": statistics,
                 "decimal": __import__("decimal"), "fractions": __import__("fractions"),
                 "calendar": __import__("calendar"), "json": json}
@@ -54,6 +54,15 @@ def jsonable(frame: pd.DataFrame) -> tuple[list[str], list[list]]:
     return columns, [[_cell(value) for value in row] for row in values.itertuples(index=False, name=None)]
 
 
+def datetime_columns(frame):
+    found = {}
+    for name, values in frame.items():
+        kind = pd.api.types.infer_dtype(values, skipna=True)
+        if kind in ("datetime64", "datetime", "date"):
+            found[str(name)] = "date" if kind == "date" else "datetime"
+    return found
+
+
 def _numeric_column(rows: list[list], index: int) -> bool:
     cells = [row[index] for row in rows if row[index] is not None]
     return bool(cells) and all(type(cell) in (int, float) for cell in cells)
@@ -66,6 +75,7 @@ class Task:
         task = json.loads((workdir / "task.json").read_text("utf-8"))
         self.code = task["code"]
         self.frames = {name: pd.read_pickle(workdir / path) for name, path in task["inputs"].items()}
+        self.result_tables = set(task.get("result_tables", []))
         self.members: list[dict] = []
         self.failed: list[dict] = []
         self.reads: list[str] = []
@@ -104,7 +114,7 @@ class Task:
         self.members.append(member)
         return member
 
-    def emit_table(self, name, frame, download=DOWNLOADS, title="", scope=""):
+    def emit_table(self, name, frame, download="csv", title="", scope=""):
         member = self._claim(name, "table")
         if not isinstance(frame, pd.DataFrame):
             raise MemberError("emit_table 需要 DataFrame")
@@ -118,27 +128,55 @@ class Task:
                             if type(cell) is float and not math.isfinite(cell)})
         if unbounded:  # 非有限值不是可核的观测：该表不登记，同次其他产物不受影响
             raise MemberError(f"表含非有限数值（inf 或 nan），列：{', '.join(unbounded)}；请先处理为缺失或筛选后再登记")
-        member.update(columns=columns, rows=rows, row_count=len(rows), download=list(download),
+        temporal = datetime_columns(frame)
+        member.update(columns=columns, rows=rows, row_count=len(rows), download=list(dict.fromkeys(download)),
                       title=str(title or name), scope=str(scope or ""))
+        if temporal:
+            member["column_types"] = temporal
         if len(json.dumps(member, ensure_ascii=False, default=str).encode("utf-8")) > MAX_MEMBER_BYTES:
             raise MemberError("表原件超过 8MB，请先聚合或筛选")
 
-    def emit_chart(self, name, table, kind, x, y, title="", group=None):
+    def emit_chart(self, name, table, kind, x, y, title="", group=None, bin_end=None, unit=""):
         member = self._claim(name, "chart")
-        source = self._table(table)
+        if isinstance(table, str) and table in self.result_tables and not self._declared(table, "table"):
+            columns, rows = jsonable(self.frames[table])
+            source = {"columns": columns, "rows": rows}
+        else:
+            source = self._table(table)
         if kind not in CHART_KINDS:
             raise MemberError(f"图种只支持 {CHART_KINDS}")
-        needed = [x, y] + ([group] if group else [])
+        if kind == "histogram":
+            if group is not None or bin_end is None or len({str(x), str(y), str(bin_end)}) != 3:
+                raise MemberError("直方图须声明不同的桶下界 x、桶上界 bin_end 和频数 y")
+        elif bin_end is not None:
+            raise MemberError("bin_end 只用于分布直方图")
+        needed = [x, y] + ([group] if group is not None else []) + ([bin_end] if bin_end is not None else [])
         missing = [axis for axis in needed if axis not in source["columns"]]
         if missing:
             raise MemberError(f"列不在表 {table} 中：{', '.join(map(str, missing))}")
+        if any(isinstance(row[source["columns"].index(x)], (dict, list)) for row in source["rows"]):
+            raise MemberError("图的 x 轴须为标量列")
         if not _numeric_column(source["rows"], source["columns"].index(y)):
             raise MemberError(f"图的 y 轴 {y!r} 须为数值列（缺失以外的单元格都是数值）")
-        member.update(table=table, title=str(title or name),
-                      chart={"kind": kind, "x": x, "y": y, **({"group": group} if group else {})})
+        if kind == "pie" and any(row[source["columns"].index(y)] is None for row in source["rows"]):
+            raise MemberError("有未知组时不能登记完整饼图")
+        if group is not None and any(isinstance(row[source["columns"].index(group)], (dict, list))
+                                     for row in source["rows"]):
+            raise MemberError("分组列须为标量")
+        if kind == "histogram":
+            start, end, count = [source["columns"].index(axis) for axis in (x, bin_end, y)]
+            previous = None
+            for row in source["rows"]:
+                lo, hi, n = row[start], row[end], row[count]
+                if (not all(type(value) in (int, float) and math.isfinite(value) for value in (lo, hi, n))
+                        or lo >= hi or n < 0 or int(n) != n or (previous is not None and lo != previous)):
+                    raise MemberError("直方图的登记桶须连续递增，频数须为非负整数")
+                previous = hi
+        member.update(table=table, title=str(title or name), unit=str(unit or ""),
+                      chart={"kind": kind, "x": x, "y": y, **({"group": group} if group is not None else {}),
+                             **({"bin_end": bin_end} if bin_end is not None else {})})
 
     def emit_value(self, name, value, unit="", label="", scope="", parents=(), denominator=None):
-        member = self._claim(name, "value")
         if denominator is not None:  # 比例的必要分母：须是此前已登记的非零值，缺失或为零时该比例未知
             try:
                 base = self._value(denominator)
@@ -146,7 +184,6 @@ class Task:
                 raise MemberError(f"分母不可用（{error}），比例未知") from None
             if base["value"] == 0:
                 raise MemberError(f"分母 {denominator!r} 为 0，比例未知，未登记")
-            member["denominator"] = denominator
         if type(value) not in (int, float) or not math.isfinite(value):
             raise MemberError("emit_value 只接受有限的 int 或 float（布尔、缺失、文本不算数值）；"
                               "结果为 inf 或 nan 时该值未知，未登记")
@@ -154,8 +191,11 @@ class Task:
         for parent in parents:
             if parent not in self.frames and not self._declared(parent, "table", "value"):
                 raise MemberError(f"父依据 {parent!r} 须是本次已声明的表、此前已登记的值或已绑定的输入")
+        member = self._claim(name, "value")
         member.update(value=value, unit=str(unit or ""), label=str(label or name), scope=str(scope or ""),
                       parents=parents)
+        if denominator is not None:
+            member["denominator"] = denominator
 
 
 def _guarded(task, emit):
@@ -168,7 +208,11 @@ def _guarded(task, emit):
         except MemberError as error:
             del task.members[before:]
             name = args[0] if args else kwargs.get("name")
-            task.failed.append({"name": name, "message": str(error)})
+            chart = emit.__name__ == "emit_chart"
+            if chart and not isinstance(name, str):
+                name = repr(name)[:64]
+            task.failed.append({"name": name, "message": str(error),
+                                **({"kind": "chart"} if chart else {})})
             return None
     return wrapper
 

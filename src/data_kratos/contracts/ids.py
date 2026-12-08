@@ -5,7 +5,8 @@ from __future__ import annotations
 import secrets
 
 _PREFIX = {"session": "sess", "request": "req", "attempt": "att", "call": "call", "source": "src",
-           "execution": "exec", "answer": "ans", "card": "card"}
+           "execution": "exec", "answer": "ans", "card": "card", "file": "file", "file_version": "fv",
+           "source_import": "imp"}
 
 
 def new_id(kind: str) -> str:

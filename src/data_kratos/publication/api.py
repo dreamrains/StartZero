@@ -2,30 +2,41 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import json
 import re
 
-from data_kratos.contracts.citations import citations
+from data_kratos.contracts.citations import citations, marker_values, replace_citations, replace_markers
 from data_kratos.contracts.errors import KratosError
-from data_kratos.evidence.read_api import (attempt_results, execution_revisions, read_execution, read_members,
-                                           read_ref, source_preview, source_refs, source_summaries)
+from data_kratos.evidence.read_api import (attempt_results, execution_revisions, file_page_available, file_page_sources, read_execution,
+                                           read_members, read_ref, readable_blocks, result_files, source_preview, source_refs,
+                                           source_summaries)
 
 __all__ = ["prepare_candidate", "review_messages", "parse_verdict", "apply_verdict", "direct_delivery",
-           "product_only", "compose", "source_dependencies", "REVIEW_SYSTEM", "NO_REVIEW"]
+           "product_only", "compose", "resolve_delivery", "handoff_feedback", "align_handoff", "REVIEW_SYSTEM", "NO_REVIEW"]
 
 REVIEW_SYSTEM = """你是数据分析答复的审核模型。对照原问、候选答复的分块内容和证据，逐块裁决。
+结合原问、有效确认、候选原文和所求项核对实际业务交付。限定、补正和具体缺项沿候选及用户指定的语言表达。只核本次供给，无工具、补算、制图、独立翻译或重新询问。
 证据都是本轮实际执行并登记的结果，或是此前已发布、本轮按原身份明确复用的结果及其父依赖。
 证据里没有的数值、已证因果或收益不能写成已确认事实；与证据冲突的陈述必须处理。
 每项证据带 sources（它实际依赖的源版）和 parents（父结果）。未选入候选的证据可能改变结论，须一并核对。
-表只给了部分行：profile 是各列的非空数和数值列的最小、最大值，rows 是首部行、候选谈到的行和最值所在的行。
-sources 是这些源版的概况；其中的 description 是本次分析实际采用的已确认说明及其修订，口径以它为准。
+表的 profile 是各列的非空数和数值列的最小、最大值。rows 按登记的读取范围、适用的表首和最值行供给；omitted 是未供给的行数。
+summary_only 表示候选没有精确引用，只提供本轮登记摘要与实际读过的页。只能核这些材料直接支持的主张，证据不足时限定原段或写具体缺项。
+file_page 是本轮实际读取的文件字符区间，offset 含端点、end_offset 不含端点。只核该页内容能够支持的陈述。
+sources 是这些源版的概况；其中的 description 是本次分析实际采用的已确认说明及其修订。同一源版有多套修订时，按 execution_ids 分别核每次执行的口径。
+原问或确认回复中明确给出的单位按用户口径核对，可在正文注明出处。unit_declared 是模型申报值，空 unit 表示产物没有已核的列单位。
 executions 是产生这些证据的实际执行：limits 是方法或样本的适用限制；failed 是声明失败、没有登记的结果。
+parameter_rejections 是宿主在执行前拒绝的实际工具调用，可核对参数错误及未执行的说明。
 每块给出一个 action：
 - keep：数值、来源、方法和结论与证据及原问一致。
 - limit：内容有价值但表述过强或超出证据。在 text 里基于已有证据原位改写，保留成立的限定内容，并就近写明缺少的支持或适用条件。改写时沿用证据短号，不要引入新数值。
 - remove：数值或来源错误、无依据的已证因果或收益、引用了不存在的产物。
-用户要求的每一项，证据能支持的必须保留；算不出、缺数据或登记失败的，在 missing 里各用一句话说明具体缺项。
+对照原问和有效修订核 items。证据能支持的所求项必须保留；算不出、缺数据、登记失败或漏报的所求项，在 missing 里各用一句话说明具体缺项。不要补写终稿交接字段。
+按原问核实际表、图和文件。正文里的「见附件」或原始结果定位符没有建立正式引用。所求产物已有适格证据且可与该段准确对应时，在同次 limit 改写中用它的 [E数字] 关联；缺适格产物或无法绑定时写入 missing。无关的试作失败不写入 missing。
+candidate 中带 file 的审查项对应 items 中的具体文件。按原问逐项核对 ref 的来源、处理和 format，沿该审查项的 id 给 keep 或 remove；只认可符合原问的实际文件。正文的 keep 只裁决正文，同一结果的不同文件格式分别裁决。缺项在 missing 中说明。文件项不会生成正文。
 已核事实、带明确限制的有用洞察和通用说明可以保留。候选里的 [E数字] 对应同号证据。
+同次审核核对探索图、图旁说明和关联正文。图的数据与计算可核但归因不足时，保留图及原证据短号，写明来源口径、所欠条件和可成立的观察。若已有反证，就近披露。原问要求确定原因而证据不够时明确列为缺项。
+分组计数只支持总差对应哪些组。如果正文把组别差值写成已证实的业务原因（例如依据两期笔数断言「下降由该渠道造成」），保留实际分组差值，并在同一处写明证据能否确定原因。
 confirmation 若给出，是宿主本轮向用户发出的确认卡及用户的答复，它确定本次请求采用的口径，与原问同等有效：
 口径与用户答复一致的陈述按已确认处理，不要因为原问本身没有写明而改弱或列为缺项；它不是数据证据，数值仍须有证据支持。
 
@@ -33,20 +44,28 @@ confirmation 若给出，是宿主本轮向用户发出的确认卡及用户的�
 {"verdicts": [{"id": "b1", "action": "keep", "reason": "简短理由", "text": ""}], "missing": ["具体缺项"]}
 verdicts 必须覆盖每一个候选块；action 为 limit 时 text 不能为空。"""
 
-AUDIT_ROWS = 30  # 被引表固定给出的首部行；候选实际谈到的行和最值行不受此限
-MATCHED_ROWS = 30
+AUDIT_ROWS = 30  # 被引表固定给出的首部行；实际读到的行和最值行按各自规则取材
 EXTREME_ROWS = 20
 ACTIONS = ("keep", "limit", "remove")
 UNREADABLE = "引用的产物不存在或当前不可读"
 NO_REVIEW = {"state": "none", "call_id": None}
 PRODUCTS = ("table", "chart", "value", "summary")
-NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+HISTORY_REF = re.compile(r"(?<!\[)\[(result:[^\[\]\s]+)\](?!\])")
+EVIDENCE_REF = re.compile(r"\[E\d+\]")
+CHART_IMAGE_ALIAS = re.compile(r"^!\[([^\[\]\r\n]*)\]\((p[0-9]+)\)[ \t]*(?=\r?$)")
+FILE_PAGE_GAP = "用于作答的文件页当前不可读，相应内容未提供。"
+FILE_HANDOFF_GAP = "导出文件未完成有效交接，未提供下载。"
+FILE_REVIEW_GAP = "本次审核未明确保留该文件。"
+
+
+def _file_page_key(page: dict) -> tuple:
+    return tuple(page[key] for key in ("ref", "sha256", "offset", "returned_chars"))
 
 
 def _blocks(body: str) -> list[str]:
     """按空行成块；代码围栏内不拆分，控制声明不成块。"""
     blocks, current, fence = [], [], False
-    for line in re.sub(r"<!--claims:\w+-->", "", body).splitlines():
+    for line in body.splitlines():
         if line.lstrip().startswith("```"):
             fence = not fence
         if not line.strip() and not fence:
@@ -60,91 +79,179 @@ def _blocks(body: str) -> list[str]:
     return [block for block in blocks if block]
 
 
-def prepare_candidate(store, session_id: str, attempt: dict) -> dict:
+def handoff_feedback(candidate: dict) -> str:
+    """定位已提交交接的结构偏差。"""
+    return _check_handoff(candidate, align=False)[1]
+
+
+def align_handoff(candidate: dict) -> tuple[dict, str]:
+    """按作者给出的精确引用对齐图的标记和交接位置。"""
+    return _check_handoff(candidate, align=True)
+
+
+def _check_handoff(candidate: dict, *, align: bool, ref_aliases: dict | None = None) -> tuple[dict, str]:
+    if candidate.get("handoff_error"):
+        return candidate, "末行交接字段不符合合同。文字项只填 block；登记品用 ref，图种和文件格式沿相应字段。"
+    if not candidate.get("items"):
+        return candidate, ""
+    ref_aliases = ref_aliases or {}
+    if align:
+        body = candidate["body"]
+        chart_aliases = {ref_aliases.get(item["ref"], item["ref"]) for item in candidate["items"]
+                         if item["kind"] == "chart" and "ref" in item and "missing" not in item}
+        if chart_aliases:
+            images = Counter()
+
+            def collect(match):
+                images[match[2]] += 1
+                return match[0]
+
+            replace_markers(body, CHART_IMAGE_ALIAS, collect)
+            unique = {alias for alias, count in images.items() if count == 1}
+            convertible = (unique & chart_aliases) - set(citations(body))
+            if convertible:
+                body = replace_markers(body, CHART_IMAGE_ALIAS, lambda match: (
+                    f"{match[1]} [[{match[2]}]]".lstrip() if match[2] in convertible else match[0]))
+                candidate = {**candidate, "body": body}
+    blocks = {f"b{index}": set(citations(text)) | set(marker_values(text, HISTORY_REF))
+              for index, text in enumerate(_blocks(candidate["body"]), 1)}
+    feedback, items = [], []
+    for item in candidate["items"]:
+        block, ref = item.get("block"), item.get("ref")
+        aliases = {ref, ref_aliases.get(ref)} if item["kind"] in PRODUCTS else {ref}
+        if block and ref and not aliases.intersection(blocks.get(block, ())):
+            found = [key for key, refs in blocks.items() if aliases.intersection(refs)]
+            if align and len(found) == 1 and "missing" not in item:
+                item = {**item, "block": found[0]}
+            elif align and found and item["kind"] in ("table", "value", "summary") and "missing" not in item:
+                # 独立结果的精确引用已在正文；重复引用无需再指定展示段。
+                item = {key: value for key, value in item.items() if key != "block"}
+            elif found:
+                feedback.append(f"项 {item['id']} 指向 {block}，正文中的 {ref} 实际出现在 {'、'.join(found)}。")
+            elif item["kind"] == "file" and "missing" not in item:
+                feedback.append(f"文件项 {item['id']} 指向 {block}，该块没有 {ref} 的正式引用。"
+                                "如按原问独立交文件，省略 block；原问要求正文留空时只给末行交接。")
+        items.append(item)
+    return {**candidate, "items": items}, " ".join(feedback)
+
+
+def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple | list = ()) -> dict:
     """展开候选：成块、解析作者引用，核对每个引用的登记身份与可用状态，并列出审核所需的证据。
 
     作者引用先对应本轮登记的产物；原样读回旧答时沿用旧答里的引用，按其原引用对应到旧产物。
     证据是本轮登记的可用产物，加上候选明确引用的旧产物及其父依赖；只浏览而未引用的旧结果不算。
-    候选没有写任何引用时，按它谈到的数值、名称和行数找出支撑结论的实际计算，同一执行的结果一并供给。
+    候选漏引时只供本轮登记摘要和实际读取证据。
     """
     candidate = attempt["facts"].get("candidate") or {"body": "", "claimed_new": None}
     late = set(attempt["facts"].get("late_results") or [])  # 整轮时限用尽后才登记的结果没有正式入口
     own = {item["product_ref"]: item for item in attempt_results(store, session_id, attempt["attempt_id"])
            if item["product_ref"] and item["ref"] not in late}
+    if any(item["kind"] in PRODUCTS and item.get("ref", "").startswith("result:") and item.get("block")
+           for item in candidate.get("items") or []):
+        # 同一登记结果可用长 ID 交接、用短号引正文。身份映射沿已有可读结果，不另读登记表。
+        aliases = {view["ref"]: cite for cite, view in own.items() if view["status"] == "available"}
+        candidate, _ = _check_handoff(candidate, align=True, ref_aliases=aliases)
     carried = attempt["facts"].get("carried") or {}
     reused = _reused(store, session_id, attempt["facts"].get("reused") or [], own)
     by_ref = {view["ref"]: view for view in reused}
+    body, historical = _history_cites(candidate["body"], own, carried, by_ref)
+    facts = attempt["facts"]
+    seen_pages = facts.get("file_pages", [])
+    checked_pages = {_file_page_key(page) for page in file_pages}
     blocks = []
-    for index, text in enumerate(_blocks(candidate["body"])):
+    for index, text in enumerate(_blocks(body)):
         cites = citations(text)
         refs = []
         for cite in cites:
-            view = own.get(cite) or by_ref.get(carried.get(cite))
+            view = own.get(cite) or by_ref.get(historical.get(cite))
             refs.append(view["ref"] if view is not None else None)
-        blocks.append({"id": f"b{index + 1}", "text": text, "cites": cites, "refs": refs})
+        blocks.append({"id": f"b{index + 1}", "text": text, "cites": cites, "refs": refs,
+                       # A result citation does not establish which reads supplied the surrounding prose.
+                       **({"file_pages": seen_pages} if seen_pages else {})})
     status = {view["ref"]: view["status"] for view in (*own.values(), *reused)}
-    resolve = {cite: by_ref[ref]["ref"] for cite, ref in carried.items()
+    resolve = {cite: ref for cite, ref in historical.items()
                if ref in by_ref and by_ref[ref]["status"] == "available"}
     resolve.update({key: view["ref"] for key, view in own.items()})
     broken = [block["id"] for block in blocks
               if any(ref is None or status[ref] != "available" for ref in block["refs"])]
-    talk = "\n".join(block["text"] for block in blocks)
-    cited = {cite for block in blocks for cite in block["cites"]}
+    lost = [block["id"] for block in blocks if any(_file_page_key(page) not in checked_pages
+                                                  for page in block.get("file_pages", []))]
+    broken.extend(block_id for block_id in lost if block_id not in broken)
+    surviving = [block for block in blocks if block["id"] not in broken]
+    cited = {cite for block in surviving for cite in block["cites"]}
+    cited_refs = {ref for block in surviving for ref in block["refs"]}
+    views = {view["ref"]: view for view in (*own.values(), *reused)}
+    items = candidate.get("items")
+    named = set()
+    if items is not None:
+        items = [dict(item) for item in items]
+        for item in items:
+            if "ref" in item:
+                ref = resolve.get(item["ref"], item["ref"])
+                if ref in views:
+                    item["ref"] = ref
+                    actual_kind = views[ref]["kind"]
+                    if {item["kind"], actual_kind} == {"value", "summary"}:
+                        item["kind"] = actual_kind
+                    named.add(ref)
+    summary_only = not cited_refs
     # 本轮登记的产物：被引的（``used`` 记它是否作为审核依据），以及与依据同源、同父结果而可能改变结论的
-    evidence = [{"reused": False, "key": key, "view": view, "cited": key in cited, "used": key in cited}
+    evidence = [{"reused": False, "key": key, "view": view, "cited": key in cited,
+                 "used": key in cited or summary_only or view["ref"] in named}
                 for key, view in own.items() if view["status"] == "available"]
-    if talk and not any(block["refs"] for block in blocks):  # 漏写引用：按候选实际谈到的内容找支撑它的计算
-        named = _named_executions(store, session_id, [item["view"] for item in evidence], talk)
-        for item in evidence:
-            item["used"] = named is None or item["view"]["execution_id"] in named
-    cited_refs = {ref for block in blocks for ref in block["refs"]}
-    old = [view for view in reused if view["ref"] in cited_refs]
+    old = [view for view in reused if view["ref"] in cited_refs or view["ref"] in named]
     lineage = {dep for item in evidence if item["used"] for dep in item["view"]["depends"]}
     lineage |= {parent for item in evidence if item["used"] for parent in item["view"]["parents"]}
     evidence = [item for item in evidence if item["used"] or _related(item["view"], lineage)]
-    for view in _with_parents(store, session_id, old):  # 明确复用的旧产物及其父依赖
-        if view["status"] == "available":
+    parents = _with_parents(store, session_id, [item["view"] for item in evidence] + old)
+    included = {item["view"]["ref"] for item in evidence}
+    for view in parents:  # 当前证据、明确复用的旧产物及其父依赖
+        if view["status"] == "available" and view["ref"] not in included:
             evidence.append({"reused": True, "key": view["ref"], "view": view, "cited": view["ref"] in cited_refs})
     for number, item in enumerate(evidence, 1):
         item["number"] = number
         if not item["reused"]:
             item["cites"] = [item["key"]]
         else:  # 旧结果只把候选沿原答引用用到它的那些作者引用归到自己名下
-            item["cites"] = [cite for cite, target in carried.items()
+            item["cites"] = [cite for cite, target in historical.items()
                              if item["cited"] and target == item["view"]["ref"]]
-    facts = attempt["facts"]
+        if not item["cites"]:
+            cite = next(f"p{index}" for index in range(1, len(resolve) + len(cited) + 2)
+                        if f"p{index}" not in resolve and f"p{index}" not in cited)
+            resolve[cite] = item["view"]["ref"]
+            item["cites"] = [cite]
+    exports = [view for view in own.values() if view["kind"] == "export" and view["status"] == "available"]
     return {
-        "blocks": blocks, "products": own, "reused": reused, "evidence": evidence, "broken_blocks": broken,
-        "resolve": resolve,
+        "blocks": blocks, "products": own, "evidence": evidence, "broken_blocks": broken,
+        "resolve": resolve, "exports": exports, "items": items, "views": views,
+        "file_only": bool(not blocks and items and all(item["kind"] == "file" for item in items)),
+        "file_pages": file_pages, "file_pages_lost": bool(lost), "summary_only": summary_only,
         "deliverable": any(view["status"] == "available" for view in own.values()),
         "needs_audit": bool(facts["data_seen"] or candidate.get("claimed_new") == "new"
-                            or any(cite in own for block in blocks for cite in block["cites"])),
+                            or any(cite in own and own[cite]["kind"] in PRODUCTS for block in blocks for cite in block["cites"])),
         "truncated": bool(candidate.get("truncated"))}
+
+
+def _history_cites(body: str, own: dict, carried: dict, by_ref: dict) -> tuple[str, dict]:
+    """按已读回的精确结果身份还原历史标记，避开本轮作者短号。"""
+    historical = {cite: ref for cite, ref in carried.items() if cite not in own}
+    aliases = {ref: cite for cite, ref in historical.items()}
+    occupied = {*own, *carried, *citations(body)}
+    next_id = 1
+    for ref in marker_values(body, HISTORY_REF):
+        if ref not in aliases:
+            while f"p{next_id}" in occupied:
+                next_id += 1
+            cite = aliases[ref] = f"p{next_id}"
+            next_id += 1
+            if ref in by_ref:
+                historical[cite] = ref
+    return replace_markers(body, HISTORY_REF, lambda match: f"[[{aliases[match[1]]}]]"), historical
 
 
 def _related(view: dict, lineage: set) -> bool:
     """未选入候选的本轮产物，与候选所用证据同源版或同父结果时可能关系到结论。"""
-    return bool((set(view["depends"]) | set(view["parents"])) & lineage)
-
-
-def _named_executions(store, session_id: str, views: list[dict], talk: str) -> set | None:
-    """候选没有写引用时，找出它谈到的本轮结果所在的执行；一处都没有命中时返回 None，即无法判断，全部相关。"""
-    wanted = _numbers_in(talk)
-    found = {view["execution_id"] for view in views if _talked_about(store, session_id, view, talk, wanted)}
-    return found or None
-
-
-def _talked_about(store, session_id: str, view: dict, talk: str, wanted: set) -> bool:
-    """候选是否谈到这一结果：点了它的名称，写了它的数值或这张表的行数，或点名了表里的文本。"""
-    meta = view["meta"]
-    title = meta.get("title") or meta.get("label")
-    if title and title in talk:
-        return True
-    if view["kind"] == "value":
-        return type(meta.get("value")) in (int, float) and meta["value"] in wanted
-    if view["kind"] == "table":
-        return view["row_count"] in wanted or any(_named(row, talk) for row in read_members(store, session_id, view["ref"])["rows"])
-    return False
+    return bool(({view["ref"], *view["depends"], *view["parents"]}) & lineage)
 
 
 def _with_parents(store, session_id: str, views: list[dict]) -> list[dict]:
@@ -182,23 +289,30 @@ def _reused(store, session_id: str, refs: list[str], own: dict) -> list[dict]:
 def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> list[dict]:
     """审核输入：原问、完整候选与相关证据，每项带实际源版和父依据。
 
-    表按需要供料：被引的表给首部行，并按候选谈到的数值、文本和各数值列的最值补入实际所在行；
-    未引的表只给列概况与命中的行。来源说明按本次分析实际采用的修订给出。
+    表在已绑定的证据范围内给实际读过的行页和确定性摘要。来源说明按本次采用的修订给出。
     """
     evidence, numbers = [], {}
-    talk = "\n".join(block["text"] for block in prepared["blocks"])
+    result_pages = attempt["facts"].get("result_pages", [])
     sources = source_refs(store, {dep for item in prepared["evidence"] for dep in item["view"]["depends"]})
     for item in prepared["evidence"]:
         view, meta = item["view"], item["view"]["meta"]
         for cite in item["cites"]:
             numbers[cite] = f"E{item['number']}"
-        entry = {"id": f"E{item['number']}", "kind": view["kind"], "cited": item["cited"],
+        entry = {"id": f"E{item['number']}", "ref": view["ref"], "kind": view["kind"], "cited": item["cited"],
                  "title": meta.get("title") or meta.get("label") or view["ref"],
                  "sources": [sources[dep] for dep in view["depends"] if dep in sources], "parents": list(view["parents"])}
         if item["reused"]:
             entry["reused"] = "此前已发布的结果，本轮按原身份读回" if item["cited"] else "所复用旧结果的父依据"
+        if prepared["summary_only"]:
+            entry["summary_only"] = True
         if view["kind"] == "table":
-            evidence.append({**entry, **_table_evidence(store, session_id, view, talk, item["cited"])})
+            pages = [page for page in result_pages if page["ref"] == view["ref"]]
+            if prepared["summary_only"]:
+                pages = _read_result_pages(store, session_id, view["ref"], pages)
+                evidence.append({**entry, "columns": view["columns"], "row_count": view["row_count"],
+                                 "scope": view["scope"], **({"pages": pages} if pages else {})})
+            else:
+                evidence.append({**entry, **_table_evidence(store, session_id, view, pages, item["cited"])})
         elif view["kind"] == "value":
             entry.update(label=meta.get("label"), value=meta.get("value"), unit=meta.get("unit"), scope=meta.get("scope"),
                          **({"unit_declared": meta["unit_declared"]} if meta.get("unit_declared") else {}),
@@ -211,22 +325,53 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
         elif view["kind"] == "chart":
             entry.update(chart=meta.get("chart"), data_ref=meta.get("data_ref"))
             evidence.append(entry)
+        elif view["kind"] == "export":
+            entry.update(parent_ref=meta["parent_ref"], formats=list(meta["formats"].values()))
+            evidence.append(entry)
     evidence += _preview_evidence(store, session_id, attempt, len(evidence))  # 据来源预览作答时，审核要能核对那些行值
-    candidate = [{"id": block["id"], "text": re.sub(r"\[\[(p\d+)\]\]", lambda m: f"[{numbers.get(m.group(1), '?')}]", block["text"])}
+    for page in prepared["file_pages"]:
+        refs = source_refs(store, file_page_sources(store, session_id, page["ref"]))
+        sources.update(refs)
+        evidence.append({"id": f"E{len(evidence) + 1}", "kind": "file_page", "cited": False,
+                         "title": page["path"], "sources": list(refs.values()),
+                         **{key: page[key] for key in ("ref", "sha256", "offset", "end_offset", "content")}})
+    candidate = [{"id": block["id"], "text": replace_citations(block["text"], lambda m: f"[{numbers.get(m.group(1), '?')}]")}
                  for block in prepared["blocks"] if block["id"] not in prepared["broken_blocks"]]
+    candidate.extend({"id": f"b{index}", "text": item["label"],
+                      "file": {key: item[key] for key in ("id", "ref", "format", "missing") if key in item}}
+                     for index, item in _file_subjects(prepared))
     # 来源概况只给证据实际依赖的源版，以及本轮读过详情、据此作答的来源
     relevant = set(sources) | set(attempt["facts"].get("inspected") or [])
-    adopted = execution_revisions(store, [item["view"]["ref"] for item in prepared["evidence"]])
-    for source_id, revision in (attempt["facts"].get("descriptions") or {}).items():
-        adopted.setdefault(source_id, revision)  # 没有计算结果回指的来源按本次读到的修订
-    summaries = source_summaries(store, session_id, relevant, adopted)
-    executions = [_execution_limits(read_execution(store, execution_id)) for execution_id in dict.fromkeys(
+    executions = [read_execution(store, execution_id) for execution_id in dict.fromkeys(
         item["view"]["execution_id"] for item in prepared["evidence"])]
+    adopted = execution_revisions(executions)
+    for source_id, revision in (attempt["facts"].get("descriptions") or {}).items():
+        adopted.setdefault(source_id, {revision: []})  # 没有计算结果回指的来源按本次读到的修订
+    summaries = source_summaries(store, session_id, relevant, adopted)
     basis = {"question": attempt["question"], "candidate": candidate, "evidence": evidence, "citations": numbers,
-             **({"sources": summaries} if summaries else {}), **({"executions": executions} if executions else {}),
+             "items": prepared["items"], "claim": (attempt["facts"].get("candidate") or {}).get("claimed_new"),
+             **({"sources": summaries} if summaries else {}),
+             **({"executions": [_execution_limits(execution) for execution in executions]} if executions else {}),
+             **({"parameter_rejections": attempt["facts"]["parameter_rejections"]}
+                if attempt["facts"].get("parameter_rejections") else {}),
              **({"confirmation": _confirmation(attempt)} if attempt["facts"].get("resume") else {})}
     return [{"role": "system", "content": REVIEW_SYSTEM},
             {"role": "user", "content": json.dumps(basis, ensure_ascii=False)}]
+
+
+def _read_result_pages(store, session_id: str, ref: str, recorded: list[dict]) -> list[dict]:
+    if not recorded:
+        return []
+    try:
+        rows = read_members(store, session_id, ref)["rows"]
+    except KratosError:
+        return []
+    pages = []
+    for fact in recorded:
+        start, limit = fact["offset"], fact["limit"]
+        end = None if limit is None else start + limit
+        pages.append({"offset": start, "rows": rows[start:end]})
+    return pages
 
 
 def _preview_evidence(store, session_id: str, attempt: dict, number: int) -> list[dict]:
@@ -236,84 +381,61 @@ def _preview_evidence(store, session_id: str, attempt: dict, number: int) -> lis
     """
     found = []
     for page in attempt["facts"].get("previews") or []:
+        offset = page.get("offset", 0)
         try:
-            preview = source_preview(store, session_id, page["source_id"], page["limit"])
+            preview = source_preview(store, session_id, page["source_id"], page["limit"], offset)
         except KratosError:
             continue
         number += 1
-        found.append({"id": f"E{number}", "kind": "preview", "cited": False, "title": f"{preview['name']} 的前 {len(preview['rows'])} 行",
+        found.append({"id": f"E{number}", "kind": "preview", "cited": False, "title": f"{preview['name']} 的来源预览",
                       "sources": [preview["ref"]], "parents": [], "columns": preview["columns"], "rows": preview["rows"],
-                      "row_count": preview["row_count"], "offset": 0})
+                      "row_count": preview["row_count"], "offset": offset})
     return found
 
 
-def _table_evidence(store, session_id: str, view: dict, talk: str, cited: bool) -> dict:
-    """一张表的审核供料：列概况，以及首部行（被引时）、候选点名的行、候选谈到的行和各数值列最值所在的行，保持原顺序。
-
-    候选点名的行先占名额：重复出现的小数字不能把它们挤出审核。
-    """
+def _table_evidence(store, session_id: str, view: dict, recorded: list[dict], cited: bool) -> dict:
+    """相关小表给全量，其余按实际读取范围、被引首部和数值最值行供给。"""
     full = read_members(store, session_id, view["ref"])
     columns, rows = full["columns"], full["rows"]
-    wanted = _numbers_in(talk)
-    head = set(range(min(AUDIT_ROWS, len(rows)))) if cited else set()
-    named = [index for index, row in enumerate(rows) if _named(row, talk)]
-    numbered = [index for index, row in enumerate(rows) if _numbered(row, wanted)]
-    matched = []
-    for index in [*named, *numbered]:
-        if len(matched) >= MATCHED_ROWS:
-            break
-        if index not in head and index not in matched:
-            matched.append(index)
-    matched.sort()
-    extremes = sorted(_extremes(columns, rows) - head - set(matched))[:EXTREME_ROWS]
-    page = sorted(head | set(matched) | set(extremes))
+    head = set(range(min(AUDIT_ROWS, len(rows)))) if cited or len(rows) <= AUDIT_ROWS else set()
+    read = set()
+    for fact in recorded:
+        start, limit = fact["offset"], fact["limit"]
+        end = len(rows) if limit is None else min(len(rows), start + limit)
+        read.update(range(start, end))
+    read.difference_update(head)
+    profile, extreme_rows = _table_profile(columns, rows)
+    extremes = sorted(extreme_rows - head - read)[:EXTREME_ROWS]
+    page = sorted(head | read | set(extremes))
     return {"columns": columns, "row_count": view["row_count"], "scope": view.get("scope"),
-            "profile": _profile(columns, rows),
+            "profile": profile,
             "rows": [dict(zip(columns, rows[index])) for index in page],
-            "sampled": {"head": len(head), "matched": len(matched), "extremes": len(extremes)},
+            "sampled": {"head": len(head), "read": len(read), "extremes": len(extremes)},
             "omitted": max(view["row_count"] - len(page), 0)}
 
 
-def _named(row: list, talk: str) -> bool:
-    """候选写到了这一行的文本（如日期、编号）。"""
-    return any(isinstance(cell, str) and len(cell) >= 2 and cell in talk for cell in row)
-
-
-def _numbered(row: list, wanted: set) -> bool:
-    """候选写到了这一行的数值。"""
-    return any(type(cell) in (int, float) and cell in wanted for cell in row)
-
-
-def _numbers_in(text: str) -> set:
-    found = set()
-    for token in NUMBER.findall(text):
-        try:
-            found.add(float(token.replace(",", "")))
-        except ValueError:
-            continue
-    return found
-
-
-def _extremes(columns: list[str], rows: list[list]) -> set[int]:
-    """各数值列最小值、最大值所在的行；常数列没有最值可谈。"""
-    found = set()
-    for index in range(len(columns)):
-        filled = [(row[index], position) for position, row in enumerate(rows) if type(row[index]) in (int, float)]
-        if filled and any(value != filled[0][0] for value, _ in filled):
-            found.add(min(filled, key=lambda pair: pair[0])[1])
-            found.add(max(filled, key=lambda pair: pair[0])[1])
-    return found
-
-
-def _profile(columns: list[str], rows: list[list]) -> dict:
-    """各列的非空数；全是数值的列另给最小值与最大值。"""
-    profile = {}
+def _table_profile(columns: list[str], rows: list[list]) -> tuple[dict, set[int]]:
+    """一次统计各列非空数、纯数值列范围，以及最值首次出现的行。"""
+    profile, extremes = {}, set()
     for index, column in enumerate(columns):
-        cells = [row[index] for row in rows if row[index] is not None]
-        numbers = [cell for cell in cells if type(cell) in (int, float)]
-        profile[column] = {"non_null": len(cells), **(
-            {"min": min(numbers), "max": max(numbers)} if cells and len(numbers) == len(cells) else {})}
-    return profile
+        non_null, numeric = 0, 0
+        low, high = None, None
+        for position, row in enumerate(rows):
+            cell = row[index]
+            non_null += cell is not None
+            if type(cell) in (int, float):
+                numeric += 1
+                if low is None or cell < low[0]:
+                    low = (cell, position)
+                if high is None or cell > high[0]:
+                    high = (cell, position)
+        profile[column] = {"non_null": non_null}
+        if low is not None and high is not None:
+            if numeric == non_null:
+                profile[column].update(min=low[0], max=high[0])
+            if low[0] != high[0]:
+                extremes.update((low[1], high[1]))
+    return profile, extremes
 
 
 def _execution_limits(execution: dict) -> dict:
@@ -329,13 +451,11 @@ def _execution_limits(execution: dict) -> dict:
 def _confirmation(attempt: dict) -> dict:
     """确认卡恢复的尝试：卡上的问题与用户答复。选了选项记选项原文，自由回复记用户原话。"""
     resume = attempt["facts"]["resume"]
-    labels = {option["id"]: option["label"] for question in resume["questions"] for option in question["options"]}
-    replies = [{"id": item["id"], "choice": labels[item["option_id"]]} if "option_id" in item
-               else {"id": item["id"], "text": item["text"]} for item in resume["reply"]["answers"]]
-    confirmation = {"questions": [{"id": item["id"], "question": item["question"],
-                                   "options": [labels[option["id"]] for option in item["options"]]}
-                                  for item in resume["questions"]],
-                    "reply": replies}
+    labels = {(question["id"], option["id"]): option["label"]
+              for question in resume["questions"] for option in question["options"]}
+    replies = [{**item, "choice": labels[item["id"], item["option_id"]]} if "option_id" in item else item
+               for item in resume["reply"]["answers"]]
+    confirmation = {"card_id": resume["card_id"], "questions": resume["questions"], "reply": replies}
     if resume.get("kind") == "superseded":
         confirmation["note"] = "卡绑定的来源已换到当前版本，用户选择按当前版本继续"
     return confirmation
@@ -350,22 +470,17 @@ def parse_verdict(text: str) -> dict | None:
     start = text.find("{")
     if start < 0:
         return None
-    depth = 0
-    for index in range(start, len(text)):
-        depth += text[index] == "{"
-        depth -= text[index] == "}"
-        if depth == 0:
-            try:
-                verdict = json.loads(text[start:index + 1])
-            except ValueError:
-                return None
-            return verdict if _shaped(verdict) else None
-    return None
+    try:
+        verdict, _ = json.JSONDecoder().raw_decode(text[start:])
+    except ValueError:
+        return None
+    return verdict if _shaped(verdict) else None
 
 
 def _shaped(verdict) -> bool:
     def usable(item) -> bool:
-        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+        if (not isinstance(item, dict) or set(item) - {"id", "action", "reason", "text"}
+                or not isinstance(item.get("id"), str) or not item["id"].strip()):
             return False
         if item.get("action") not in ACTIONS or not isinstance(item.get("reason"), str) or not item["reason"].strip():
             return False
@@ -373,7 +488,8 @@ def _shaped(verdict) -> bool:
             return False
         return item["action"] != "limit" or bool(item["text"].strip())
 
-    if not isinstance(verdict, dict) or not isinstance(verdict.get("verdicts"), list):
+    if (not isinstance(verdict, dict) or set(verdict) - {"verdicts", "missing"}
+            or not isinstance(verdict.get("verdicts"), list)):
         return False
     if not all(usable(item) for item in verdict["verdicts"]):
         return False
@@ -388,13 +504,24 @@ def _key(block_id: str) -> str:
     return block_id.strip().lower().lstrip("b")
 
 
+def _file_subjects(prepared: dict):
+    files = (item for item in prepared["items"] or [] if item["kind"] == "file")
+    return enumerate(files, len(prepared["blocks"]) + 1)
+
+
 def apply_verdict(prepared: dict, verdict: dict) -> dict | None:
     """把裁决映射回实际引用。坏引用只扣留依赖它的块；有任何块缺裁决时整体视为不可用。"""
     rulings = {_key(item["id"]): item for item in verdict["verdicts"]}
-    back = {f"[E{item['number']}]": f"[{item['view']['ref']}]" if item["reused"] else f"[[{item['key']}]]"
-            for item in prepared["evidence"]}
+    back = {f"[E{item['number']}]": f"[[{item['cites'][0]}]]" for item in prepared["evidence"] if item["cites"]}
     kept, withheld = [], []
     gaps = [note[:300] for note in verdict.get("missing") or [] if note.strip()]
+    files = {}
+    for index, item in _file_subjects(prepared):
+        ruling = rulings.get(str(index))
+        if not ruling or ruling["action"] == "limit":
+            files[item["id"]] = FILE_REVIEW_GAP
+        else:
+            files[item["id"]] = None if ruling["action"] == "keep" else ruling["reason"][:300]
     for block in prepared["blocks"]:
         if block["id"] in prepared["broken_blocks"]:  # 坏引用块不送审，按实际原因扣留，不需要裁决
             withheld.append({"id": block["id"], "reason": UNREADABLE})
@@ -404,7 +531,7 @@ def apply_verdict(prepared: dict, verdict: dict) -> dict | None:
             return None
         action, reason = ruling["action"].strip().lower(), ruling["reason"][:300]
         if action == "limit":
-            limited = _restore(ruling["text"].strip(), back, prepared["resolve"])
+            limited = _restore(ruling["text"].strip(), back)
             if limited:
                 cites = citations(limited)  # 改写后的正文以它自己仍成立的引用为准
                 block = {**block, "text": limited, "cites": cites,
@@ -412,23 +539,22 @@ def apply_verdict(prepared: dict, verdict: dict) -> dict | None:
             else:
                 action = "remove"
         if action in ("keep", "limit"):
-            kept.append({"id": block["id"], "text": block["text"], "cites": block["cites"],
-                         "refs": block["refs"], "action": action})
+            kept.append({**block, "action": action})
         else:
             withheld.append({"id": block["id"], "reason": reason})
-    return {"blocks": kept, "withheld": withheld, "gaps": gaps[:20]}
+    return {"blocks": kept, "withheld": withheld, "gaps": gaps[:20], "file_rulings": files}
 
 
-def _restore(text: str, back: dict, resolve: dict) -> str:
+def _restore(text: str, back: dict) -> str:
     """审核改写里的证据短号换回作者引用或实际结果引用；不成立的作者引用不留标记。"""
-    text = re.sub(r"\[E[^\]]*\]", lambda m: back.get(m.group(0), ""), text)
-    return re.sub(r"\[\[(p\d+)\]\]", lambda m: m.group(0) if m.group(1) in resolve else "", text)
+    allowed = set(back.values())
+    text = replace_citations(text, lambda m: m.group(0) if m.group(0) in allowed else "")
+    return replace_markers(text, EVIDENCE_REF, lambda m: back.get(m.group(0), ""))
 
 
 def direct_delivery(prepared: dict) -> dict:
     """直答：不经审核，但引用不存在的块同样不进正式答复。"""
-    kept = [{"id": block["id"], "text": block["text"], "cites": block["cites"],
-             "refs": [ref for ref in block["refs"] if ref], "action": "keep"}
+    kept = [{**block, "refs": [ref for ref in block["refs"] if ref], "action": "keep"}
             for block in prepared["blocks"] if block["id"] not in prepared["broken_blocks"]]
     withheld = [{"id": block_id, "reason": UNREADABLE} for block_id in prepared["broken_blocks"]]
     return {"blocks": kept, "withheld": withheld, "gaps": []}
@@ -440,37 +566,188 @@ def product_only(prepared: dict, note: str) -> dict:
             "gaps": [], "note": note}
 
 
-def compose(delivery: dict, prepared: dict, status: str, review: dict) -> dict:
+def compose(store, delivery: dict, prepared: dict, status: str, review: dict) -> dict:
     """可提交组成：保留块、它们实际引用的产物、具名缺项与已知扣留。"""
-    own = [view["ref"] for view in prepared["products"].values() if view["status"] == "available"]
+    reviewed = status == "complete" and review["state"] == "passed"
+    blocks = delivery["blocks"]
+    own = [view["ref"] for view in prepared["products"].values()
+           if view["status"] == "available" and view["kind"] != "export" and (not reviewed or view["kind"] != "chart")]
     notes = [delivery["note"]] if delivery.get("note") else []
-    if delivery["blocks"]:
-        refs = []
-        for block in delivery["blocks"]:
-            refs += [ref for ref in block["refs"] if ref not in refs]
-        if delivery["withheld"]:
-            notes.append(f"（有 {len(delivery['withheld'])} 段内容经核对未保留。）")
-    else:
+    refs = list(dict.fromkeys(ref for block in blocks for ref in block["refs"]))
+    items = prepared["items"]
+    optional_blocks = {item.get("block") for item in items or [] if not item["required"]}
+    required_blocks = {item.get("block") for item in items or [] if item["required"]}
+    withheld = [part for part in delivery["withheld"] if part["id"] not in optional_blocks - required_blocks]
+    if blocks:
+        if withheld:
+            notes.append(f"（有 {len(withheld)} 段内容经核对未保留。）")
+    elif not prepared["file_only"] and (items is None or status != "complete" or reviewed):
         refs = own  # 没有正文可交时，本次尝试登记且仍可读的产物仍可独立交付
-        if delivery["withheld"] and not notes:
+        if withheld and not notes:
             notes = ["答复正文经核对未保留。"]
-    if delivery["gaps"]:
-        notes.append("未完成项：\n" + "\n".join(f"- {gap}" for gap in delivery["gaps"]))
-    complete = not delivery["withheld"] and not delivery["gaps"] and not notes
-    delivered = bool(delivery["blocks"] or refs)
-    return {"blocks": delivery["blocks"], "notes": notes, "products": refs, "status": status,
-            "delivery": ("full" if complete else "partial") if delivered else "none", "review": review}
+    if prepared["file_pages_lost"]:
+        notes.append(FILE_PAGE_GAP)
+    gaps = list(delivery["gaps"])
+    verified = []
+    if items is not None:
+        by_block = {block["id"]: block for block in blocks}
+        for item in items:
+            ref = item.get("ref")
+            view = prepared["views"].get(ref)
+            block = by_block.get(item.get("block"))
+            refusal = None
+            if item["kind"] == "file":
+                if reviewed:
+                    refusal = delivery["file_rulings"][item["id"]]
+                elif status != "complete":
+                    refusal = FILE_REVIEW_GAP
+            fulfilled, reason = ((False, refusal) if refusal else
+                                 _item_coverage(store, item, view, block, refs))
+            if fulfilled and ref and ref not in refs:
+                refs.append(ref)
+            if not fulfilled and item["required"]:
+                gap = item.get("missing") or reason
+                gaps.append(f"{item['label']} · {gap}")
+            # 只发布经过身份核验的引用；未交付的项保标签与原因。
+            shown = {key: value for key, value in item.items() if key not in ("missing", "ref", "block")}
+            if fulfilled:
+                shown.update({key: item[key] for key in ("ref", "block") if key in item})
+            elif item["required"]:
+                shown["missing"] = item.get("missing") or reason
+            verified.append({**shown, "state": "delivered" if fulfilled else "missing"})
+    published_files = {item["ref"] for item in verified if item["kind"] == "file" and item["state"] == "delivered"}
+    withheld_exports = {ref for ref, view in prepared["views"].items()
+                        if view["kind"] == "export" and ref not in published_files}
+    if items is None and (withheld_exports.intersection(refs) or (not blocks and prepared["exports"])):
+        notes.append(FILE_HANDOFF_GAP)
+    if withheld_exports.intersection(refs):
+        refs = [ref for ref in refs if ref not in withheld_exports]
+        blocks = [_without_refs(block, withheld_exports) for block in blocks]
+    if reviewed:
+        scoped = {item.get("ref") for _, item in _file_subjects(prepared)}
+        review = {**review, "file_scoped_refs": sorted(scoped & prepared["views"].keys())}
+    if gaps:
+        notes.append("未完成项：\n" + "\n".join(f"- {gap}" for gap in dict.fromkeys(gaps)))
+    delivered = bool(refs or (blocks and (items is None or not gaps))
+                     or any(item["state"] == "delivered" for item in verified))
+    coverage = "none"
+    if delivered:
+        if withheld or notes:
+            coverage = "partial"
+        elif items is None:
+            coverage = "unknown"
+        else:
+            coverage = "full"
+    return {"blocks": blocks, "notes": notes, "products": refs, "status": status,
+            "delivery": coverage, "review": review, "delivery_items": verified}
 
 
-def source_dependencies(store, session_id: str, refs: list[str]) -> list[str]:
-    """产物沿真实依赖回指的来源版；父结果递归追溯。"""
-    found, pending = [], list(refs)
+def _without_refs(block, excluded):
+    if not excluded.intersection(block["refs"]):
+        return block
+    retained = [(cite, ref) for cite, ref in zip(block["cites"], block["refs"], strict=True) if ref not in excluded]
+    cites = {cite for cite, _ in retained}
+    return {**block, "cites": [cite for cite, _ in retained], "refs": [ref for _, ref in retained],
+            "text": replace_citations(block["text"], lambda m: m.group() if m.group(1) in cites else "")}
+
+
+def _item_coverage(store, item, view, block, refs):
+    """核终稿声明与实际保留的块、登记品、图种和文件，不解释自然语言标签。"""
+    kind = item["kind"]
+    if "missing" in item:
+        return False, item["missing"]
+    if kind == "text":
+        return bool(block), "所关联的正文未交付。"
+    if view is None or view["status"] != "available":
+        return False, view["reason"] if view and view["reason"] else "没有当前可读的登记结果。"
+    ref = view["ref"]
+    if kind == "chart":
+        if view["kind"] != kind or (item.get("chart_kind") and item["chart_kind"] != view["meta"]["chart"]["kind"]):
+            return False, "实际登记图与所求图种不符。"
+        if not block or ref not in block["refs"]:
+            return False, "对应正文块未交付该图的正式引用。"
+    elif item.get("block") and (not block or ref not in block["refs"]):
+        return False, "对应正文块未交付该结果的正式引用。"
+    if kind == "file":
+        file = next((file for file in result_files(store, view) if file["format"] == item["format"]), None)
+        if not file or file["status"] != "available":
+            return False, file.get("error", "所求文件当前不可下载。") if file else "结果未提供所求文件格式。"
+    elif kind != view["kind"]:
+        return False, "实际登记结果类型与所求不符。"
+    if ref not in refs and kind != "file":
+        return False, "正式答复未保留该结果。"
+    return True, ""
+
+
+def resolve_delivery(store, session_id: str, composed: dict) -> tuple[dict, list[str]]:
+    """提交前按同次审核收窄不可读产物，返回保留范围所依赖的来源版。"""
+    views, files, pages = {}, {}, {}
+
+    def view_for(ref):
+        if ref not in views:
+            try:
+                views[ref] = read_ref(store, session_id, ref, load=False)
+            except KratosError:
+                views[ref] = {"status": "missing"}
+        return views[ref]
+
+    def usable(ref):
+        return view_for(ref)["status"] == "available"
+
+    def page_usable(page):
+        key = (page["ref"], page["sha256"])
+        if key not in pages:
+            pages[key] = file_page_available(store, session_id, page)
+        return pages[key]
+
+    refs = [ref for ref in composed["products"] if usable(ref)]
+    blocks = readable_blocks(composed["blocks"], composed["products"], usable)
+    notes = composed["notes"]
+    with_files = [block for block in blocks if all(page_usable(page) for page in block.get("file_pages", []))]
+    if len(with_files) != len(blocks):
+        notes = []
+    surviving = {block["id"] for block in with_files}
+    items, lost_exports, file_gaps = [], set(), []
+    for item in composed["delivery_items"]:
+        ref, block = item.get("ref"), item.get("block")
+        if (ref and ref not in refs) or (block and block not in surviving):
+            continue
+        if ref and item["kind"] == "file" and item["state"] == "delivered":
+            if ref not in files:
+                files[ref] = {file["format"]: file for file in result_files(store, views[ref])}
+            file = files[ref].get(item["format"], {})
+            if file.get("status") != "available":
+                reason = file.get("error") or "所求文件当前不可下载。"
+                if item["required"]:
+                    file_gaps.append(f"{item['label']} · {reason}")
+                if views[ref]["kind"] == "export":
+                    lost_exports.add(ref)
+                item = {**{key: value for key, value in item.items() if key not in ("ref", "block")},
+                        "state": "missing", "missing": reason}
+        items.append(item)
+    lost_exports -= {item["ref"] for item in items if item["kind"] == "file" and item["state"] == "delivered"}
+    if lost_exports:
+        refs = [ref for ref in refs if ref not in lost_exports]
+        with_files = [block for block in with_files if not lost_exports.intersection(block["refs"])]
+        surviving = {block["id"] for block in with_files}
+        items = [item for item in items if not item.get("block") or item["block"] in surviving]
+    if len(with_files) != len(composed["blocks"]) or len(refs) != len(composed["products"]):
+        note = "部分结果或其依赖当前已不可读，相应内容未提供。"
+        notes = notes if note in notes else notes + [note]
+        composed = {**composed, "delivery": "partial" if with_files or refs else "none"}
+    if file_gaps:
+        notes = notes + ["未完成项：\n" + "\n".join(f"- {gap}" for gap in file_gaps)]
+        composed = {**composed, "delivery": "partial" if with_files or refs else "none"}
+
+    sources, seen, pending = set(), set(), list(refs)
     while pending:
         ref = pending.pop()
-        if ref in found:
+        if ref in seen:
             continue
-        found.append(ref)
-        view = read_ref(store, session_id, ref, load=False)
-        pending += view["parents"]
-        found += [source_id for source_id in view["depends"] if source_id not in found]
-    return [item for item in found if item.startswith("src_")]
+        seen.add(ref)
+        view = view_for(ref)
+        pending.extend(view.get("parents", ()))
+        sources.update(view.get("depends", ()))
+    for file_ref in {page["ref"] for block in with_files for page in block.get("file_pages", [])}:
+        sources.update(file_page_sources(store, session_id, file_ref))
+    return {**composed, "products": refs, "blocks": with_files, "notes": notes, "delivery_items": items}, sorted(sources)

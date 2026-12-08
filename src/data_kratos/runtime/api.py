@@ -11,14 +11,15 @@ from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import settings_status, test_and_save
 from data_kratos.runtime import _run
 from data_kratos.runtime._run import Budget, execute, latest, record_request, start, summary
-from data_kratos.sources.api import confirm_description, replace_version, revoke_access, upload
-from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session,
+from data_kratos.sources.api import confirm_description, replace_version, revoke_access, select_sheet, start_import, upload
+from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests,
                                      read_attempt, read_card, read_request, supersede_card, update_attempt)
 
 __all__ = ["Budget", "app_status", "get_settings_status", "test_and_save_settings", "open_session",
-           "submit_request", "start_request", "request_state", "read_request_state", "cancel_attempt",
+           "submit_request", "start_request", "request_state", "read_request_state", "session_unanswered", "cancel_attempt",
            "answer_confirmation", "resume_confirmation",
-           "upload_source", "replace_source_version", "revoke_source", "confirm_source_description"]
+           "upload_source", "replace_source_version", "revoke_source", "confirm_source_description",
+           "start_source_import", "select_source_sheet"]
 
 
 def app_status(app) -> dict:
@@ -26,12 +27,12 @@ def app_status(app) -> dict:
 
 
 def get_settings_status(app) -> dict:
-    return settings_status(app.config_dir, app.legacy_env)
+    return settings_status(app.config_dir, app.legacy_env, env_file=app.env_file)
 
 
 def test_and_save_settings(app, draft: dict) -> tuple[bool, str, dict]:
     ok, message, _ = test_and_save(app.config_dir, draft, app.transport)
-    return ok, message, settings_status(app.config_dir, app.legacy_env)
+    return ok, message, get_settings_status(app)
 
 
 def open_session(app) -> str:
@@ -77,9 +78,10 @@ def start_request(app, session_id: str, question: str, attachments: list[dict] |
 
 def request_state(app, request_id: str) -> dict:
     """请求及其当前尝试的状态；通知丢失或断线后从这里读回同一身份。"""
-    if read_request(app.store, request_id) is None:
+    request = read_request(app.store, request_id)
+    if request is None:
         raise Unavailable(f"请求不存在：{request_id}")
-    return summary(app, request_id)
+    return summary(app, request_id, request=request)
 
 
 def read_request_state(app, request_id: str) -> dict:
@@ -87,12 +89,25 @@ def read_request_state(app, request_id: str) -> dict:
     request = read_request(app.store, request_id)
     if request is None:
         raise KratosError(f"请求不存在：{request_id}")
-    return {**request, "run": summary(app, request_id),
-            "attempt": read_attempt(app.store, summary(app, request_id)["attempt_id"])
-            if latest(app, request_id) else None}
+    state = summary(app, request_id, request=request)
+    return {**request, "run": state,
+            "attempt": read_attempt(app.store, state["attempt_id"]) if state["attempt_id"] else None}
 
 
 TERMINAL = ("cancelled", "stopped", "failed", "superseded")
+
+
+def session_unanswered(app, session_id: str) -> list[dict]:
+    """已结束且没有正式答复的原请求，供页面按实际终态冷读。"""
+    ended = []
+    for request in list_requests(app.store, session_id):
+        attempt = latest(app, request["request_id"])
+        if attempt and attempt["state"] in TERMINAL and not attempt["facts"].get("answer_id"):
+            ended.append({"request_id": request["request_id"], "question": request["question"],
+                          "asked_at": request["created_at"], "state": attempt["state"], "stop_reason": attempt["stop_reason"]})
+    return ended
+
+
 CARD_REASONS = {
     "revoked": "卡绑定的来源已撤销读取，不能按原绑定继续",
     "source_version_changed": "卡绑定的来源已换到新版本，旧卡不能用于新版；要按当前版本继续请明确选择",
@@ -113,7 +128,7 @@ def cancel_attempt(app, attempt_id: str) -> dict:
                 "answer_id": attempt["facts"].get("answer_id")}
     outcome = update_attempt(app.store, attempt_id,
                              {"state": "cancelled", "stop_reason": "cancelled", "finished_at": now()},
-                             expected_state=attempt["state"])
+                             expected_state=("queued", "running", "awaiting_confirmation", "drafted", "committing"))
     if outcome == "applied":
         append_event(app.store, attempt["session_id"], attempt_id, "progress", {"stage": "cancelled"})
         cancel_card(app.store, attempt_id)
@@ -222,6 +237,17 @@ def _reply(card: dict, answers) -> dict:
 
 def upload_source(app, session_id: str, filename: str, data: bytes) -> dict:
     return upload(app.store, session_id, filename, data)
+
+
+def start_source_import(app, session_id: str, filename: str, data: bytes, command_id: str | None = None, *,
+                        replace_name: str | None = None, expected_version: int | None = None,
+                        encoding: str | None = None, delimiter: str | None = None) -> dict:
+    return start_import(app.store, session_id, filename, data, command_id, replace_name=replace_name,
+                        expected_version=expected_version, encoding=encoding, delimiter=delimiter)
+
+
+def select_source_sheet(app, session_id: str, ticket_id: str, worksheet: str | None) -> dict:
+    return select_sheet(app.store, session_id, ticket_id, worksheet)
 
 
 def replace_source_version(app, session_id: str, name: str, filename: str, data: bytes,

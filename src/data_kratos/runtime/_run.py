@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import describe, restore
-from data_kratos.storage.api import (append_event, open_attempt, read_attempt, read_request, request_attempts,
+from data_kratos.storage.api import (append_event, open_attempt, read_attempt_state, read_request, request_attempts,
                                      write_attempt, write_request)
 
 __all__ = ["Budget", "start", "pinned_config", "execute", "summary", "latest", "is_cancelled", "exhausted",
@@ -87,7 +87,7 @@ def start(app, session_id: str, request: dict, again: bool = False) -> tuple[dic
 def pinned_config(app, attempt: dict):
     """请求开始时固定的连接、模型、推理设置与凭据版本；整轮的分析、确认恢复和审核都沿用它。"""
     descriptor = attempt["facts"].get("config")
-    return restore(descriptor, app.config_dir, app.legacy_env) if descriptor else app.config()
+    return restore(descriptor, app.config_dir, app.legacy_env, env_file=app.env_file) if descriptor else app.config()
 
 
 def execute(app, attempt: dict) -> dict:
@@ -123,14 +123,15 @@ def exhausted(attempt: dict, left: int, remaining: float) -> tuple[str, str] | N
     return None
 
 
-def summary(app, request_id: str) -> dict:
+def summary(app, request_id: str, *, request: dict | None = None) -> dict:
     """请求的当前尝试与状态；重送或冷读都从这里取回同一身份。``asked_at`` 是请求提出的时刻。"""
     attempts = request_attempts(app.store, request_id)
     if not attempts:
         return {"request_id": request_id, "attempt_id": None, "state": "recorded"}
     attempt = attempts[-1]
     facts = attempt["facts"]
-    request = read_request(app.store, request_id)
+    if request is None:
+        request = read_request(app.store, request_id)
     return {"request_id": request_id, "attempt_id": attempt["attempt_id"], "state": attempt["state"],
             "stop_reason": attempt["stop_reason"], "number": attempt["number"],
             "asked_at": request["created_at"] if request else None,
@@ -146,5 +147,4 @@ def latest(app, request_id: str) -> dict | None:
 
 
 def is_cancelled(app, attempt_id: str) -> bool:
-    current = read_attempt(app.store, attempt_id)
-    return current is None or current["state"] == "cancelled"
+    return read_attempt_state(app.store, attempt_id) in (None, "cancelled")

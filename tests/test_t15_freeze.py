@@ -237,7 +237,7 @@ def test_mb02_revoking_a_after_commit_redacts_every_read_surface(app):
 
     revoke_source(app, session, "source:a:v1")
     after = request_answer(app, session, "req_redact")
-    assert (after["answer_id"], after["redacted"], after["delivery"]) == (before["answer_id"], True, before["delivery"])
+    assert (after["answer_id"], after["redacted"], after["delivery"]) == (before["answer_id"], True, "partial")
     assert ([block["text"] for block in after["blocks"]], after["products"]) == (
         ["B 共 5 笔订单，明细见表。[[p4]]"], [b_table]), "有引用且仍可读的块保留；不能证明无关的无引用块扣留"
     assert A_ROWS not in json.dumps(after, ensure_ascii=False), "写在正文里的 A 数据行不披露"

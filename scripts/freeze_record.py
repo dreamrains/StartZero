@@ -2,7 +2,7 @@
 
 用法：
   uv run python scripts/freeze_record.py --tests <用例数> --seconds <秒数> --replays <T15 回放记录 jsonl> \\
-      --legacy-env <旧 .env> --chain <名字>=<真实链收据> ... --browser <回放冒烟收据> --first-access <首次接入收据> \\
+      --env-file <项目 .env> --chain <名字>=<真实链收据> ... --browser <回放冒烟收据> --first-access <首次接入收据> \\
       --previous <上一版冻结记录> --out <公开记录> [--full-out <本地完整记录>] [--expected <真实样本的独立预期>]
 
 公开记录不含真实表的名称、路径和业务数字，也不含凭据；名字为 ``sample`` 的真实样本链只写进本地完整记录
@@ -20,7 +20,6 @@ import platform
 import re
 import subprocess
 import sys
-import tempfile
 from collections import Counter
 from datetime import datetime
 from hashlib import sha256
@@ -31,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from data_kratos.contracts.codec import compact  # noqa: E402
-from data_kratos.llm.api import resolve_config  # noqa: E402
+from data_kratos.llm.api import default_config_dir, resolve_config  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures"
 PACKAGES = ("pandas", "numpy", "scipy", "plotly", "httpx", "jinja2", "tokenizers")
@@ -86,9 +85,8 @@ def contracts() -> dict:
             "budget": Budget().as_dict()}
 
 
-def model_config(legacy_env: Path) -> dict:
-    """显式开发来源的连接与版本标识（不含凭据）：复验的真实链都沿这一来源。"""
-    config = resolve_config(Path(tempfile.mkdtemp(prefix="data-kratos-freeze-")), legacy_env)
+def model_config(config) -> dict:
+    """按实际解析的项目连接记录标识和用量限制。"""
     return {"source": config.source, "provider": config.provider, "protocol": config.protocol,
             "base_url": config.base_url, "model": config.model, "config_version": config.config_version,
             "credential_version": config.credential_version, "reasoning_effort_saved": config.reasoning_effort,
@@ -366,7 +364,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tests", type=int, required=True, help="离线门禁通过的用例数")
     parser.add_argument("--seconds", type=int, required=True, help="离线门禁用时（约）")
     parser.add_argument("--replays", type=Path, required=True, help="test_t15 在 KRATOS_FREEZE_OUT 下写出的回放记录")
-    parser.add_argument("--legacy-env", type=Path, required=True)
+    parser.add_argument("--env-file", type=Path, help="显式使用本项目模型配置文件")
+    parser.add_argument("--config-dir", type=Path, help="已保存的本项目连接目录")
     parser.add_argument("--chain", action="append", default=[], help="名字=收据路径；名字 sample 只进本地完整记录")
     parser.add_argument("--browser-chain", type=Path, required=True, help="最终候选的真实模型浏览器业务链收据")
     parser.add_argument("--browser", type=Path, required=True)
@@ -377,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--full-out", type=Path, default=None)
     options = parser.parse_args(argv)
+    config = resolve_config(options.config_dir or default_config_dir(), env_file=options.env_file)
 
     previous = json.loads(options.previous.read_text(encoding="utf-8"))
     replays = [json.loads(line) for line in options.replays.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -413,7 +413,7 @@ def main(argv: list[str] | None = None) -> int:
         "work_version": work_version(),
         "dependencies": {"python": platform.python_version(), **{name: version(name) for name in PACKAGES}},
         "contracts": contracts(),
-        "model_config": model_config(options.legacy_env),
+        "model_config": model_config(config),
         "inputs": {path.name: digest(path.read_bytes()) for path in sorted(FIXTURES.iterdir()) if path.is_file()},
         "offline_gate": {"command": "uv run pytest", "tests": options.tests, "seconds_about": options.seconds,
                          "static_check": "uvx ruff check --select F401,F811,F821,F841 src tests scripts 通过"},
@@ -449,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
             "断线时页面的失败提示显示浏览器原始错误文字（Failed to fetch），不是面向用户的说明",
             "图文件由登记的数据表与图声明在下载时渲染，两次渲染只差随机的 div id；核对的是图上的点"],
     }
-    key = _key(options.legacy_env)
+    key = config.credential
     options.out.parent.mkdir(parents=True, exist_ok=True)
     public = masked(json.dumps(record, ensure_ascii=False, indent=2, default=str))
     if key and key in public:
@@ -470,11 +470,6 @@ def main(argv: list[str] | None = None) -> int:
                       "recomputation": [[item["sample"], item["match"]] for item in recomputation]},
                      ensure_ascii=False, indent=1, default=str))
     return 0
-
-
-def _key(legacy_env: Path) -> str:
-    return next((line.strip()[len("API_KEY="):].strip().strip("\"'") for line in legacy_env.read_text(encoding="utf-8").splitlines()
-                 if line.strip().startswith("API_KEY=")), "")
 
 
 if __name__ == "__main__":

@@ -45,19 +45,26 @@ def read_attempt(store: Store, attempt_id: str) -> dict | None:
     return _attempt(row) if row else None
 
 
-def update_attempt(store: Store, attempt_id: str, changes: dict, expected_state: str | None = None) -> str:
-    """条件写入：``expected_state`` 给出时只有当前状态仍相等才生效。返回 applied 或 changed。"""
+def read_attempt_state(store: Store, attempt_id: str) -> str | None:
+    with store._read() as conn:
+        row = conn.execute("SELECT state FROM attempts WHERE attempt_id = ?", [attempt_id]).fetchone()
+    return row["state"] if row else None
+
+
+def update_attempt(store: Store, attempt_id: str, changes: dict,
+                   expected_state: str | tuple[str, ...] | None = None) -> str:
+    """按当前持久状态条件写入。返回 applied 或 changed。"""
     unknown = set(changes) - {"state", "facts", "budget", "attachments", "stop_reason", "finished_at"}
     if unknown:
         raise ValueError(f"未知的尝试字段：{sorted(unknown)}")
     with store._write() as conn:
         assignments = ", ".join(f"{key} = ?" for key in changes)
         sql = f"UPDATE attempts SET {assignments} WHERE attempt_id = ?"
-        if expected_state is not None:
-            sql += " AND state = ?"
+        states = (expected_state,) if isinstance(expected_state, str) else expected_state
+        if states is not None:
+            sql += f" AND state IN ({', '.join('?' for _ in states)})"
         params = [_engine.canonical(value) if key in _ATTEMPT_JSON else value for key, value in changes.items()]
-        tail = [attempt_id] + ([expected_state] if expected_state is not None else [])
-        cursor = conn.execute(sql, [*params, *tail])
+        cursor = conn.execute(sql, [*params, attempt_id, *(states or ())])
     return "applied" if cursor.rowcount else "changed"
 
 
@@ -123,6 +130,12 @@ def write_model_call(store: Store, record: dict) -> str:
              record.get("detail", ""), _engine.canonical(record["capacity"]), _engine.canonical(record["reply"]),
              record["started_at"], record["finished_at"]])
     return record["call_id"]
+
+
+def count_model_calls(store: Store, session_id: str, request_id: str) -> int:
+    with store._read() as conn:
+        return conn.execute("SELECT count(*) FROM model_calls WHERE request_id = ? AND session_id = ?",
+                            [request_id, session_id]).fetchone()[0]
 
 
 def list_model_calls(store: Store, session_id: str, request_id: str | None = None,

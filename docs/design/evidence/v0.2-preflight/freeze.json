@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-07",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "application_and_tests_commit": "80289f4",
+  "signoff_commit": "6a5f5f5",
+  "t15_file_manifest": "../2026-12-06-freeze-candidate.json",
+  "source_tree_sha256": "f9f9188d55aff1531843ce689a786d3281f8a0ed198bd50220903720583c7637",
+  "tests_tree_sha256": "fc2e3cd6dc933ff574a61820d42a817a621ac78eaa5109f82f258b68a24da78b",
+  "source_count": 54,
+  "test_and_fixture_count": 21,
+  "lock_sha256": "8497fd156976bb8f4e23f53f4fc0443e86ae8ff01623b2075d661a54ac32d117",
+  "pyproject_sha256": "e59f7974c687e19459d6fdf1d4dcdbb1e568f8b791a10d8e2cb2285bb7a880e4",
+  "dependencies": {
+    "python": "3.14.0",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "plotly": "7.2.0",
+    "httpx": "0.29.0",
+    "jinja2": "3.1.6",
+    "tokenizers": "0.23.3"
+  },
+  "contracts": {
+    "analysis_system_prompt_sha256": "54f616742fe5a58c7b396e3f0e15539abb885ff1ed9c22c067be8cdb74658aa8",
+    "review_system_sha256": "8d848019ecbde7785aae056b7568d84dad72d461997a4b76d3be43ee2e9fb18f",
+    "tool_definitions_sha256": "5f2cefd7d1db346a8e889d9120d092384ef3fd04fd5971cc19965982e1a67776",
+    "python_contract_sha256": "a97bdf94c5901ef616c5b96af11b17fec65c21eb7da7efa92359d47764cc6ceb",
+    "budget": {
+      "max_calls": 12,
+      "timeout_s": 300.0,
+      "reserve_calls": 2,
+      "warn_calls": 3,
+      "reserve_time_s": 60.0
+    }
+  },
+  "existing_tracked_docs_diff_git_hash": "ede2a0849168981f15554e2c42f284048e8fc0f2",
+  "experiment_files_sha256": {
+    "scripts/v02_samples.py": "e8b858c35d607902920acbde1b3ddf1121ea87f8a4de2b120070775d750c23b0",
+    "scripts/v02_replay.py": "1bf7506f8454202ebdb01e83903d13c6c06137842d8a181f73ad032cbbafc228",
+    "scripts/v02_browser.mjs": "e87062b55b417d522d9c24ff8f7f451ff63d4a846b6cc7652aef7b0285214c3b",
+    "scripts/replay_serve.py": "460b6708778c927ab9151b694f8b144f2df8032e6241494911e28650dc706192",
+    "scripts/freeze_record.py": "70b8ed4ab6af629bf53d1eb22443cb21eca896e8aae2e395d9b0ebbc1adb6e61",
+    "docs/design/evidence/v0.2-preflight/samples/files.json": "6d238230e2e13f5e3ec095a93d76e569a03682d3a759c73d942c8bf71847cb78",
+    "docs/design/evidence/v0.2-preflight/run-template.md": "17d02d8a2f6b933c6c0b2c3aec1125ab4e17f5213b4b89aef7cd219873456096"
+  },
+  "saved_provider_config_resolved_offline": {
+    "source": "saved",
+    "config_version": "local-v1",
+    "base_url": "https://open.bigmodel.cn/api/paas/v4",
+    "model": "glm-5.3-flash",
+    "context_tokens": 1000000,
+    "analysis": [
+      4096,
+      null
+    ],
+    "review": [
+      4096,
+      "low"
+    ]
+  },
+  "provider_dispatches": 0,
+  "verification": {
+    "pytest_passed": 200,
+    "pytest_seconds": 297.46,
+    "import_guard_tests_passed": 7,
+    "ruff_rules": "F401,F811,F821,F841",
+    "ruff_passed": true,
+    "windows_loopback_from_unicode_space_path": true,
+    "local_pairs": 8,
+    "local_v02_01c_cases": 6,
+    "browser_pairs": 8,
+    "browser_v02_01c_cases": 6,
+    "browser": "Microsoft Edge 158.0.4370.61"
+  },
+  "receipts": {
+    ".runtime/v02-20261207/pairs-final/receipt.json": "4bef96b19ed5b530b1496856e75b5479c2e5b98f27acb1663faa69a2b5afe60c",
+    ".runtime/v02-20261207/early-final2/receipt.json": "2d73bb7e822a8e8156cc459b9ffd67fe226d75b8fddc406e876513169894d98c",
+    ".runtime/v02-20261207/edge-verified/receipt.json": "beddc1d173d16e428c1f86e38f32b742641f81822026f2af40954f89f104d3f8"
+  }
+}

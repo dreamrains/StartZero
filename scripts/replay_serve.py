@@ -185,17 +185,17 @@ class Logged(HttpTransport):
 
 
 def serve(root: Path, port: int, link: Path | None, live: bool = False) -> int:
+    from data_kratos.clients._access import BrowserAccess
     from data_kratos.clients.web import Web
 
     log = root / "dispatches.jsonl"
     app = create_app(root / "data", root / "config", transport=Logged(log) if live else Routed(log))
     server, back = Web(app).listen(0 if link is not None else port)  # 有前置代理时服务另听一个端口
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     if link is not None:
+        server.access = BrowserAccess(f"127.0.0.1:{port}")  # 回放以固定回环代理为浏览器同源入口
         threading.Thread(target=_proxy, args=(port, back, link), daemon=True).start()
-    else:
-        port = back
-    print(f"{'真实模型' if live else '回放'}服务已启动：http://127.0.0.1:{port}（数据目录 {root / 'data'}）", flush=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"{'真实模型' if live else '回放'}服务已启动：{server.entry_url()}（数据目录 {root / 'data'}）", flush=True)
     try:
         threading.Event().wait()
     except KeyboardInterrupt:

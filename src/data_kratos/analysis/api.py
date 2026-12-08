@@ -5,14 +5,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from hashlib import sha256
 
-from data_kratos.analysis import _methods, _python
+from data_kratos.analysis import _methods, _python, _types, _worker
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Invalid
 from data_kratos.contracts.ids import new_id, result_ref
-from data_kratos.evidence.write_api import register_result
+from data_kratos.evidence.write_api import register_export, register_result
 
 __all__ = ["catalog", "signature", "search_methods", "execute", "modes", "cancel_execution", "python_available",
            "python_note", "PYTHON_ID"]
@@ -21,24 +22,27 @@ PREVIEW_ROWS = 10
 PYTHON_ID = _python.CONTRACT_ID
 
 
-def catalog() -> list[dict]:
-    return _methods.catalog(python_available())
+def catalog(*, include_all: bool = False) -> list[dict]:
+    return _methods.catalog(python_available(), include_all=include_all)
 
 
 def signature(method_id: str) -> dict | None:
     return _methods.signature(method_id, python_available())
 
 
-def search_methods(query: str) -> list[dict]:
-    return _methods.search(query, python_available())
+def search_methods(query: str, *, limit: int | None = 5) -> list[dict]:
+    return _methods.search(query, python_available())[:limit]
 
 
 def python_note() -> str:
     """工具定义里关于默认入口的一句话约定；完整运行环境与示例按 python@1 读取。"""
     if not python_available():
         return ""
-    return ("python 模式：用 data('<输入别名>') 取表，用 emit_table / emit_chart / emit_value 登记产物；"
-            f"完整运行环境与示例先按 inspect(kind=\"method\", ref=\"{_python.CONTRACT_ID}\") 读取。")
+    return ("python 模式：data('<输入别名>') 取表，emit_table('结果名', frame) 登记表，emit_value 登记数值。"
+            "出图用 emit_chart('图名', table='结果名', kind='line', x='日期列', y='数值列')；无需导入绘图库。"
+            f"参数及运行环境按 inspect(kind=\"method\", ref=\"{_python.CONTRACT_ID}\") 读取。"
+            "只求一个值时，用已读原列值和 Python 内置运算直接登记为 emit_value。"
+            "pandas、numpy 的内部导入仍受限制。")
 
 
 def python_available() -> bool:
@@ -47,7 +51,7 @@ def python_available() -> bool:
 
 def modes() -> tuple[str, ...]:
     """运行时实际可用的计算分支，工具声明与之一致。"""
-    return ("method", "python") if python_available() else ("method",)
+    return ("method", "python", "export") if python_available() else ("method", "export")
 
 
 def cancel_execution(execution_id: str) -> dict:
@@ -65,6 +69,10 @@ def execute(app, context: dict, args: dict, bound: list[dict], cancelled=None, c
     names = [item["name"] for item in bound]
     if len(set(names)) != len(names):
         raise Invalid("输入别名须唯一", ["inputs"])
+    if mode == "export":
+        return _run_export(app, context, args, bound, clock)
+    if "formats" in args:
+        raise Invalid("formats 只用于 export 模式", ["formats"])
     frames = {item["name"]: item["frame"] if "frame" in item else _frame(item["table"]) for item in bound}
     if mode == "method":
         if not bound:
@@ -77,7 +85,34 @@ def execute(app, context: dict, args: dict, bound: list[dict], cancelled=None, c
     raise Invalid(f"mode 须为 {' / '.join(modes())}", ["mode"])
 
 
-INPUT_KEYS = ("name", "ref", "source_id", "sha256", "row_count", "result_id", "description_revision", "description")
+def _run_export(app, context, args, bound, clock):
+    if len(bound) != 1:
+        raise Invalid("导出须绑定一张已登记的表或一个精确源版", ["inputs"])
+    formats = args.get("formats", ["csv"])
+    if (not isinstance(formats, list) or not formats
+            or not all(isinstance(fmt, str) and fmt in _worker.DOWNLOADS for fmt in formats)):
+        raise Invalid("formats 须选 csv、xlsx 或 json", ["formats"])
+    if any(key in args for key in ("method", "args", "code", "timeout")):
+        raise Invalid("导出只使用 inputs 和 formats", ["mode"])
+    [item] = bound
+    table = item.get("table")
+    if table is None:
+        frame = item["frame"]
+        columns, rows = _worker.jsonable(frame)
+        table = {"columns": columns, "rows": rows, "scope": f"来源 {item['ref']}",
+                 "column_types": _worker.datetime_columns(frame),
+                 "title": item["ref"].split(":")[1]}
+        table["rows"] = [[_types.preview_value(value) for value in row] for row in rows]
+    spec = {"ref": item["ref"], "formats": list(dict.fromkeys(formats))}
+    execution = _execution(context, "export", spec, bound, now())
+    execution.update(finished_at=now(), receipt={"parent_ref": item["ref"],
+                                                "rows": len(table["rows"]), "columns": table["columns"]})
+    return register_export(app.store, execution, table, table.get("title") or item["name"], item["ref"],
+                           depends=_sources(bound), parents=_consumed(bound), clock=clock)
+
+
+INPUT_KEYS = ("name", "ref", "source_id", "sha256", "row_count", "result_id", "description_revision", "description",
+              "file_id", "file_version_id", "worksheet")
 
 
 def _execution(context: dict, mode: str, spec: dict, bound: list[dict], started_at: str) -> dict:
@@ -90,8 +125,26 @@ def _execution(context: dict, mode: str, spec: dict, bound: list[dict], started_
 
 def _frame(table: dict):
     import pandas as pd
+    from data_kratos.contracts.numbers import MAX_SAFE_INTEGER
 
-    return pd.DataFrame(table["rows"], columns=table["columns"])
+    declared = table.get("column_types")
+    rows, columns = table["rows"], table["columns"]
+    wide = {index for row in rows for index, value in enumerate(row)
+            if type(value) is int and abs(value) > MAX_SAFE_INTEGER} if declared is None else set()
+    if wide:
+        frame = pd.DataFrame({column: pd.Series([row[index] for row in rows], dtype=object if index in wide else None)
+                              for index, column in enumerate(columns)})
+    else:
+        frame = pd.DataFrame(rows, columns=columns, dtype=object if declared is not None else None)
+    if declared is not None:
+        for name, kind in declared.items():
+            if kind == "datetime":
+                frame[name] = frame[name].map(datetime.fromisoformat, na_action="ignore")
+        frame.attrs["column_types"] = declared
+    for key in ("column_units", "window"):
+        if key in table:
+            frame.attrs[key] = table[key]
+    return frame
 
 
 def _sources(bound: list[dict]) -> list[str]:
@@ -117,27 +170,43 @@ def _run_method(app, context: dict, args: dict, bound: list[dict], frames: dict,
     for key in ("code", "timeout"):
         if key in args:
             raise Invalid(f"method 分支不接受 {key}", [key])
-    name, column = method.validate(params, frames)
-    spec = {"method": method.id, "args": {"input": name, "column": column}}
+    params = method.validate(params, frames)
+    name = params["input"]
+    spec = {"method": method.id, "args": params}
     execution = _execution(context, "method", spec, bound, now())
     try:
-        stats = method.run(frames[name][column])
+        adopted = next(item for item in bound if item["name"] == name)
+        result = method.run(params, frames[name], adopted)
+        members = _method_members(result, bound)
     except Exception as error:  # 已执行但失败：记录实际范围，不造成功证据
         execution.update(status="failed", finished_at=now(),
                          error={"type": type(error).__name__, "message": str(error)[:300]})
         return register_result(app.store, execution, [], clock=clock)
     execution.update(status="completed", finished_at=now(), receipt={
         "method": method.id, "params": spec["args"], "runtime": "in-process",
-        "sample": {key: stats[key] for key in ("rows_total", "valid", "missing", "non_numeric",
-                                                 "nonfinite_excluded", "zeros")},
-        "limits": stats["limits"]})
-    scope = (f"共 {stats['rows_total']} 行；有效 {stats['valid']}，缺失 {stats['missing']}，"
-             f"非数值 {stats['non_numeric']}，非有限排除 {stats['nonfinite_excluded']}；"
-             f"观测零计入有效值（本次 {stats['zeros']} 个）")
-    return register_result(app.store, execution, [{
-        "name": f"{method.id.split('.')[0].split('@')[0]}_{column}", "kind": method.member,
-        "data": encode(stats), "depends": _sources(bound), "parents": _consumed(bound),
-        "meta": {"title": f"{column} 的数值分布（{method.id}）", "stats": stats, "scope": scope}}], clock=clock)
+        "sample": result.sample, "limits": result.stats["limits"],
+        **({"effects": result.effects} if result.effects is not None else {})})
+    return register_result(app.store, execution, members, clock=clock)
+
+
+def _method_members(result, bound: list[dict]) -> list[dict]:
+    lineage = {"depends": _sources(bound), "parents": _consumed(bound)}
+    summary = {"name": result.name, "kind": "summary", "data": encode({**result.stats,
+               **({"effects": result.effects} if result.effects is not None else {})}), **lineage,
+               "meta": {"title": result.title, "stats": result.stats, "scope": result.scope}}
+    if result.table is None:
+        return [summary]
+    summary["name"] += "_effects"
+    summary["meta"]["title"] += " · 执行记录"
+    columns, rows = _worker.jsonable(result.table)
+    rows = [[_types.preview_value(cell) for cell in row] for row in rows]
+    meta = {"columns": columns, "row_count": len(rows), "scope": result.scope,
+            "title": result.title, "download": ["csv"]}
+    attrs = {key: result.table.attrs[key] for key in ("column_types", "column_units", "window")
+             if key in result.table.attrs}
+    table = {**meta, **attrs, "rows": rows}
+    return [{"name": result.name, "kind": "table", "data": encode(table), **lineage,
+             "meta": {**meta, "preview": rows[:PREVIEW_ROWS]}}, summary]
 
 
 def _run_python(app, context: dict, args: dict, bound: list[dict], frames: dict, cancelled, clock=None) -> dict:
@@ -149,10 +218,11 @@ def _run_python(app, context: dict, args: dict, bound: list[dict], frames: dict,
     digest = sha256(code.encode("utf-8")).hexdigest()
     execution = _execution(context, "python", {"code": code, "code_sha256": digest, "timeout": timeout},
                            bound, now())
+    bound_tables = {item["name"]: item["result_id"] for item in bound if item.get("result_id")}
     stop = _python.register(execution["execution_id"])
     try:
         outcome = _python.run_child(frames, code, timeout, stop.is_set if cancelled is None
-                                    else (lambda: stop.is_set() or cancelled()))
+                                    else (lambda: stop.is_set() or cancelled()), result_tables=bound_tables)
     finally:
         _python.unregister(execution["execution_id"])
     execution["finished_at"] = now()
@@ -168,8 +238,8 @@ def _run_python(app, context: dict, args: dict, bound: list[dict], frames: dict,
     execution["status"] = "completed" if result["ok"] else "failed"
     if not result["ok"]:
         execution["error"] = result["error"]
-    tables = {member["name"]: result_ref(execution["execution_id"], member["name"])
-              for member in result["members"] if member["kind"] == "table"}
+    tables = {}
+    declared_refs = {}
     values = {member["name"]: member for member in result["members"] if member["kind"] == "value"}
     depends, lineage = _sources(bound), _consumed(bound)
     results = [{"name": "stdout", "kind": "stdout", "data": encode({"text": result["stdout"]}),
@@ -178,73 +248,44 @@ def _run_python(app, context: dict, args: dict, bound: list[dict], frames: dict,
     for member in result["members"]:
         name, kind = member["name"], member["kind"]
         if kind == "table":
+            tables[name] = result_ref(execution["execution_id"], name)
             results.append({"name": name, "kind": "table", "data": encode(member), "depends": depends,
                             "parents": lineage,
                             "meta": {"columns": member["columns"], "preview": member["rows"][:PREVIEW_ROWS],
                                      "row_count": member["row_count"], "scope": member["scope"],
                                      "title": member["title"], "download": member["download"]}})
         elif kind == "chart":
+            data_ref = tables.get(member["table"]) or bound_tables[member["table"]]
+            chart = member["chart"]
+            unit = (frames[member["table"]].attrs.get("column_units", {}).get(chart["y"])
+                    if data_ref == bound_tables.get(member["table"]) else None)
+            if not unit and _declared_column_unit(member["unit"], bound):
+                unit = member["unit"]
+            if unit:
+                chart["unit"] = unit
             results.append({"name": name, "kind": "chart", "data": encode(member), "depends": depends,
-                            "parents": lineage + [tables[member["table"]]],
-                            "meta": {"title": member["title"], "data_ref": tables[member["table"]],
-                                     "chart": member["chart"]}})
+                            "parents": list(dict.fromkeys([*lineage, data_ref])),
+                            "meta": {"title": member["title"], "data_ref": data_ref, "chart": chart}})
         else:
-            cited = [tables[parent] for parent in member["parents"] if parent in tables]
-            cited += [result_ref(execution["execution_id"], parent) for parent in member["parents"] if parent in values]
+            cited = [declared_refs[parent] for parent in member["parents"] if parent in declared_refs]
             meta = {key: member[key] for key in ("label", "value", "unit", "scope")}
             if member.get("denominator"):
                 meta["denominator"] = {"ref": result_ref(execution["execution_id"], member["denominator"]),
                                        "value": values[member["denominator"]]["value"]}
-            basis = _unit_basis(member["unit"], bound, context.get("caliber") or [])
-            if basis in ("question", "confirmation"):
-                meta["unit_basis"] = basis  # 用户明说的口径保留出处
-            if basis is None:  # 来源说明和用户口径都没有给出的单位不当成已知
+                cited.append(meta["denominator"]["ref"])
+            if member["unit"] and not _declared_column_unit(member["unit"], bound):
                 meta.update(unit="", unit_declared=member["unit"])
             results.append({"name": name, "kind": "value", "data": encode(member), "depends": depends,
-                            "parents": lineage + cited, "meta": meta})
+                            "parents": list(dict.fromkeys([*lineage, *cited])), "meta": meta})
+        if kind in ("table", "value"):
+            declared_refs[name] = result_ref(execution["execution_id"], name)
     packet = register_result(app.store, execution, results, artifacts={"code": code.encode("utf-8")}, clock=clock)
     if (execution["error"] or {}).get("type") in ("NameError", "ImportError"):
         packet["hint"] = _python.ENV_HINT  # 名称或导入用错时指回运行环境说明
     return packet
 
 
-_LEAD = "是为按用成以计折算"  # 用户明说单位时单位前面紧挨着的引导字；夹在别的词里（分位数、程度）不算
-_NUMERAL = "零〇一二两三四五六七八九十"
-_SCALE = "百千万亿"  # 位值字只在前面还有数词时才是数量的一部分（一千元）；单独贴着单位是复合单位（万元、千元）
-
-
-def _quantity(text: str) -> bool:
-    """这个位置之前是否是一个数量：以中文数字结尾，或以“数词 + 位值字”结尾（两千、三百万）。"""
-    return bool(text) and (text[-1].isdigit() or text[-1] in _NUMERAL
-                           or (text[-1] in _SCALE and len(text) > 1 and text[-2] in _NUMERAL))
-
-
-def _stated_unit(unit: str, text: str) -> bool:
-    """用户在这句话里是否明说了这个单位：前面是引导字（单位是元、按元）或数量（120 元、一笔、两千元）。"""
-    start = text.find(unit)
-    while start >= 0:
-        before = text[:start].rstrip()  # 数值与单位之间可以有空白（120 元）
-        if before and (before[-1] in _LEAD or _quantity(before)):
-            return True
-        start = text.find(unit, start + 1)
-    return False
-
-
-def _unit_basis(unit: str, bound: list[dict], caliber: list[dict]) -> str | None:
-    """模型声明的单位有什么依据：来源说明的列单位或行粒度（description），或用户在原问、确认答复里说过的话
-    （question／confirmation）；没有依据时为 None。没有声明单位按 absent。
-
-    用户“说过”指明说了这个单位：前面是引导字（单位是元、按元）或数字（120 元、一笔）。单位字只是出现在别的词里
-    （分位数里的分、程度里的度），或属于更长的单位（美元、万元里的元），都不算。
-    """
-    if not unit:
-        return "absent"
-    for item in bound:
-        description = item.get("description")
-        if description and (unit in {column.get("unit") for column in description["columns"].values()}
-                            or unit in description.get("grain", "")):
-            return "description"
-    for stated in caliber:
-        if _stated_unit(unit, stated["text"]):
-            return stated["kind"]
-    return None
+def _declared_column_unit(unit: str, bound: list[dict]) -> bool:
+    """产物单位取本次已绑定来源说明中的结构化列单位。"""
+    return bool(unit) and any(unit == column.get("unit") for item in bound
+                              for column in (item.get("description") or {}).get("columns", {}).values())

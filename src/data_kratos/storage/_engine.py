@@ -17,6 +17,10 @@ class Store:
 
     def __init__(self, root: Path | str):
         self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        with closing(connect(self.root)) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA)
 
     @contextmanager
     def _write(self):
@@ -70,6 +74,39 @@ CREATE TABLE IF NOT EXISTS source_descriptions(
   payload      TEXT NOT NULL,
   confirmed_at TEXT NOT NULL,
   PRIMARY KEY(source_id, revision)
+);
+CREATE TABLE IF NOT EXISTS personal_files(
+  file_id            TEXT PRIMARY KEY,
+  display_name       TEXT NOT NULL,
+  current_version_id TEXT NOT NULL,
+  created_at         TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS file_versions(
+  file_version_id TEXT PRIMARY KEY,
+  file_id         TEXT NOT NULL REFERENCES personal_files(file_id),
+  version         INTEGER NOT NULL,
+  filename        TEXT NOT NULL,
+  sha256          TEXT NOT NULL,
+  format          TEXT NOT NULL,
+  parser          TEXT NOT NULL,
+  worksheets      TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  UNIQUE(file_id, version)
+);
+CREATE TABLE IF NOT EXISTS source_files(
+  source_id       TEXT PRIMARY KEY REFERENCES sources(source_id),
+  file_version_id TEXT NOT NULL REFERENCES file_versions(file_version_id),
+  worksheet       TEXT,
+  table_info      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS source_files_by_version ON source_files(file_version_id);
+CREATE TABLE IF NOT EXISTS source_imports(
+  ticket_id        TEXT PRIMARY KEY,
+  session_id       TEXT NOT NULL REFERENCES sessions(session_id),
+  digest           TEXT NOT NULL,
+  payload          TEXT NOT NULL,
+  result_source_id TEXT REFERENCES sources(source_id),
+  created_at       TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS executions(
   execution_id TEXT PRIMARY KEY,
@@ -173,6 +210,7 @@ CREATE TABLE IF NOT EXISTS model_calls(
   started_at         TEXT NOT NULL,
   finished_at        TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS model_calls_request ON model_calls(request_id);
 CREATE TABLE IF NOT EXISTS answers(
   answer_id  TEXT PRIMARY KEY,
   request_id TEXT NOT NULL UNIQUE,
@@ -187,16 +225,25 @@ CREATE TABLE IF NOT EXISTS answers(
   digest     TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS legacy_file_reviews(
+  answer_id           TEXT NOT NULL REFERENCES answers(answer_id),
+  review_call_id      TEXT NOT NULL REFERENCES model_calls(call_id),
+  review_reply_sha256 TEXT NOT NULL,
+  item_id             TEXT NOT NULL,
+  result_ref          TEXT NOT NULL REFERENCES results(result_id),
+  format              TEXT NOT NULL,
+  file_sha256         TEXT NOT NULL,
+  basis               TEXT NOT NULL,
+  created_at          TEXT NOT NULL,
+  PRIMARY KEY (answer_id, review_call_id, item_id, result_ref, format, file_sha256)
+);
 """
 
 
 def connect(root: Path) -> sqlite3.Connection:
-    root.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(root / "kratos.db", isolation_level=None, timeout=30)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
-    conn.executescript(SCHEMA)
     return conn
 
 

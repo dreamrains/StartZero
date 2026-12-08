@@ -8,39 +8,57 @@ from __future__ import annotations
 import sqlite3
 from time import time
 
-from data_kratos.contracts.citations import readable_blocks, with_refs
+from data_kratos.contracts.citations import with_refs
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Conflict, KratosError
 from data_kratos.contracts.ids import new_id
-from data_kratos.evidence.read_api import read_ref
 from data_kratos.llm.api import ModelRequest, ResolvedConfig, assess_capacity, stream_request
 from data_kratos.publication.api import (NO_REVIEW, apply_verdict, compose, direct_delivery, parse_verdict,
-                                        prepare_candidate, product_only, review_messages, source_dependencies)
+                                        prepare_candidate, product_only, resolve_delivery, review_messages)
+from data_kratos.read.api import file_page
 from data_kratos.runtime import _loop, _run
-from data_kratos.storage.api import (append_event, commit_answer, list_model_calls, put_artifact,
+from data_kratos.storage.api import (append_event, commit_answer, count_model_calls, put_artifact,
                                      read_attempt, read_request_answer, update_attempt, write_model_call)
 
 REVIEW_UNAVAILABLE = "计算已完成，分析审核未完成。以下为本次实际执行并登记的结果；未经审核的答复正文未发布。"
 DRAFT_EMPTY = "模型未给出答复正文。以下为本次实际执行并登记的计算结果。"
+FILE_REVIEW_UNAVAILABLE = "文件审核未完成，无法确认文件与本次请求相符，未提供下载。"
 LATE_REVIEW = "审核回报在整轮运行时间用尽后到达，只归原尝试的内部记录，不进入提交"
-FACT_KEYS = ("calls", "executions", "data_seen", "dispatches", "candidate", "review", "computing",
-             "last_execution", "deadline_epoch", "reused", "carried", "config", "descriptions", "late_results")
+FACT_KEYS = ("calls", "executions", "exports", "data_seen", "dispatches", "candidate", "review", "computing",
+             "last_execution", "deadline_epoch", "reused", "carried", "config", "descriptions", "late_results", "file_pages")
+
+
+def _prepare(app, attempt: dict) -> dict:
+    session_id = attempt["session_id"]
+    verified = []
+    for fact in attempt["facts"].get("file_pages", []):
+        try:
+            page = file_page(app, session_id, fact["ref"], fact["offset"], fact["returned_chars"], fact["sha256"])
+        except KratosError:
+            continue
+        if page["returned_chars"] == fact["returned_chars"]:
+            verified.append(page)
+    return prepare_candidate(app.store, session_id, attempt, verified)
 
 
 def publish(app, attempt: dict, config: ResolvedConfig) -> dict:
     """内部候选到正式答复：按实际取证和模型声明决定直提或派发一次审核。"""
-    store, session_id, attempt_id = app.store, attempt["session_id"], attempt["attempt_id"]
-    prepared, facts = prepare_candidate(store, session_id, attempt), attempt["facts"]
-    if not prepared["blocks"]:
+    attempt_id = attempt["attempt_id"]
+    store = app.store
+    prepared, facts = _prepare(app, attempt), attempt["facts"]
+    if not prepared["blocks"] and not prepared["file_only"]:
+        if not prepared["needs_audit"] and prepared["items"]:
+            facts["review"] = NO_REVIEW
+            return _commit(app, attempt, prepared, compose(store, direct_delivery(prepared), prepared, "complete", NO_REVIEW))
         if not prepared["deliverable"]:
             return _loop._close(app, attempt, "failed", "empty_draft", "模型返回了空的终稿")
         facts["review"] = NO_REVIEW
         return _commit(app, attempt, prepared,
-                       compose(product_only(prepared, DRAFT_EMPTY), prepared, "draft_empty", NO_REVIEW))
+                       compose(store, product_only(prepared, DRAFT_EMPTY), prepared, "draft_empty", NO_REVIEW))
     if not prepared["needs_audit"]:
         facts["review"] = NO_REVIEW
-        return _commit(app, attempt, prepared, compose(direct_delivery(prepared), prepared, "complete", NO_REVIEW))
+        return _commit(app, attempt, prepared, compose(store, direct_delivery(prepared), prepared, "complete", NO_REVIEW))
     verdict, review = _review(app, attempt, prepared, config)
     if _run.is_cancelled(app, attempt_id):  # 迟到的审核回报按原尝试记录，但不取得提交资格
         if review.get("call_id"):  # 已发出的审核：中止留在原尝试的审核记录里
@@ -59,21 +77,23 @@ def publish(app, attempt: dict, config: ResolvedConfig) -> dict:
         _emit(app, attempt, "progress", {"stage": "review_failed", "reason": reason})
         if not prepared["deliverable"]:
             return _loop._close(app, attempt, "failed", "review_unavailable", reason)
-        return _commit(app, attempt, prepared, compose(
-            product_only(prepared, REVIEW_UNAVAILABLE), prepared, "review_incomplete", review), "review_unavailable")
+        note = FILE_REVIEW_UNAVAILABLE if prepared["file_only"] else REVIEW_UNAVAILABLE
+        return _commit(app, attempt, prepared, compose(store,
+            product_only(prepared, note), prepared, "review_incomplete", review), "review_unavailable")
     return _commit(app, attempt, prepared,
-                   compose(delivery, prepared, "complete", {**review, "withheld": delivery["withheld"]}))
+                   compose(store, delivery, prepared, "complete", {**review, "withheld": delivery["withheld"]}))
 
 
 def stopped(app, attempt: dict, reason: str | None) -> bool:
     """硬停后的有限交付：只用停止前已登记、仍有读权的产物，开放正文留内部。没有适格产物时不提交。"""
-    store, session_id = app.store, attempt["session_id"]
-    prepared = prepare_candidate(store, session_id, attempt)
+    prepared = _prepare(app, attempt)
     if not prepared["deliverable"]:
         return False
     note = f"运行已停止（{reason}）。以下为停止前已登记并可核验的计算结果，分析未完成。"
+    if prepared["file_only"]:
+        note = f"运行已停止（{reason}）。{FILE_REVIEW_UNAVAILABLE}"
     attempt["facts"].setdefault("review", NO_REVIEW)  # 已有的审核记录（未派发、迟到回报）留在尝试里
-    composed = compose(product_only(prepared, note), prepared, "stopped", NO_REVIEW)
+    composed = compose(app.store, product_only(prepared, note), prepared, "stopped", NO_REVIEW)
     return _commit(app, attempt, prepared, composed, reason)["state"] == "committed"
 
 
@@ -82,12 +102,19 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
     store, session_id, attempt_id, request_id = (app.store, attempt["session_id"], attempt["attempt_id"],
                                                  attempt["request_id"])
     facts, budget = attempt["facts"], attempt["budget"]
-    used = len(list_model_calls(store, session_id, request_id=request_id))
+    used = count_model_calls(store, session_id, request_id)
     left = budget["max_calls"] - used
     exhausted = _run.exhausted(attempt, left, facts["deadline_epoch"] - time())
     if exhausted:
         return None, {"state": "not_dispatched", "call_id": None, "reason": exhausted[0], "hard_stop": True,
                       "detail": f"整轮余量不足以派发审核：{exhausted[1]}"}
+    hook = app.hooks.get("before_review")
+    if hook:
+        hook(attempt)
+    if _run.is_cancelled(app, attempt_id):
+        return None, {"state": "not_dispatched", "call_id": None, "reason": "cancelled"}
+    if hook or facts.get("file_pages"):
+        prepared.update(_prepare(app, attempt))
     messages = review_messages(store, session_id, prepared, attempt)
     effort, max_tokens = config.effective_reasoning("review"), config.output_limit("review")
     capacity = assess_capacity(config, messages, None, effort, max_tokens)
@@ -97,9 +124,6 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
     facts["review"] = {"state": "running", "call_id": None}
     _save(app, attempt)
     _emit(app, attempt, "progress", {"stage": "reviewing"})
-    hook = app.hooks.get("before_review")
-    if hook:
-        hook(attempt)
     if _run.is_cancelled(app, attempt_id):  # 取消先生效：审核派发为零
         return None, {"state": "not_dispatched", "call_id": None, "reason": "cancelled"}
     exhausted = _run.exhausted(attempt, left, facts["deadline_epoch"] - time())
@@ -108,7 +132,7 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
                       "detail": f"审核准备完成时整轮余量已用尽：{exhausted[1]}"}
     started = now()
     reply = stream_request(ModelRequest("review", max_tokens, messages, effort, None), config, app.transport,
-                           lambda: _run.is_cancelled(app, attempt_id))
+                           lambda: time() >= facts["deadline_epoch"] or _run.is_cancelled(app, attempt_id))
     call_id = new_id("call")
     write_model_call(store, {
         "call_id": call_id, "session_id": session_id, "attempt_id": attempt_id, "request_id": request_id,
@@ -121,6 +145,9 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
     facts["dispatches"].append(call_id)
     review = {"call_id": call_id, "termination": reply.termination}
     if time() >= facts["deadline_epoch"]:
+        if reply.termination == "cancelled":
+            return None, {**review, "state": "failed", "reason": "budget_exhausted", "hard_stop": True,
+                          "detail": "整轮运行时间用尽，已中止在途审核传输"}
         return None, {**review, "state": "late", "reason": "budget_exhausted", "hard_stop": True, "detail": LATE_REVIEW}
     if not reply.ok:
         return None, {**review, "state": "failed", "reason": reply.detail or reply.termination}
@@ -140,17 +167,18 @@ def _commit(app, attempt: dict, prepared: dict, composed: dict, reason: str | No
     for _ in range(3):
         if _loop._set_state(app, attempt, "committing") != "applied":
             break
+        hook = app.hooks.get("before_commit")
+        if hook:
+            hook(attempt)
+        composed, sources = resolve_delivery(store, session_id, composed)
         answer = {
             "answer_id": answer_id, "request_id": request_id,
             "attempt_id": attempt_id, "session_id": session_id, "status": composed["status"],
             "delivery": composed["delivery"], "blocks": composed["blocks"], "notes": composed["notes"],
             "products": composed["products"], "review": composed["review"],
-            "source_ids": source_dependencies(store, session_id, composed["products"]),
-            "facts": {key: facts.get(key) for key in FACT_KEYS},
+            "source_ids": sources,
+            "facts": {**{key: facts.get(key) for key in FACT_KEYS}, "delivery_items": composed["delivery_items"]},
             "history": _history_text(composed, prepared), "created_at": now()}
-        hook = app.hooks.get("before_commit")
-        if hook:
-            hook(attempt)
         try:
             state = commit_answer(store, answer, "committing")
         except Conflict:
@@ -164,7 +192,6 @@ def _commit(app, attempt: dict, prepared: dict, composed: dict, reason: str | No
         current = read_attempt(store, attempt_id)
         if current["state"] != "committing":
             return _loop._close(app, current, current["state"], current["stop_reason"], update=False)
-        composed = _narrow(store, session_id, composed)
     if state != "applied" and state != "exists":
         if state == "changed":
             return _loop._close(app, attempt, "failed", "commit_precondition_changed", "提交期间授权反复变化")
@@ -190,24 +217,6 @@ def _persisted(store, request_id: str):
         return read_request_answer(store, request_id)
     except sqlite3.Error:
         return None
-
-
-def _narrow(store, session_id: str, composed: dict) -> dict:
-    """按当前可读范围收窄：依赖已不可读产物的块与产物一并扣留，其余保持原顺序；连续收窄只说明一次。"""
-    def usable(ref: str) -> bool:
-        try:
-            return read_ref(store, session_id, ref, load=False)["status"] == "available"
-        except KratosError:
-            return False
-
-    refs = [ref for ref in composed["products"] if usable(ref)]
-    blocks = readable_blocks(composed["blocks"], composed["products"], usable)
-    notes = composed["notes"]
-    if len(blocks) != len(composed["blocks"]) or len(refs) != len(composed["products"]):
-        note = "部分结果依赖的来源已不可读，相应内容未提供。"
-        notes = notes if note in notes else notes + [note]
-        composed = {**composed, "delivery": "partial" if blocks or refs else "none"}
-    return {**composed, "products": refs, "blocks": blocks, "notes": notes}
 
 
 def _history_text(composed: dict, prepared: dict) -> str:

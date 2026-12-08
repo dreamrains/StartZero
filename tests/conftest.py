@@ -1,6 +1,8 @@
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
+import httpx
 import pytest
 
 TESTS = Path(__file__).resolve().parent
@@ -57,6 +59,15 @@ def final(text, **kwargs):
     return sse(text=text, **kwargs)
 
 
+def handoff(text, *items, claim="new"):
+    import json
+
+    payload = {"claim": claim, "items": [
+        {"id": f"item{number}", "label": item["kind"], "required": True, **item}
+        for number, item in enumerate(items, 1)]}
+    return f"{text}\n<!--handoff:{json.dumps(payload, ensure_ascii=False)}-->"
+
+
 def verdict(*ids, action="keep", text="", missing=()):
     """一段审核回包：对列出的候选块给同一裁决。"""
     import json
@@ -86,3 +97,10 @@ def last_packet(sent, call_id):
         if message:
             return json.loads(message[-1]["content"])
     raise AssertionError(f"没有携带 {call_id} 回包的派发")
+def admitted_client(server):
+    entry = urlsplit(server.entry_url())
+    client = httpx.Client(base_url=f"{entry.scheme}://{entry.netloc}", trust_env=False)
+    response = client.post("/api/access/exchange", json={"entry": entry.fragment.removeprefix("entry=")})
+    response.raise_for_status()
+    client.headers["X-Kratos-Access"] = response.json()["access"]
+    return client

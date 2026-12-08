@@ -3,37 +3,117 @@
 from __future__ import annotations
 
 from pathlib import Path
+from hashlib import sha256
 
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.errors import Conflict, Invalid, Unavailable
+from data_kratos.contracts.file_refs import file_ref
 from data_kratos.contracts.ids import new_id
 from data_kratos.sources import _table
 from data_kratos.sources.read_api import resolve_source
-from data_kratos.storage.api import (put_artifact, read_pointer, read_source_authorization,
-                                     write_source_authorization, write_source_description,
+from data_kratos.storage.api import (finish_source_import, get_artifact, migrate_source_files, put_artifact,
+                                     read_pointer, read_source, read_source_authorization, read_source_import,
+                                     write_source_authorization, write_source_description, write_source_import,
                                      write_source_version)
 
-__all__ = ["upload", "replace_version", "revoke_access", "confirm_description"]
+__all__ = ["upload", "replace_version", "revoke_access", "confirm_description",
+           "initialize_files", "start_import", "select_sheet"]
+
+
+def initialize_files(store) -> None:
+    if (store.root / "kratos.db").is_file():
+        migrate_source_files(store)
+
+
+def _record(session_id, filename, data, digest, fmt, sheets, parser, worksheet=None):
+    frame, table_info = _table.parse_table(data, filename, worksheet, parser)
+    columns = _table.column_summary(frame, infer_values=fmt in ("json", "jsonl"))
+    for column, label in zip(columns, table_info.get("header", [])):
+        column["label"] = label
+    return {"source_id": new_id("source"), "session_id": session_id, "filename": filename, "sha256": digest,
+            "columns": columns, "row_count": int(len(frame)), "created_at": now(), "format": fmt,
+            "parser": parser,
+            "worksheets": sheets, "worksheet": worksheet, "table_info": table_info}
 
 
 def _register(store, session_id: str, name: str, filename: str, data: bytes, expected_current: int | None):
-    """先解析真实文件再登记；解析失败时这里什么都没写，当前指针保持原版。"""
-    frame = _table.load_table(data, filename)
+    """保留旧调用入口的入库及换版行为。"""
     digest = put_artifact(store, data)
-    record = {"source_id": new_id("source"), "session_id": session_id, "name": name,
-              "version": (expected_current or 0) + 1, "filename": filename, "sha256": digest,
-              "columns": _table.column_summary(frame), "row_count": int(len(frame)), "created_at": now()}
+    fmt = _table.file_format(filename)
+    record = _record(session_id, filename, get_artifact(store, digest), digest, fmt, [], _table.import_parser(fmt))
+    record.update(name=name, version=(expected_current or 0) + 1)
     return write_source_version(store, record, expected_current), record
 
 
 def _brief(record: dict) -> dict:
     return {"ref": f"source:{record['name']}:v{record['version']}", "name": record["name"],
             "version": record["version"], "filename": record["filename"], "row_count": record["row_count"],
-            "columns": [column["name"] for column in record["columns"]], "sha256": record["sha256"]}
+            "columns": [column["name"] for column in record["columns"]], "sha256": record["sha256"],
+            "file_id": record["file_id"], "file_version_id": record["file_version_id"],
+            **({"file_ref": file_ref("source", record["source_id"])} if Path(record["filename"]).suffix.lower() != ".xlsx" else {}),
+            "worksheet": record["worksheet"], "table_info": record["table_info"]}
+
+
+def start_import(store, session_id: str, filename: str, data: bytes, command_id: str | None = None, *,
+                 replace_name: str | None = None, expected_version: int | None = None,
+                 encoding: str | None = None, delimiter: str | None = None) -> dict:
+    """创建会话导入票据。单一工作表直接完成，多工作表等用户明确选择。"""
+    name = Path(filename).stem
+    if not name:
+        raise Invalid("文件名不能为空", ["filename"])
+    fmt = _table.file_format(filename)
+    parser = _table.import_parser(fmt, encoding, delimiter)
+    signature = {"filename": filename, "sha256": sha256(data).hexdigest(),
+                 "replace_name": replace_name, "expected_version": expected_version}
+    ticket_id = command_id or new_id("source_import")
+    try:
+        prior = read_source_import(store, session_id, ticket_id)
+    except Unavailable:
+        prior = None
+    if prior is not None:
+        parser_changed = (prior["parser"] != parser if "parser" in prior else
+                          encoding is not None or delimiter is not None)
+        if parser_changed or any(prior[key] != value for key, value in signature.items()):
+            raise Conflict("导入命令已用不同内容登记", "command_id")
+        return _import_result(store, session_id, prior)
+    digest = put_artifact(store, data)
+    sheets = _table.worksheets(get_artifact(store, digest), filename)
+    payload = {**signature, "name": name, "format": fmt, "worksheets": sheets, "parser": parser}
+    write_source_import(store, session_id, ticket_id, payload)
+    return _import_result(store, session_id, read_source_import(store, session_id, ticket_id))
+
+
+def _import_result(store, session_id, ticket):
+    if ticket["result_source_id"] is not None:
+        return _brief(read_source(store, ticket["result_source_id"]))
+    sheets = ticket["worksheets"]
+    if len(sheets) > 1:
+        return {"status": "needs_sheet", "ticket_id": ticket["ticket_id"], "filename": ticket["filename"],
+                "worksheets": sheets}
+    return select_sheet(store, session_id, ticket["ticket_id"], sheets[0] if sheets else None)
+
+
+def select_sheet(store, session_id: str, ticket_id: str, worksheet: str | None) -> dict:
+    ticket = read_source_import(store, session_id, ticket_id)
+    sheets = ticket["worksheets"]
+    if (sheets and worksheet not in sheets) or (not sheets and worksheet is not None):
+        raise Invalid("工作表不在此工作簿的可用列表中", ["worksheet"])
+    if ticket["result_source_id"] is not None:
+        existing = read_source(store, ticket["result_source_id"])
+        if existing["worksheet"] != worksheet:
+            raise Conflict("此导入票据已选定其他工作表")
+        return _brief(existing)
+    data = get_artifact(store, ticket["sha256"])
+    fmt = ticket["format"]
+    parser = ticket.get("parser") or ("delimited@2" if fmt in _table.DEFAULT_DELIMITER else _table.PARSERS[fmt])
+    record = _record(session_id, ticket["filename"], data, ticket["sha256"], fmt, sheets, parser, worksheet)
+    return _brief(finish_source_import(store, session_id, ticket_id, record))
 
 
 def upload(store, session_id: str, filename: str, data: bytes) -> dict:
-    """上传即入库：新名称得 v1，同名得下一版并切换当前指针。票据只授予本会话读取。"""
+    """兼容旧的同名分隔文件调用。其他格式按明确导入命令结算。"""
+    if _table.file_format(filename) not in ("csv", "tsv"):
+        return start_import(store, session_id, filename, data)
     name = Path(filename).stem
     if not name:
         raise Invalid("文件名不能为空", ["filename"])
@@ -48,6 +128,8 @@ def upload(store, session_id: str, filename: str, data: bytes) -> dict:
 def replace_version(store, session_id: str, name: str, filename: str, data: bytes,
                     expected_version: int | None = None) -> dict:
     """同一业务对象换版。坏文件保旧指针；成功只写一次新版并切换指针。"""
+    if _table.file_format(filename) not in ("csv", "tsv"):
+        return start_import(store, session_id, filename, data, replace_name=name, expected_version=expected_version)
     current = read_pointer(store, session_id, name)
     if current is None:
         raise Unavailable(f"当前会话没有名为 {name} 的来源")

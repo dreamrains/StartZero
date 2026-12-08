@@ -4,19 +4,24 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+import threading
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from data_kratos.contracts.errors import Conflict, Denied, Invalid, KratosError, Unavailable
-from data_kratos.read.api import (pending_card, read_answer, read_run, request_answer, result_file, result_view,
-                                  session_answers, session_events, session_sources, source_detail)
+from data_kratos.clients._access import BrowserAccess, EXCHANGE
+from data_kratos.contracts.errors import Conflict, Corrupt, Denied, ExportFailed, Invalid, KratosError, Missing, Unavailable
+from data_kratos.read.api import (file_page, pending_card, personal_file_list, personal_file_preview,
+                                  read_answer, read_run, request_answer, result_file, result_view,
+                                  session_answers, session_events, session_files, session_sources, source_detail)
 from data_kratos.runtime.api import (cancel_attempt, confirm_source_description, get_settings_status, open_session,
-                                      replace_source_version, request_state, resume_confirmation, revoke_source,
-                                      start_request, test_and_save_settings, upload_source)
+                                      request_state, resume_confirmation, revoke_source, select_source_sheet, session_unanswered,
+                                      start_request, start_source_import, test_and_save_settings)
 
 STATIC = Path(__file__).resolve().parent / "static"
-_ERROR_STATUS = {Conflict: 409, Denied: 403, Invalid: 400, Unavailable: 404}
+_ERROR_STATUS = {Conflict: 409, Denied: 403, Invalid: 400, Unavailable: 404, Missing: 404, ExportFailed: 500}
 
 __all__ = ["Web", "serve"]
 
@@ -38,27 +43,39 @@ class Web:
         self.routes: list[tuple[str, re.Pattern, object]] = []
         self._on("GET", "/api/health", lambda m, q, b: {"ok": True})
         self._on("GET", "/api/settings", lambda m, q, b: get_settings_status(app))
+        self._on("GET", "/api/personal-files", lambda m, q, b: personal_file_list(app))
+        self._on("GET", "/api/personal-files/{file_id}/versions/{file_version_id}/preview",
+                 lambda m, q, b: personal_file_preview(app, m["file_id"], m["file_version_id"], _one(q, "worksheet"), _limit(q)))
         self._on("POST", "/api/settings/test-and-save", lambda m, q, b: _settings_save(app, b))
         self._on("POST", "/api/sessions", lambda m, q, b: {"session_id": open_session(app)})
         self._on("POST", "/api/sessions/{session_id}/sources",
-                 lambda m, q, b: upload_source(app, m["session_id"], _one(q, "filename", "upload.csv"), b))
+                 lambda m, q, b: start_source_import(app, m["session_id"], _one(q, "filename", "upload.csv"), b,
+                                                    _one(q, "command_id"), encoding=_one(q, "encoding"),
+                                                    delimiter=_one(q, "delimiter")))
+        self._on("POST", "/api/sessions/{session_id}/source-imports/{ticket_id}/select",
+                 lambda m, q, b: select_source_sheet(app, m["session_id"], m["ticket_id"],
+                                                    json_body(b).get("worksheet")))
         self._on("GET", "/api/sessions/{session_id}/sources", lambda m, q, b: session_sources(app, m["session_id"]))
         self._on("GET", "/api/sessions/{session_id}/sources/{ref}",
-                 lambda m, q, b: source_detail(app, m["session_id"], m["ref"], _limit(q)))
+                 lambda m, q, b: source_detail(app, m["session_id"], m["ref"], _limit(q), _after(q)))
         self._on("POST", "/api/sessions/{session_id}/sources/{ref}/description",
                  lambda m, q, b: confirm_source_description(app, m["session_id"], m["ref"],
                                                             json_body(b).get("expected_revision", 0), json_body(b)))
         self._on("POST", "/api/sessions/{session_id}/sources/{ref}/revoke",
                  lambda m, q, b: revoke_source(app, m["session_id"], m["ref"]))
         self._on("POST", "/api/sessions/{session_id}/sources/{name}/replace",
-                 lambda m, q, b: replace_source_version(app, m["session_id"], m["name"],
-                                                        _one(q, "filename", m["name"] + ".csv"), b))
+                 lambda m, q, b: _replace(app, m, q, b))
+        self._on("GET", "/api/sessions/{session_id}/files",
+                 lambda m, q, b: session_files(app, m["session_id"], _one(q, "pattern", "*"), _file_integer(q, "limit")))
+        self._on("GET", "/api/sessions/{session_id}/files/page",
+                 lambda m, q, b: file_page(app, m["session_id"], _one(q, "ref"), _file_integer(q, "offset", 0),
+                                           _file_integer(q, "max_chars", 2000), _one(q, "expected_sha256")))
         self._on("GET", "/api/sessions/{session_id}/results/{ref}/files/{fmt}",
-                 lambda m, q, b: _attachment(result_file(app, m["session_id"], m["ref"], m["fmt"]),
-                                             _one(q, "inline") == "1"))
+                 lambda m, q, b: _download(app, m, q))
         self._on("GET", "/api/sessions/{session_id}/results/{ref}",
                  lambda m, q, b: result_view(app, m["session_id"], m["ref"], _after(q), _limit(q)))
         self._on("POST", "/api/sessions/{session_id}/requests", lambda m, q, b: _ask(app, m["session_id"], b))
+        self._on("GET", "/api/sessions/{session_id}/requests", lambda m, q, b: session_unanswered(app, m["session_id"]))
         self._on("GET", "/api/requests/{request_id}", lambda m, q, b: _state(app, m["request_id"]))
         self._on("POST", "/api/sessions/{session_id}/cards/{card_id}/answer",
                  lambda m, q, b: _card_answer(app, m, b))
@@ -84,7 +101,10 @@ class Web:
             try:
                 result = fn(match.groupdict(), query, body)
             except KratosError as error:
-                return _ERROR_STATUS.get(type(error), 400), {"error": type(error).__name__, "detail": str(error)}, {}
+                detail = {"error": type(error).__name__, "detail": str(error)}
+                if isinstance(error, Denied):
+                    detail["reason"] = error.reason
+                return _ERROR_STATUS.get(type(error), 400), detail, {}
             except (ValueError, KeyError) as error:
                 return 400, {"error": "bad_request", "detail": str(error)}, {}
             if isinstance(result, tuple):
@@ -106,15 +126,42 @@ def _limit(query: dict) -> int | None:
     return int(raw)
 
 
+def _file_integer(query: dict, name: str, default=None):
+    raw = _one(query, name)
+    if raw is None:
+        return default
+    if not raw.isascii() or not raw.isdecimal():
+        raise Invalid(f"{name} 须为整数", [name])
+    return int(raw)
+
+
 def _attachment(file: dict, inline: bool = False):
     disposition = "inline" if inline else "attachment"
     return 200, file["data"], {"Content-Type": file["media_type"],
                                "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(file['filename'])}"}
 
 
+def _download(app, match, query):
+    try:
+        file = result_file(app, match["session_id"], match["ref"], match["fmt"], _one(query, "answer_id"))
+    except Corrupt as error:
+        return 409, {"error": type(error).__name__, "detail": str(error)}, {}
+    return _attachment(file, _one(query, "inline") == "1")
+
+
 def _settings_save(app, body: bytes) -> dict:
     ok, message, status = test_and_save_settings(app, json_body(body))
     return (200 if ok else 400), {"ok": ok, "message": message, "settings": status}, {}
+
+
+def _replace(app, match, query, data):
+    raw = _one(query, "expected_version")
+    if raw is not None and (not raw.isdecimal() or int(raw) < 1):
+        raise Invalid("预期源版本须为正整数", ["expected_version"])
+    return start_source_import(app, match["session_id"], _one(query, "filename", match["name"] + ".csv"),
+                               data, _one(query, "command_id"), replace_name=match["name"],
+                               expected_version=int(raw) if raw is not None else None,
+                               encoding=_one(query, "encoding"), delimiter=_one(query, "delimiter"))
 
 
 def _ask(app, session_id: str, body: bytes) -> dict:
@@ -129,7 +176,7 @@ def _ask(app, session_id: str, body: bytes) -> dict:
     request_id = payload.get("request_id")
     if request_id is not None and not isinstance(request_id, str):
         raise Invalid("request_id 须为字符串", ["request_id"])
-    return start_request(app, session_id, question.strip(), attachments, request_id)
+    return start_request(app, session_id, question, attachments, request_id)
 
 
 def _state(app, request_id: str) -> dict:
@@ -172,6 +219,10 @@ class _Server(ThreadingHTTPServer):
     def __init__(self, web: Web, port: int):
         super().__init__(("127.0.0.1", port), _Handler)
         self.web = web
+        self.access = BrowserAccess(f"127.0.0.1:{self.server_address[1]}")
+
+    def entry_url(self):
+        return self.access.entry_url()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -179,11 +230,8 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
     def _dispatch(self, method: str) -> None:
-        parts = urlsplit(self.path)
-        length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if length else b""
         try:
-            status, payload, headers = self.server.web.handle(method, unquote(parts.path), parse_qs(parts.query), body)
+            status, payload, headers = self._response(method)
         except Exception as error:  # 未预期错误如实返回，不伪造成功
             status, payload, headers = 500, {"error": "internal", "detail": type(error).__name__}, {}
         data = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
@@ -193,17 +241,69 @@ class _Handler(BaseHTTPRequestHandler):
                 self.send_header(name, value)
         self.send_header("Content-Type", headers.get("Content-Type", "application/json; charset=utf-8"))
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(data)
+
+    def _response(self, method):
+        access = self.server.access
+        denied = (403, {"error": "access_denied", "detail": "请从当前本机启动入口进入。"}, {})
+        if self.headers.get_all("Host") != [access.host]:
+            return denied
+        parts = urlsplit(self.path)
+        path = unquote(parts.path)
+        if path == EXCHANGE:
+            if method != "POST" or not access.same_origin(self.headers):
+                return denied
+            try:
+                entry = json_body(self._body()).get("entry")
+            except (ValueError, Invalid):
+                return denied
+            token = access.exchange(entry)
+            return (200, {"access": token}, {}) if token else denied
+        public = method == "GET" and path in ("/", "/api/health")
+        if not public and not access.admitted(self.headers):
+            return denied
+        query = parse_qs(parts.query, keep_blank_values=path.endswith(("/files", "/files/page")))
+        return self.server.web.handle(method, path, query, self._body())
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length > 0 else b""
 
     do_GET = lambda self: self._dispatch("GET")
     do_POST = lambda self: self._dispatch("POST")
 
 
-def serve(app, port: int) -> int:
+def _open_local_browser(address: str) -> None:
+    try:
+        if webbrowser.open(address):
+            return
+    except OSError:
+        pass
+    print("无法打开默认浏览器。请使用控制台中的本机入口。", file=sys.stderr, flush=True)
+
+
+def _renew_entry(server):
+    for _ in sys.stdin:
+        print(f"本机入口：{server.entry_url()}", flush=True)
+
+
+def serve(app, port: int, *, open_browser: bool = False) -> int:
     web = Web(app)
-    server, actual = web.listen(port)
-    print(f"data_kratos 已启动：http://127.0.0.1:{actual}（数据目录 {app.store.root}）", flush=True)
+    try:
+        server, _ = web.listen(port)
+    except (OSError, OverflowError) as error:
+        print(f"无法监听本机回环端口 {port}：{error}", file=sys.stderr, flush=True)
+        return 1
+    address = server.entry_url()
+    print(f"data_kratos 已启动：{address}（数据目录 {app.store.root}）", flush=True)
+    if sys.stdin.isatty():
+        print("需要新的本机入口时，在此按 Enter。", flush=True)
+        threading.Thread(target=_renew_entry, args=(server,), daemon=True).start()
+    if open_browser:
+        threading.Thread(target=_open_local_browser, args=(address,), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

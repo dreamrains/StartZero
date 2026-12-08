@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 
-import httpx
+from conftest import admitted_client
 import pytest
 
 from data_kratos.clients.web import Web
@@ -62,11 +62,13 @@ def test_same_key_resend_reads_back_without_rerunning(app):
 
 
 def test_web_starts_on_clean_directory(app):
-    server, port = Web(app).listen(0)
+    server, _ = Web(app).listen(0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = admitted_client(server)
     try:
-        assert httpx.get(f"http://127.0.0.1:{port}/api/health").json() == {"ok": True}
-        assert httpx.get(f"http://127.0.0.1:{port}/api/nope").status_code == 404
+        assert client.get("/api/health").json() == {"ok": True}
+        assert client.get("/api/nope").status_code == 404
     finally:
+        client.close()
         server.shutdown()
         server.server_close()

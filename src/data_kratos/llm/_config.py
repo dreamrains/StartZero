@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -15,6 +15,13 @@ from data_kratos.contracts.errors import KratosError
 
 PROTOCOL = "openai-chat-completions"
 LEGACY_FIELDS = ("MODEL_ID", "API_BASE", "API_KEY")  # 显式开发来源只读这三项
+PROJECT_FIELDS = {
+    "API_BASE": "base_url", "API_KEY": "api_key", "MODEL_ID": "model",
+    "REASONING_EFFORT": "reasoning_effort", "REVIEW_REASONING_EFFORT": "review_reasoning_effort",
+    "CONTEXT_TOKENS": "context_tokens",
+    "MAX_INPUT_TOKENS": "max_input_tokens", "MAX_OUTPUT_TOKENS": "max_output_tokens",
+}
+PROJECT_PREFIX = "DATA_KRATOS_"
 
 
 @dataclass(frozen=True)
@@ -73,6 +80,9 @@ class ResolvedConfig:
     config_version: str
     credential_version: str
     profile: ModelProfile
+    max_input_tokens: int | None = None
+    configured_limits: tuple[str, ...] = ()
+    review_reasoning_effort: str = ""
 
     @property
     def endpoint(self) -> str:
@@ -82,7 +92,9 @@ class ResolvedConfig:
         return self.profile.output_limits[purpose]
 
     def effective_reasoning(self, purpose: str) -> str | None:
-        """显式合法值优先；否则审核用已核的用途默认；再否则省略字段。"""
+        """审核单独覆盖时用该值；旧配置继续沿共同设置或用途默认。"""
+        if purpose == "review" and self.review_reasoning_effort:
+            return self.review_reasoning_effort
         if self.reasoning_effort:
             return self.reasoning_effort
         if purpose == "review":
@@ -113,7 +125,7 @@ def _check_url(base_url: str) -> str:
 def _check_reasoning(model: str, value: str) -> str:
     value = (value or "").strip()
     levels = profile_for(model).reasoning_levels
-    if value and value not in levels:
+    if value and levels and value not in levels:
         raise Unconfigured("invalid_reasoning", f"模型 {model} 不支持推理档位 {value!r}，可用：{', '.join(levels) or '无'}")
     return value
 
@@ -136,8 +148,93 @@ def _key_version(key: str) -> str:
     return "explicit:" + sha256(key.encode()).hexdigest()[:12]
 
 
-def resolve_config(config_dir: Path, legacy_env: Path | None = None) -> ResolvedConfig:
-    """显式开发来源 > 本机已保存连接 > 内置预设。选中的来源缺项时直接反馈，不拼接其他来源。"""
+def _project_fields(env_file: Path | None) -> dict:
+    if env_file is None:
+        return {key: value for key, value in os.environ.items() if key.startswith(PROJECT_PREFIX)}
+    try:
+        lines = env_file.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError):
+        raise Unconfigured("env_file_unreadable", f"无法读取本项目模型配置文件：{env_file}") from None
+    values = {}
+    for line in lines:
+        entry = line.strip().removeprefix("export ").lstrip()
+        key, equal, value = entry.partition("=")
+        key = key.strip()
+        if key.startswith(PROJECT_PREFIX):
+            if not equal:
+                raise Unconfigured("env_file_invalid", f"项目配置项格式无效：{key}")
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                value = value[1:-1]
+            values[key] = value
+    return values
+
+
+def _positive_tokens(value, field_name: str) -> int | None:
+    if value is None or value == "":
+        return None
+    if type(value) is int and value > 0:
+        return value
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdecimal():
+        try:
+            parsed = int(value)
+        except ValueError:
+            parsed = 0
+        if parsed > 0:
+            return parsed
+    raise Unconfigured("invalid_model_limits", f"{field_name} 须为正整数")
+
+
+def _limits(model: str, values: dict) -> tuple[ModelProfile, int | None]:
+    from data_kratos.llm._count import MARGIN_RATIO
+
+    defaults = profile_for(model)
+    context_override = _positive_tokens(values.get("context_tokens"), "上下文窗口")
+    max_input = _positive_tokens(values.get("max_input_tokens"), "最大输入")
+    max_output = _positive_tokens(values.get("max_output_tokens"), "最大输出")
+    if context_override and defaults.context_tokens and context_override > defaults.context_tokens:
+        raise Unconfigured("invalid_model_limits", "上下文窗口超过模型已知上限")
+    if max_output and defaults.max_output_tokens and max_output > defaults.max_output_tokens:
+        raise Unconfigured("invalid_model_limits", "最大输出超过模型已知上限")
+    context = context_override or defaults.context_tokens
+    output = dict(defaults.output_limits)
+    if max_output is not None:
+        output.update(analysis=max_output, review=max_output, connection_test=min(output["connection_test"], max_output))
+    if context and context - context // MARGIN_RATIO <= max(output["analysis"], output["review"]):
+        raise Unconfigured("invalid_model_limits", "上下文窗口扣除输出预留和计量余量后须留有输入空间")
+    return replace(defaults, context_tokens=context, output_limits=output), max_input
+
+
+def _resolve_project(values: dict, source: str) -> ResolvedConfig:
+    names = {PROJECT_PREFIX + suffix: field for suffix, field in PROJECT_FIELDS.items()}
+    unknown = sorted(values.keys() - names.keys())
+    if unknown:
+        raise Unconfigured("project_config_unknown", f"当前协议未识别项目字段：{', '.join(unknown)}")
+    settings = {names[key]: value for key, value in values.items()}
+    missing = [PROJECT_PREFIX + suffix for suffix in ("API_BASE", "API_KEY", "MODEL_ID")
+               if not settings.get(PROJECT_FIELDS[suffix], "").strip()]
+    if missing:
+        raise Unconfigured("project_config_incomplete", f"当前项目配置缺：{', '.join(missing)}")
+    key = settings.pop("api_key").strip()
+    base_url = _check_url(settings["base_url"])
+    model = settings["model"].strip()
+    effort = _check_reasoning(model, settings.get("reasoning_effort", ""))
+    review_effort = _check_reasoning(model, settings.get("review_reasoning_effort", ""))
+    profile, max_input = _limits(model, settings)
+    version = sha256(json.dumps(settings, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+    return ResolvedConfig(source, "zhipu", PROTOCOL, base_url, model, effort, key, f"{source}:{version}",
+                          _key_version(key), profile, max_input, _configured_limits(settings), review_effort)
+
+
+def _configured_limits(settings: dict) -> tuple[str, ...]:
+    return tuple(field for field in ("context_tokens", "max_input_tokens", "max_output_tokens")
+                 if settings.get(field) not in (None, ""))
+
+
+def resolve_config(config_dir: Path, legacy_env: Path | None = None, *, env_file: Path | None = None) -> ResolvedConfig:
+    """显式项目文件 > 项目进程环境 > 已保存连接。旧开发入口继续读首链接入快照。"""
+    if env_file is not None:
+        return _resolve_project(_project_fields(env_file), "env_file")
     if legacy_env is not None:
         if not legacy_env.exists():
             raise Unconfigured("explicit_missing_file", f"显式开发来源不存在：{legacy_env}")
@@ -151,6 +248,13 @@ def resolve_config(config_dir: Path, legacy_env: Path | None = None) -> Resolved
             "explicit:" + sha256(f"{env['API_BASE']}|{model}".encode()).hexdigest()[:12],
             _key_version(env["API_KEY"]), profile_for(model))
 
+    env = _project_fields(None)
+    if env:
+        return _resolve_project(env, "environment")
+    return _resolve_saved(config_dir)
+
+
+def _resolve_saved(config_dir: Path) -> ResolvedConfig:
     settings_path = _settings_path(config_dir)
     if settings_path.exists():
         try:
@@ -158,6 +262,8 @@ def resolve_config(config_dir: Path, legacy_env: Path | None = None) -> Resolved
             base_url = _check_url(saved["base_url"])
             model = saved["model"]
             effort = _check_reasoning(model, saved.get("reasoning_effort", ""))
+            review_effort = _check_reasoning(model, saved.get("review_reasoning_effort", ""))
+            profile, max_input = _limits(model, saved)
             credentials = json.loads(_credentials_path(config_dir).read_text(encoding="utf-8"))
             key = credentials[saved["credential_ref"]]
         except (KeyError, ValueError, Unconfigured) as error:
@@ -166,7 +272,7 @@ def resolve_config(config_dir: Path, legacy_env: Path | None = None) -> Resolved
             raise Unconfigured("saved_invalid", "本机已保存连接的凭据为空")
         return ResolvedConfig("saved", saved.get("provider", "zhipu"), saved.get("protocol", PROTOCOL),
                               base_url, model, effort, key, f"local-v{saved['version']}",
-                              saved["credential_ref"], profile_for(model))
+                              saved["credential_ref"], profile, max_input, _configured_limits(saved), review_effort)
 
     raise Unconfigured("not_configured", "尚未配置模型连接，请在设置页测试并保存")
 
@@ -176,22 +282,35 @@ def describe(config: ResolvedConfig) -> dict:
     return {"source": config.source, "provider": config.provider, "protocol": config.protocol,
             "base_url": config.base_url, "model": config.model, "reasoning_effort": config.reasoning_effort,
             "config_version": config.config_version, "credential_version": config.credential_version,
-            "profile": asdict(config.profile)}
+            "profile": asdict(config.profile), "max_input_tokens": config.max_input_tokens,
+            "configured_limits": list(config.configured_limits),
+            "review_reasoning_effort": config.review_reasoning_effort}
 
 
-def restore(descriptor: dict, config_dir: Path, legacy_env: Path | None) -> ResolvedConfig:
+def restore(descriptor: dict, config_dir: Path, legacy_env: Path | None, *, env_file: Path | None = None) -> ResolvedConfig:
     """按请求开始时的固定记录重建配置；凭据按原引用重新取得。
 
     原凭据已不可取得或已被更换时反馈凭据不可用，不在同一请求里换用新 Key 或别的连接。
     """
-    saved = descriptor["source"] == "saved"
+    source = descriptor["source"]
+    saved = source == "saved"
     version = descriptor["credential_version"]
-    key = _stored_credential(config_dir, version) if saved else _explicit_credential(legacy_env)
+    if source in ("env_file", "environment"):
+        key = ""
+        if source == "environment" or env_file is not None:
+            try:
+                key = _project_fields(env_file if source == "env_file" else None).get("DATA_KRATOS_API_KEY", "").strip()
+            except Unconfigured:
+                pass
+    else:
+        key = _stored_credential(config_dir, version) if saved else _explicit_credential(legacy_env)
     if not key or (not saved and _key_version(key) != version):
         raise Unconfigured("credential_unavailable", "该请求固定的凭据已不可取得，未换用其他凭据")
     return ResolvedConfig(descriptor["source"], descriptor["provider"], descriptor["protocol"],
                           descriptor["base_url"], descriptor["model"], descriptor["reasoning_effort"], key,
-                          descriptor["config_version"], version, _profile(descriptor["profile"]))
+                          descriptor["config_version"], version, _profile(descriptor["profile"]),
+                          descriptor.get("max_input_tokens"), tuple(descriptor.get("configured_limits", ())),
+                          descriptor.get("review_reasoning_effort", ""))
 
 
 def _profile(data: dict) -> ModelProfile:
@@ -215,22 +334,60 @@ def _explicit_credential(legacy_env: Path | None) -> str:
         return ""
 
 
-def settings_status(config_dir: Path, legacy_env: Path | None = None) -> dict:
+def _field_status(config: ResolvedConfig) -> dict:
+    def field(value, source):
+        return {"value": value, "source": source}
+
+    def limit(name, value, fallback):
+        return field(value, config.source if name in config.configured_limits else fallback)
+
+    effective_review = config.effective_reasoning("review")
+    return {
+        "base_url": field(config.base_url, config.source),
+        "model": field(config.model, config.source),
+        "api_key": field(True, config.source),
+        "analysis_reasoning": field(config.effective_reasoning("analysis"),
+                                    config.source if config.reasoning_effort else "omitted"),
+        "review_reasoning": field(effective_review, config.source if config.review_reasoning_effort or config.reasoning_effort else
+                                 "purpose_default" if effective_review is not None else "omitted"),
+        "context_tokens": limit("context_tokens", config.profile.context_tokens,
+                                "model_profile" if config.profile.context_tokens is not None else "unknown"),
+        "max_input_tokens": limit("max_input_tokens", config.max_input_tokens, "window"),
+        "max_output_tokens": limit("max_output_tokens", config.output_limit("analysis"), "purpose_default"),
+    }
+
+
+def settings_status(config_dir: Path, legacy_env: Path | None = None, *, env_file: Path | None = None) -> dict:
     """界面读回：按实际生效来源给出状态与版本引用，不含 Key。"""
+    preset_profile = profile_for(PRESET["model"])
+    preset = {**PRESET, "display_name": preset_profile.display_name,
+              "reasoning_levels": list(preset_profile.reasoning_levels)}
+    editable = preset
+    if _settings_path(config_dir).exists():
+        try:
+            stored = json.loads(_settings_path(config_dir).read_text(encoding="utf-8"))
+            fields = ("base_url", "model", "reasoning_effort", "review_reasoning_effort",
+                      "context_tokens", "max_input_tokens", "max_output_tokens")
+            editable = {field: stored.get(field) for field in fields}
+            editable["reasoning_levels"] = list(profile_for(editable["model"]).reasoning_levels)
+        except (OSError, ValueError, AttributeError):
+            pass
     try:
-        config = resolve_config(config_dir, legacy_env)
+        config = resolve_config(config_dir, legacy_env, env_file=env_file)
     except Unconfigured as error:
-        preset_profile = profile_for(PRESET["model"])
-        return {"configured": False, "source": "explicit" if legacy_env is not None else "preset",
-                "reason": error.reason, "detail": error.detail,
-                "preset": {**PRESET, "display_name": preset_profile.display_name,
-                           "reasoning_levels": list(preset_profile.reasoning_levels)}}
+        source = ("env_file" if env_file is not None else "explicit" if legacy_env is not None
+                  else "environment" if _project_fields(None) else "preset")
+        return {"configured": False, "source": source,
+                "reason": error.reason, "detail": error.detail, "preset": preset, "editable": editable,
+                "fields": {}}
     return {"configured": True, "source": config.source, "provider": config.provider,
             "base_url": config.base_url, "model": config.model,
             "display_name": config.profile.display_name, "reasoning_effort": config.reasoning_effort,
             "reasoning_levels": list(config.profile.reasoning_levels),
             "credential_configured": True, "config_version": config.config_version,
-            "credential_version": config.credential_version}
+            "credential_version": config.credential_version, "context_tokens": config.profile.context_tokens,
+            "max_input_tokens": config.max_input_tokens, "max_output_tokens": config.output_limit("analysis"),
+            "fields": _field_status(config), "editable": editable}
 
 
 def test_and_save(config_dir: Path, draft: dict, transport=None) -> tuple[bool, str, ResolvedConfig | None]:
@@ -243,6 +400,11 @@ def test_and_save(config_dir: Path, draft: dict, transport=None) -> tuple[bool, 
         if not model:
             raise Unconfigured("invalid_model", "模型 ID 不能为空")
         effort = _check_reasoning(model, draft.get("reasoning_effort", ""))
+        review_effort = _check_reasoning(model, draft.get("review_reasoning_effort", ""))
+        overrides = {field: _positive_tokens(draft.get(field), title)
+                     for field, title in (("context_tokens", "上下文窗口"), ("max_input_tokens", "最大输入"),
+                                          ("max_output_tokens", "最大输出"))}
+        profile, max_input = _limits(model, overrides)
         key = (draft.get("api_key") or "").strip()
         if not key:
             key = _saved_key_for(config_dir, base_url)
@@ -252,7 +414,7 @@ def test_and_save(config_dir: Path, draft: dict, transport=None) -> tuple[bool, 
         return False, error.detail, None
 
     candidate = ResolvedConfig("draft", "zhipu", PROTOCOL, base_url, model, effort, key,
-                               "draft", "draft", profile_for(model))
+                               "draft", "draft", profile, max_input)
     reply = stream_request(ModelRequest(
         purpose="connection_test", max_tokens=candidate.output_limit("connection_test"),
         reasoning_effort=candidate.effective_reasoning("analysis"),
@@ -268,8 +430,9 @@ def test_and_save(config_dir: Path, draft: dict, transport=None) -> tuple[bool, 
     credentials_path.write_text(json.dumps(credentials, indent=2), encoding="utf-8")
     version = _next_version(config_dir)
     settings = {"version": version, **{k: PRESET[k] for k in ("provider", "protocol")},
-                "base_url": base_url, "model": model, "reasoning_effort": effort,
-                "credential_ref": credential_ref, "saved_at": _timestamp()}
+                "base_url": base_url, "model": model, "reasoning_effort": effort, "review_reasoning_effort": review_effort,
+                "credential_ref": credential_ref, "saved_at": _timestamp(),
+                **{field: value for field, value in overrides.items() if value is not None}}
     settings_path = _settings_path(config_dir)
     temp = settings_path.with_suffix(".tmp")
     try:
@@ -280,7 +443,7 @@ def test_and_save(config_dir: Path, draft: dict, transport=None) -> tuple[bool, 
         del credentials[credential_ref]
         credentials_path.write_text(json.dumps(credentials, indent=2), encoding="utf-8")
         return False, "测试通过但本地保存失败，继续使用原有效版本", None
-    return True, "测试通过并已保存", resolve_config(config_dir)
+    return True, "测试通过并已保存", _resolve_saved(config_dir)
 
 
 def _timestamp() -> str:

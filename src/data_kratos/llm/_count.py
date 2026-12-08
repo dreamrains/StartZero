@@ -79,5 +79,7 @@ def assess(config, messages: list[dict], tools: list[dict] | None, reasoning_eff
                 "reason": "缺少匹配的计数资产或模型窗口资料，无法确认容量"}
     margin = window // MARGIN_RATIO
     limit = window - margin - max_tokens
+    if config.max_input_tokens is not None:
+        limit = min(limit, config.max_input_tokens)
     return {**report, "decision": "over" if count > limit else "ok", "limit": limit,
             "soft_exceeded": count > SOFT_TARGET}

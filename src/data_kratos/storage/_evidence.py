@@ -9,7 +9,7 @@ from data_kratos.storage import _engine
 from data_kratos.storage._engine import Store
 
 
-PRODUCT_KINDS = ("table", "chart", "value", "summary")
+PRODUCT_KINDS = ("table", "chart", "value", "summary", "export")
 
 
 def register_execution_result(store: Store, execution: dict, results: list[dict]) -> str:

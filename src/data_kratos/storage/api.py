@@ -4,23 +4,33 @@ from __future__ import annotations
 
 import json
 
-from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _run, _sources
+from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _files, _run, _sources
 from data_kratos.storage._engine import Store
 
 __all__ = ["Store", "count_sessions", "create_session", "write_request", "read_request",
-           "list_requests", "put_artifact", "get_artifact",
+           "list_requests", "put_artifact", "get_artifact", "get_artifact_text",
            "write_source_version", "read_pointer", "read_source_version", "read_source",
            "list_session_sources", "write_source_authorization", "read_source_authorization",
            "write_source_description", "read_source_description",
+           "migrate_source_files", "read_file_version", "list_personal_files", "snapshot_session_files",
+           "write_source_import", "read_source_import", "finish_source_import",
            "register_execution_result", "read_execution", "read_result", "list_attempt_results",
-           "write_attempt", "open_attempt", "read_attempt", "update_attempt", "request_attempts",
+           "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
            "append_history", "read_history", "append_event", "read_events",
-           "write_model_call", "list_model_calls",
+           "write_model_call", "list_model_calls", "count_model_calls",
            "commit_answer", "read_answer", "read_request_answer", "list_session_answers",
+           "record_legacy_file_review", "read_legacy_file_reviews",
            "write_card", "read_card", "find_card", "session_cards", "answer_card", "supersede_card",
            "cancel_card"]
 
 write_source_version = _sources.write_source_version
+migrate_source_files = _files.migrate_source_files
+read_file_version = _files.read_file_version
+list_personal_files = _files.list_personal_files
+snapshot_session_files = _files.snapshot_session_files
+write_source_import = _sources.write_source_import
+read_source_import = _sources.read_source_import
+finish_source_import = _sources.finish_source_import
 read_pointer = _sources.read_pointer
 read_source_version = _sources.read_source_version
 read_source = _sources.read_source
@@ -36,6 +46,7 @@ list_attempt_results = _evidence.list_attempt_results
 write_attempt = _run.write_attempt
 open_attempt = _run.open_attempt
 read_attempt = _run.read_attempt
+read_attempt_state = _run.read_attempt_state
 update_attempt = _run.update_attempt
 request_attempts = _run.request_attempts
 append_history = _run.append_history
@@ -44,10 +55,13 @@ append_event = _run.append_event
 read_events = _run.read_events
 write_model_call = _run.write_model_call
 list_model_calls = _run.list_model_calls
+count_model_calls = _run.count_model_calls
 commit_answer = _answers.commit_answer
 read_answer = _answers.read_answer
 read_request_answer = _answers.read_request_answer
 list_session_answers = _answers.list_session_answers
+record_legacy_file_review = _answers.record_legacy_file_review
+read_legacy_file_reviews = _answers.read_legacy_file_reviews
 write_card = _cards.write_card
 read_card = _cards.read_card
 find_card = _cards.find_card
@@ -109,3 +123,7 @@ def put_artifact(store: Store, data: bytes) -> str:
 
 def get_artifact(store: Store, digest: str) -> bytes:
     return _artifacts.get(store.root, digest)
+
+
+def get_artifact_text(store: Store, digest: str) -> tuple[str, int]:
+    return _artifacts.get_text(store.root, digest)
