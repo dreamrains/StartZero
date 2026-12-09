@@ -17,7 +17,7 @@ from data_kratos.evidence.read_api import answer_view, read_members, read_ref
 from data_kratos.llm.api import ToolCall
 from data_kratos.read.api import file_page, session_files
 from data_kratos.sources.read_api import inspect_version, list_sources, read_version
-from data_kratos.storage.api import find_card, write_card
+from data_kratos.storage.api import find_card
 
 __all__ = ["tool_definitions", "dispatch", "error_packet", "dumps"]
 
@@ -135,27 +135,19 @@ def dispatch(app, attempt: dict, call: ToolCall, call_id: str, cancelled=None, r
 
 
 def ask_user(app, attempt: dict, args: dict, call_id: str, remaining: dict) -> dict:
-    """结构合法且引用可读才形成待答卡：卡、题目、绑定的来源版、原尝试与剩余余量同一事务保存。
-
-    不合法时抛 ``Invalid``，原调用以具体原因闭合且零卡；同一调用重送读回已保存的卡。
-    """
+    """校验题目与实际来源，运行连完整工具组提交待答卡。"""
     saved = find_card(app.store, attempt["attempt_id"], call_id)
     if saved is not None:
-        return _waiting(saved)
+        raise Denied("card_already_recorded", "该工具调用的确认卡已经登记，请沿现有确认状态继续")
     if set(args) - {"questions", "subjects", "fixed_subjects"}:
         raise Invalid("确认工具只接受 questions、subjects 和 fixed_subjects")
     questions = _questions(args.get("questions"))
     bindings = _subjects(app, attempt["session_id"], args.get("subjects"), args.get("fixed_subjects", []))
-    facts = attempt["facts"]
-    facts["card_id"] = new_id("card")
-    card = {"card_id": facts["card_id"], "session_id": attempt["session_id"], "request_id": attempt["request_id"],
+    card = {"card_id": new_id("card"), "session_id": attempt["session_id"], "request_id": attempt["request_id"],
             "attempt_id": attempt["attempt_id"], "call_id": call_id, "questions": questions, "bindings": bindings,
             "frozen": {"remaining_calls": remaining.get("calls", 0), "remaining_seconds": remaining.get("seconds", 0.0)},
             "created_at": now()}
-    if write_card(app.store, card, facts) != "applied":
-        facts.pop("card_id", None)
-        raise Denied("not_running", "当前尝试已不在运行，未形成待答卡")
-    return _waiting(card)
+    return {**_waiting(card), "_card": card}
 
 
 def _waiting(card: dict) -> dict:

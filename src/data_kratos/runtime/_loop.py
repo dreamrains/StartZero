@@ -18,7 +18,8 @@ from data_kratos.llm.api import ModelRequest, Unconfigured, assess_capacity
 from data_kratos.publication.api import align_handoff
 from data_kratos.runtime import _dispatch, _publish, _run, _tools
 from data_kratos.storage.api import (append_event, append_history, cancel_card, count_model_calls,
-                                     read_attempt, read_card, run_inputs, seal_draft, session_revocation_count, update_attempt)
+                                     read_attempt, read_card, run_inputs, seal_draft, session_revocation_count,
+                                     update_attempt, write_card)
 
 PRODUCTS = ("table", "chart", "value", "summary")
 LATE = "回包在整轮运行时间用尽后到达，只按原尝试记录，未进入工具执行或提交"
@@ -111,8 +112,7 @@ def run(app, attempt: dict) -> dict:
             return _close(app, attempt, "cancelled", "cancelled", update=False)
         if time() >= facts["deadline_epoch"]:  # 迟到回包：工具调用不执行，正文不进入提交
             if reply.calls:
-                append_history(store, session_id, attempt_id, request_id,
-                               _tool_group(app, attempt, reply, call_id, left_after, execute=False))
+                _tool_group(app, attempt, reply, call_id, left_after, execute=False)
             detail = "整轮运行时间用尽，模型请求未派发" if call_id is None else (
                 "整轮运行时间用尽，已中止在途模型传输" if reply.termination == "cancelled" else LATE)
             return _close(app, attempt, "stopped", "budget_exhausted", detail)
@@ -138,14 +138,11 @@ def run(app, attempt: dict) -> dict:
             return _close(app, attempt, "failed", reply.termination, reply.detail)
         if reply.calls:
             if reply.ok and (left_after < budget["reserve_calls"] or time() >= facts["deadline_epoch"]):
-                append_history(store, session_id, attempt_id, request_id,
-                               _tool_group(app, attempt, reply, call_id, left_after, execute=False))
+                _tool_group(app, attempt, reply, call_id, left_after, execute=False)
                 return _close(app, attempt, "stopped", "budget_exhausted",
                               "剩余额度或时间不足以在计算后完成成文，本次工具调用未执行")
-            group = _tool_group(app, attempt, reply, call_id, left_after,
-                                execute=left_after >= budget["reserve_calls"] + 1)
-            append_history(store, session_id, attempt_id, request_id, group)
-            suspended = attempt["facts"].pop("awaiting", None)  # 只在内存里生效，不随事实落盘
+            suspended = _tool_group(app, attempt, reply, call_id, left_after,
+                                    execute=left_after >= budget["reserve_calls"] + 1)
             if suspended:
                 return _suspend(app, attempt)
             _save(app, attempt)
@@ -207,7 +204,7 @@ def _refused(app, attempt: dict, left: int) -> tuple | None:
     return None
 
 
-def _tool_group(app, attempt: dict, reply, dispatch_id: str, left_after: int, execute: bool) -> list[dict]:
+def _tool_group(app, attempt: dict, reply, dispatch_id: str, left_after: int, execute: bool) -> bool:
     """一次工具调用与其全部回包作为一组：未完整的调用和预算保留的调用都以原调用身份闭合，执行为零。
 
     同一批里每个调用在实际执行前各核一次取消与截止。提问形成待答后，其后的调用不再执行。
@@ -220,9 +217,9 @@ def _tool_group(app, attempt: dict, reply, dispatch_id: str, left_after: int, ex
                 {"_truncated_arguments": call.arguments, "_terminated_by": reply.termination})}}
         for tool_id, call in zip(ids, reply.calls)]}
     group = [assistant]
-    waiting = False
+    card = None
     for tool_id, call in zip(ids, reply.calls):
-        if waiting:
+        if card:
             packet = {"error": "Denied", "reason": "awaiting_confirmation", "not_executed": True,
                       "message": "本轮已在等待用户确认，同一批里其后的调用未执行。"}
         elif not call.complete:
@@ -238,9 +235,18 @@ def _tool_group(app, attempt: dict, reply, dispatch_id: str, left_after: int, ex
                       "message": "整轮运行时间已用尽，本次调用未执行。"}
         else:
             packet = _execute(app, attempt, call, tool_id, left_after)
-            waiting = packet.get("status") == "awaiting_confirmation"
+            card = packet.pop("_card", None)
         group.append({"role": "tool", "tool_call_id": tool_id, "content": _tools.dumps(packet)})
-    return group
+    if card:
+        facts = {**attempt["facts"], "card_id": card["card_id"]}
+        if write_card(app.store, card, facts, group) == "applied":
+            attempt["facts"].update(facts)
+            return True
+        waiting = next(message for message in group[1:] if message["tool_call_id"] == card["call_id"])
+        waiting["content"] = _tools.dumps({"error": "Denied", "reason": "not_running", "not_executed": True,
+                                          "message": "当前尝试已不在运行，未形成待答卡。"})
+    append_history(app.store, attempt["session_id"], attempt["attempt_id"], attempt["request_id"], group)
+    return False
 
 
 def _execute(app, attempt: dict, call, tool_id: str, left_after: int) -> dict:
@@ -256,9 +262,8 @@ def _execute(app, attempt: dict, call, tool_id: str, left_after: int) -> dict:
                                         remaining={"calls": left_after,
                                                    "seconds": attempt["facts"]["deadline_epoch"] - time(),
                                                    "clock": time})  # 登记时刻与整轮时限同一时钟
-    if packet.get("status") == "awaiting_confirmation":
-        attempt["facts"]["awaiting"] = True
-        return packet  # 卡的事务已保存事实。即时答复可能已经写入续跑标识。
+    if "_card" in packet:
+        return packet
     if computing:
         if packet.get("not_executed") and packet.get("error") == "Invalid":
             attempt["facts"].setdefault("parameter_rejections", []).append(

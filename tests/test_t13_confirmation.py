@@ -438,6 +438,23 @@ def test_explicitly_fixed_source_keeps_the_original_attempt_when_current_version
         "analysis", "analysis", "analysis", "review"]
 
 
+def test_card_storage_rolls_back_when_its_tool_group_cannot_be_saved(app, monkeypatch):
+    session = ledger(app)
+    app.transport.steps[:] = [lambda _: tool("ask", "ask_user", **ASK)]
+    append = stored_runs._append_history
+
+    def fail_tool_group(conn, session_id, attempt_id, request_id, messages):
+        if any(message["role"] == "tool" for message in messages):
+            raise RuntimeError("tool group unavailable")
+        return append(conn, session_id, attempt_id, request_id, messages)
+
+    monkeypatch.setattr(stored_runs, "_append_history", fail_tool_group)
+    run = submit_request(app, session, "确认净额口径")
+    assert (run["state"], run["calls"], run["card_id"]) == ("failed", 1, None)
+    assert card_states(app) == []
+    assert not any(row["role"] == "tool" for row in read_history(app.store, session))
+
+
 @pytest.mark.parametrize("invalidated", ["source_version_changed", "revoked"])
 def test_explicit_current_version_restart_is_atomic_and_rechecks_the_adopted_version(app, monkeypatch, invalidated):
     session, waiting = waiting_for(app)

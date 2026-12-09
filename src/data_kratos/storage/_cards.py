@@ -13,21 +13,20 @@ _COLUMNS = ("card_id", "session_id", "request_id", "attempt_id", "call_id", "que
             "frozen", "reply", "reply_digest", "created_at", "answered_at")
 
 
-def write_card(store: Store, card: dict, facts: dict) -> str:
-    """登记待答卡并让原尝试进入待答，同一事务。尝试已不在运行时返回 changed，不产生卡。"""
+def write_card(conn, card: dict, facts: dict) -> str:
+    """登记待答卡并让原尝试进入待答。调用方在同一事务闭合工具组。"""
     digest = _engine.digest_of({key: card[key] for key in ("attempt_id", "call_id", "questions", "bindings")})
-    with store._write() as conn:
-        attempt = conn.execute("SELECT state FROM attempts WHERE attempt_id = ?", [card["attempt_id"]]).fetchone()
-        if attempt is None or attempt["state"] != "running":
-            return "changed"
-        conn.execute(
-            "INSERT INTO cards(card_id, session_id, request_id, attempt_id, call_id, digest, questions, bindings,"
-            " state, frozen, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            [card["card_id"], card["session_id"], card["request_id"], card["attempt_id"], card["call_id"], digest,
-             _engine.canonical(card["questions"]), _engine.canonical(card["bindings"]), "pending",
-             _engine.canonical(card["frozen"]), card["created_at"]])
-        conn.execute("UPDATE attempts SET state = 'awaiting_confirmation', facts = ? WHERE attempt_id = ?",
-                     [_engine.canonical(facts), card["attempt_id"]])
+    attempt = conn.execute("SELECT state FROM attempts WHERE attempt_id = ?", [card["attempt_id"]]).fetchone()
+    if attempt is None or attempt["state"] != "running":
+        return "changed"
+    conn.execute(
+        "INSERT INTO cards(card_id, session_id, request_id, attempt_id, call_id, digest, questions, bindings,"
+        " state, frozen, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        [card["card_id"], card["session_id"], card["request_id"], card["attempt_id"], card["call_id"], digest,
+         _engine.canonical(card["questions"]), _engine.canonical(card["bindings"]), "pending",
+         _engine.canonical(card["frozen"]), card["created_at"]])
+    conn.execute("UPDATE attempts SET state = 'awaiting_confirmation', facts = ? WHERE attempt_id = ?",
+                 [_engine.canonical(facts), card["attempt_id"]])
     return "applied"
 
 

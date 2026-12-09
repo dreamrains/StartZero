@@ -286,6 +286,15 @@ def append_history(store: Store, session_id: str, attempt_id: str, request_id: s
         return _append_history(conn, session_id, attempt_id, request_id, messages)
 
 
+def write_card(store: Store, card: dict, facts: dict, group: list[dict]) -> str:
+    """公开待答资格的同时保存实际工具调用与完整回包组。"""
+    with store._write() as conn:
+        outcome = _cards.write_card(conn, card, facts)
+        if outcome == "applied":
+            _append_history(conn, card["session_id"], card["attempt_id"], card["request_id"], group)
+        return outcome
+
+
 def _append_history(conn, session_id, attempt_id, request_id, messages) -> list[int]:
     return [conn.execute(
             "INSERT INTO history(session_id, attempt_id, request_id, role, payload, created_at) VALUES (?,?,?,?,?,?)",

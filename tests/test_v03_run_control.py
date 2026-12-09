@@ -151,21 +151,23 @@ def test_queue_priority_cancellation_and_late_reply_keep_independent_identity(ap
     assert (stopped["state"], stopped["facts"]["executions"]) == ("cancelled", 0)
 
 
-def test_card_answer_before_tool_group_closes_queues_behind_an_independent_request(app, monkeypatch):
-    entered, release = Event(), Event()
-    original_append = _loop.append_history
+def test_waiting_card_becomes_visible_with_closed_tool_group_and_queues_behind_independent_work(app, monkeypatch):
+    entered, release, independent_started, independent_release = (Event() for _ in range(4))
+    original_write = _loop.write_card
 
-    def before_close(store, session, attempt, request, messages):
-        if any('"status":"awaiting_confirmation"' in message.get("content", "") for message in messages):
-            entered.set()
-            assert release.wait(15)
-        return original_append(store, session, attempt, request, messages)
+    def before_close(*args):
+        entered.set()
+        assert release.wait(15)
+        return original_write(*args)
 
-    # 起点由正式入口的真实卡建立。拦截的是卡落库之后的完整工具组写入。
-    monkeypatch.setattr(_loop, "append_history", before_close)
+    def pause_independent(_):
+        independent_started.set()
+        assert independent_release.wait(15)
+        return final("独立咨询。<!--claims:none-->")
+
+    monkeypatch.setattr(_loop, "write_card", before_close)
     session = ledger(app)
-    app.transport.steps[:] = [lambda _: tool("ask", "ask_user", **ASK),
-                              lambda _: final("独立咨询。<!--claims:none-->"),
+    app.transport.steps[:] = [lambda _: tool("ask", "ask_user", **ASK), pause_independent,
                               compute(), FINAL_85, lambda _: verdict("b1")]
     with web_at(app) as web:
         base = f"/api/sessions/{session}"
@@ -173,13 +175,17 @@ def test_card_answer_before_tool_group_closes_queues_behind_an_independent_reque
         try:
             assert entered.wait(10)
             turns = web.get(base + "/turns").json()
-            card = turns[0]["card"]["card_id"]
+            assert turns[0]["card"] is None and turns[0]["state"] == "running"
             independent = post(web, base + "/requests", question="独立咨询")
+            release.set()
+            assert independent_started.wait(10)
+            card = web.get(f"/api/requests/{original['request_id']}").json()["card"]["card_id"]
             received = post(web, f"{base}/cards/{card}/answer", answers=BOTH)
             assert received["attempt_id"] == original["attempt_id"]
             assert read_attempt(app.store, original["attempt_id"])["facts"]["resume_pending"]
         finally:
             release.set()
+            independent_release.set()
         wait_for(web, independent["request_id"], "committed")
         current = wait_for(web, original["request_id"], "committed")
         assert current["attempt_id"] == original["attempt_id"] and current["calls"] == 4
