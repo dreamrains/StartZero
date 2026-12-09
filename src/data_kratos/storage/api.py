@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 
-from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _files, _inputs, _projects, _relocation, _run, _sources
+from data_kratos.storage import _answers, _artifacts, _branches, _cards, _engine, _evidence, _files, _inputs, _projects, _relocation, _run, _sources
 from data_kratos.storage._engine import Store
 
 __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_request", "read_request",
            "relocate", "measure_root", "follow_relocations", "redirect_at", "old_copy_status", "cleanup_old_copy",
            "list_projects", "create_project", "assign_project",
+           "fork_session", "delete_session", "require_live_session", "branch_has_answer", "branch_has_result",
            "list_requests", "put_artifact", "get_artifact", "get_artifact_text",
            "write_source_version", "read_pointer", "read_source_version", "read_source",
            "list_session_sources", "write_source_authorization", "read_source_authorization", "sources_are_readable",
@@ -40,6 +41,11 @@ cleanup_old_copy = _relocation.cleanup_old_copy
 list_projects = _projects.list_projects
 create_project = _projects.create_project
 assign_project = _projects.assign_project
+fork_session = _branches.fork_session
+delete_session = _branches.delete_session
+require_live_session = _branches.require_live_session
+branch_has_answer = _branches.branch_has_answer
+branch_has_result = _branches.branch_has_result
 migrate_source_files = _files.migrate_source_files
 read_file_version = _files.read_file_version
 list_personal_files = _files.list_personal_files
@@ -110,7 +116,7 @@ cancel_card = _cards.cancel_card
 
 def count_sessions(store: Store) -> int:
     with store._read() as conn:
-        return conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM sessions WHERE session_id NOT IN (SELECT session_id FROM deleted_sessions)").fetchone()[0]
 
 
 def create_session(store: Store) -> str:
@@ -126,10 +132,16 @@ def create_session(store: Store) -> str:
 def list_sessions(store: Store) -> list[dict]:
     with store._read() as conn:
         rows = conn.execute(
-            """SELECT s.session_id, s.created_at, p.project_id,
-                      (SELECT json_extract(r.payload, '$.question') FROM requests r
-                       WHERE r.session_id = s.session_id ORDER BY r.rowid LIMIT 1) AS title
-               FROM sessions s LEFT JOIN session_projects p USING(session_id) ORDER BY s.rowid DESC"""
+            """SELECT s.session_id, s.created_at, p.project_id, b.parent_id,
+                      COALESCE(
+                          (SELECT json_extract(r.payload, '$.question') FROM requests r
+                           WHERE r.session_id = s.session_id ORDER BY r.rowid LIMIT 1),
+                          (SELECT json_extract(r.payload, '$.question') FROM branch_answers ba
+                           JOIN answers a USING(answer_id) JOIN requests r USING(request_id)
+                           WHERE ba.session_id = s.session_id ORDER BY a.rowid LIMIT 1)
+                      ) AS title
+               FROM sessions s LEFT JOIN session_projects p USING(session_id) LEFT JOIN session_branches b USING(session_id)
+               WHERE s.session_id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY s.rowid DESC"""
         ).fetchall()
     return [dict(row) for row in rows]
 

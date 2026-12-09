@@ -16,6 +16,7 @@ SOURCE_OPS = {"write_source_version", "read_pointer", "read_source_version", "re
 STORAGE_OPS = {
     "app": {"Store", "follow_relocations", "measure_root", "redirect_at", "relocate", "old_copy_status", "cleanup_old_copy"},
     "runtime": {"Store", "create_session", "count_sessions", "write_request", "read_request", "create_project", "assign_project",
+                "fork_session", "delete_session", "require_live_session",
                 "list_requests", "put_artifact",
                 "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
                 "append_history", "read_history", "append_event", "read_events",
@@ -27,14 +28,14 @@ STORAGE_OPS = {
                 "edit_queued_run", "prioritize_queued_run"},
     "read": {"read_attempt", "read_events", "read_answer", "read_request_answer", "read_history", "read_card",
              "snapshot_session_files", "list_sessions", "list_projects", "list_requests", "request_attempts",
-             "run_inputs", "queued_run_ids"},
+             "run_inputs", "queued_run_ids", "require_live_session"},
     "context": {"read_history", "session_cards"},
     "sources": SOURCE_OPS,
     "evidence": {"put_artifact", "get_artifact", "get_artifact_text", "register_execution_result", "read_execution",
                  "read_result", "list_attempt_results", "read_answer", "read_request_answer",
                  "list_session_answers", "answers_using_results", "read_card", "read_attempt", "read_source", "read_source_description",
                  "read_source_authorization", "sources_are_readable", "read_history",
-                 "read_legacy_file_reviews", "read_model_request_sha"},
+                 "read_legacy_file_reviews", "read_model_request_sha", "branch_has_answer", "branch_has_result"},
 }
 
 PUBLIC_ENTRIES = {

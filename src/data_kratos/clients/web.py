@@ -20,7 +20,7 @@ from data_kratos.read.api import (file_page, pending_card, personal_file_list, p
                                   session_answers, session_events, session_files, session_sources, session_turns, sessions,
                                   source_detail)
 from data_kratos.runtime.api import (add_run_input, assign_project, cancel_attempt, cancel_session_attempt,
-                                      confirm_source_description, create_project, edit_queued_request,
+                                      check_session, confirm_source_description, create_project, delete_session, edit_queued_request, fork_session,
                                       get_settings_status, introduce_source, open_session, remove_source_binding,
                                       prioritize_request, recover_pending_resumes, request_state, resume_confirmation,
                                       revoke_source, select_source_sheet, session_unanswered,
@@ -49,7 +49,7 @@ def _one(query: dict, name: str, default=None):
 class Web:
     def __init__(self, app):
         self.app = app
-        self.routes: list[tuple[str, re.Pattern, object]] = []
+        self.routes: list[tuple[str, re.Pattern, object, bool]] = []
         self._on("GET", "/api/health", lambda m, q, b: {"ok": True})
         self._on("GET", "/api/settings", lambda m, q, b: get_settings_status(app))
         self._on("GET", "/api/data-location", lambda m, q, b: app.location_status())
@@ -67,6 +67,10 @@ class Web:
         self._on("POST", "/api/projects", lambda m, q, b: _create_project(app, b))
         self._on("POST", "/api/sessions/{session_id}/project",
                  lambda m, q, b: _assign_project(app, m["session_id"], b))
+        self._on("POST", "/api/sessions/{session_id}/branches",
+                 lambda m, q, b: _fork(app, m["session_id"], json_body(b)), deleted_ok=True)
+        self._on("POST", "/api/sessions/{session_id}/delete",
+                 lambda m, q, b: delete_session(app, m["session_id"]), deleted_ok=True)
         self._on("GET", "/api/sessions/{session_id}/turns", lambda m, q, b: session_turns(app, m["session_id"]))
         self._on("POST", "/api/sessions/{session_id}/sources",
                  lambda m, q, b: start_source_import(app, m["session_id"], _one(q, "filename", "upload.csv"), b,
@@ -124,18 +128,21 @@ class Web:
                  lambda m, q, b: session_events(app, m["session_id"], _after(q)))
         self._on("GET", "/", lambda m, q, b: _index())
 
-    def _on(self, method: str, pattern: str, fn) -> None:
-        self.routes.append((method, re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$"), fn))
+    def _on(self, method: str, pattern: str, fn, *, deleted_ok: bool = False) -> None:
+        self.routes.append((method, re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$"), fn, deleted_ok))
 
     def handle(self, method: str, path: str, query: dict, body: bytes):
         if method == "GET" and resource_path(path):
             return resource(path)
-        for verb, pattern, fn in self.routes:
+        for verb, pattern, fn, deleted_ok in self.routes:
             match = pattern.match(path)
             if match is None or verb != method:
                 continue
             try:
-                result = fn(match.groupdict(), query, body)
+                route = match.groupdict()
+                if "session_id" in route and not deleted_ok:
+                    check_session(self.app, route["session_id"])
+                result = fn(route, query, body)
             except KratosError as error:
                 detail = {"error": type(error).__name__, "detail": str(error)}
                 if isinstance(error, Denied):
@@ -152,6 +159,10 @@ class Web:
         server = _Server(self, port)
         recover_pending_resumes(self.app)
         return server, server.server_address[1]
+
+
+def _fork(app, session_id: str, payload: dict):
+    return fork_session(app, session_id, payload.get("command_id"), payload.get("answer_id"), payload.get("include_answer"))
 
 
 def _run_input(app, route: dict, payload: dict):

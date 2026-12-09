@@ -13,13 +13,15 @@ from data_kratos.runtime._run import Budget, latest, start, summary
 from data_kratos.sources.api import (confirm_description, introduce, remove, replace_version, revoke_access,
                                      revoke_version, select_sheet, start_import, upload)
 from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests,
-                                     read_attempt, read_card, read_request, supersede_card, unfinished_run_sessions,
+                                     read_attempt, read_card, read_request, require_live_session, supersede_card, unfinished_run_sessions,
                                      update_attempt, write_run_input)
 from data_kratos.storage.api import assign_project as store_assign_project, create_project as store_create_project
+from data_kratos.storage.api import delete_session as store_delete_session, fork_session as store_fork_session
 from data_kratos.storage.api import (edit_queued_run as store_edit_queued, prioritize_queued_run as store_prioritize,
                                      retrieve_run_input as store_retrieve_input)
 
 __all__ = ["Budget", "app_status", "get_settings_status", "test_and_save_settings", "open_session",
+           "fork_session", "delete_session", "check_session",
            "submit_request", "start_request", "request_state", "read_request_state", "session_unanswered", "cancel_attempt",
            "add_run_input", "take_run_input", "edit_queued_request", "prioritize_request", "cancel_session_attempt",
            "answer_confirmation", "resume_confirmation",
@@ -43,6 +45,24 @@ def test_and_save_settings(app, draft: dict) -> tuple[bool, str, dict]:
 
 def open_session(app) -> str:
     return create_session(app.store)
+
+
+def fork_session(app, session_id: str, command_id: str, answer_id: str, include_answer: bool) -> dict:
+    _nonblank(command_id, "command_id", "分支操作需要命令身份")
+    _nonblank(answer_id, "answer_id", "分支操作需要正式答复身份")
+    if not isinstance(include_answer, bool):
+        raise Invalid("分支操作需要明确是否包含所选轮次", ["include_answer"])
+    return store_fork_session(app.store, session_id, answer_id, include_answer, command_id)
+
+
+def delete_session(app, session_id: str) -> dict:
+    for attempt_id in store_delete_session(app.store, session_id):
+        _run.complete(attempt_id)
+    return {"session_id": session_id, "deleted": True}
+
+
+def check_session(app, session_id: str) -> None:
+    require_live_session(app.store, session_id)
 
 
 def create_project(app, command_id: str, name: str) -> dict:
@@ -102,6 +122,7 @@ def request_state(app, request_id: str) -> dict:
     request = read_request(app.store, request_id)
     if request is None:
         raise Unavailable(f"请求不存在：{request_id}")
+    check_session(app, request["session_id"])
     return summary(app, request_id, request=request)
 
 
@@ -110,6 +131,7 @@ def read_request_state(app, request_id: str) -> dict:
     request = read_request(app.store, request_id)
     if request is None:
         raise KratosError(f"请求不存在：{request_id}")
+    check_session(app, request["session_id"])
     state = summary(app, request_id, request=request)
     return {**request, "run": state,
             "attempt": read_attempt(app.store, state["attempt_id"]) if state["attempt_id"] else None}
@@ -180,6 +202,7 @@ def cancel_attempt(app, attempt_id: str) -> dict:
     attempt = read_attempt(app.store, attempt_id)
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
+    check_session(app, attempt["session_id"])
     if attempt["state"] in ("committed", *TERMINAL):
         return {"attempt_id": attempt_id, "state": attempt["state"], "applied": False,
                 "answer_id": attempt["facts"].get("answer_id")}

@@ -13,7 +13,8 @@ from data_kratos.contracts.file_refs import file_ref, logical_path, split_file_r
 from data_kratos.contracts.ids import source_ref
 from data_kratos.evidence import _table_exports
 from data_kratos.sources.read_api import check_read_access, inspect_version, read_source_file, resolve_source
-from data_kratos.storage.api import (answers_using_results, get_artifact, get_artifact_text, list_attempt_results, list_session_answers, read_answer,
+from data_kratos.storage.api import (answers_using_results, branch_has_answer, branch_has_result,
+                                     get_artifact, get_artifact_text, list_attempt_results, list_session_answers, read_answer,
                                      read_attempt, read_card, read_execution, read_history, read_legacy_file_reviews, read_request_answer,
                                      read_model_request_sha,
                                      read_result, read_source, read_source_authorization, read_source_description,
@@ -41,7 +42,7 @@ def read_ref(store, session_id: str, ref: str, *, load: bool = True) -> dict:
 
 
 def _record_view(store, session_id: str, record: dict, *, load: bool) -> dict:
-    if record["session_id"] != session_id:
+    if not _result_in_scope(store, session_id, record):
         raise Denied("other_session", "该结果属于其他会话")
     status, reason, artifact = _verified_result(store, session_id, record)
     meta = record["meta"]
@@ -82,15 +83,19 @@ def _parents(record: dict) -> list[str]:
     return list(dict.fromkeys([*record["parents"], *([parent] if parent else [])]))
 
 
+def _result_in_scope(store, session_id: str, record: dict) -> bool:
+    return record["session_id"] == session_id or branch_has_result(store, session_id, record["result_id"])
+
+
 def _dependency_status(store, session_id: str, record: dict, ancestors: frozenset[str] = frozenset()) -> tuple[str, str]:
-    if record["session_id"] != session_id:
+    if not _result_in_scope(store, session_id, record):
         return "other_session", "该结果属于其他会话"
     identity = record["result_id"]
     if identity in ancestors:
         return "corrupt", f"父结果引用形成循环：{identity}"
     for source_id in record["depends"]:
         try:
-            check_read_access(store, session_id, source_id)
+            check_read_access(store, record["session_id"], source_id)
         except Denied as error:
             return "revoked", error.detail
         except Unavailable:
@@ -356,6 +361,8 @@ FORMATS = {("table", "csv"): "text/csv; charset=utf-8", ("chart", "html"): "text
 
 def download(store, session_id: str, ref: str, fmt: str, answer_id: str | None = None) -> dict:
     """从登记的表与结构化图声明产出实际文件。图的数据表只按图记录里的 data_ref 解析，不接受改绑。"""
+    if not answer_id and branch_has_result(store, session_id, ref):
+        raise Invalid("下载继承文件需要原答复身份", ["answer_id"])
     view = read_ref(store, session_id, ref)
     if view["status"] != "available":
         if view["kind"] == "chart" and view["status"] in ("missing", "corrupt"):
@@ -503,18 +510,21 @@ def answer_view(store, session_id: str, answer_id: str) -> dict:
     record = read_answer(store, answer_id)
     if record is None:
         raise Unavailable(f"正式答复不存在：{answer_id}")
-    if record["session_id"] != session_id:
-        raise Denied("other_session", "该答复属于其他会话")
-    return _project(store, session_id, record)
+    return _scoped_answer(store, session_id, record)
 
 
 def request_answer_view(store, session_id: str, request_id: str) -> dict | None:
     record = read_request_answer(store, request_id)
     if record is None:
         return None
-    if record["session_id"] != session_id:
+    return _scoped_answer(store, session_id, record)
+
+
+def _scoped_answer(store, session_id: str, record: dict) -> dict:
+    owner = record["session_id"]
+    if owner != session_id and not branch_has_answer(store, session_id, record["answer_id"]):
         raise Denied("other_session", "该答复属于其他会话")
-    return _project(store, session_id, record)
+    return _project(store, owner, record)
 
 
 def session_answers(store, session_id: str, limit: int = 5) -> list[dict]:

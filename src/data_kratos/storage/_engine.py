@@ -304,6 +304,27 @@ CREATE TABLE IF NOT EXISTS answers(
   digest     TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS session_branches(
+  session_id      TEXT PRIMARY KEY REFERENCES sessions(session_id),
+  parent_id       TEXT NOT NULL REFERENCES sessions(session_id),
+  anchor_answer   TEXT NOT NULL REFERENCES answers(answer_id),
+  include_answer  INTEGER NOT NULL,
+  command_id      TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS branch_answers(
+  session_id TEXT NOT NULL REFERENCES session_branches(session_id),
+  answer_id  TEXT NOT NULL REFERENCES answers(answer_id),
+  PRIMARY KEY(session_id, answer_id)
+);
+CREATE TABLE IF NOT EXISTS branch_results(
+  session_id TEXT NOT NULL REFERENCES session_branches(session_id),
+  result_id  TEXT NOT NULL REFERENCES results(result_id),
+  PRIMARY KEY(session_id, result_id)
+);
+CREATE TABLE IF NOT EXISTS deleted_sessions(
+  session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
+  deleted_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS legacy_file_reviews(
   answer_id           TEXT NOT NULL REFERENCES answers(answer_id),
   review_call_id      TEXT NOT NULL REFERENCES model_calls(call_id),

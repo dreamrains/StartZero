@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from time import sleep
 
 from data_kratos.contracts.errors import Conflict, Denied, Unavailable
-from data_kratos.storage import _cards, _engine, _inputs
+from data_kratos.storage import _branches, _cards, _engine, _inputs
 from data_kratos.storage._engine import Store
 
 _ATTEMPT_JSON = ("attachments", "budget", "facts")
@@ -21,6 +21,7 @@ _ATTEMPT_COLUMNS = ("attempt_id", "session_id", "request_id", "number", "state",
 def write_attempt(store: Store, attempt: dict) -> str:
     columns = dict(zip(_ATTEMPT_COLUMNS, _values(attempt)))
     with store._write() as conn:
+        _branches.require_live(conn, attempt["session_id"])
         outcome = _engine.claim(conn, "attempts", "attempt_id", columns["digest"], columns)
         if outcome == "applied" and attempt["state"] == "queued":
             _enqueue_attempt(conn, attempt)
@@ -66,6 +67,7 @@ def write_request(store: Store, session_id: str, request_id: str, question: str,
 
 
 def _write_request(conn, session_id, request_id, question, attachments, created_at) -> str:
+    _branches.require_live(conn, session_id)
     payload = {"question": question, "attachments": attachments}
     digest = _engine.digest_of({"session_id": session_id, **payload})
     return _engine.claim(conn, "requests", "request_id", digest,

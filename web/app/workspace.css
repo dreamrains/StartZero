@@ -4,7 +4,8 @@ button, input, textarea, select { font: inherit; }
 .sk-row.sz-session-row { width: 100%; border: 0; background: transparent; color: var(--text); text-align: left; }
 .sk-row.sz-session-row:hover { background: var(--surface-hover); }
 .sk-row.sz-session-row.is-active { background: var(--surface-selected); }
-.sz-row-name { flex: 1; min-width: 0; background: transparent; border: 0; color: inherit; height: 100%; text-align: left; cursor: pointer; }
+.sz-row-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); background: transparent; border: 0; color: inherit; height: 100%; text-align: left; cursor: pointer; }
+.sz-row-name .ic { flex: none; }
 .sz-row-name .sk-row__title { display: block; }
 .sz-row-menu { opacity: 0; }
 .sz-session-row:hover .sz-row-menu, .sz-session-row:focus-within .sz-row-menu { opacity: 1; }

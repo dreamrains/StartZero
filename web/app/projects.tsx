@@ -2,9 +2,9 @@ import { useRef, useState, type FormEvent } from "react";
 import { api, ApiError, type Project, type Session } from "./api";
 import { Icon, IconButton, Modal, type Translate } from "./ui";
 
-export function SessionList({ projects, sessions, current, select, edit, t }: {
+export function SessionList({ projects, sessions, current, select, edit, remove, t }: {
   projects: Project[]; sessions: Session[]; current: string;
-  select: (id: string) => void; edit: (session: Session) => void; t: Translate;
+  select: (id: string) => void; edit: (session: Session) => void; remove: (session: Session) => void; t: Translate;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const rows = (project: string | null) => sessions.filter(session => session.project_id === project).map(session => {
@@ -12,8 +12,10 @@ export function SessionList({ projects, sessions, current, select, edit, t }: {
     const name = session.title || t("新会话", "New session");
     return <div className={`sk-row sz-session-row${active ? " is-active" : ""}`} key={session.session_id}>
       <button type="button" className="sz-row-name" aria-current={active ? "page" : undefined} title={name}
-        onClick={() => select(session.session_id)}><span className="sk-row__title">{name}</span></button>
+        onClick={() => select(session.session_id)}>{session.parent_id && <Icon name="branch" />}
+        <span className="sk-row__title">{name}</span></button>
       <IconButton className="sk-iconbtn sz-row-menu" label={t("移动会话", "Move session")} action={() => edit(session)} icon="folder-open" />
+      <IconButton className="sk-iconbtn sz-row-menu" label={t("删除会话", "Delete session")} action={() => remove(session)} icon="trash" />
     </div>;
   });
   return <>

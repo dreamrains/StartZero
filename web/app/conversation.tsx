@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Answer, type Card, type CardReply, type Event, type Source, type Turn } from "./api";
 import { FormalAnswer } from "./answer";
-import { Icon, type Translate } from "./ui";
+import { Icon, IconButton, type Translate } from "./ui";
 
 type Conversation = {
   session: string;
@@ -171,8 +171,9 @@ function Process({ events, t }: { events: Event[]; t: Translate }) {
   </details>;
 }
 
-export function ConversationView({ data, t, refresh, failure, onRetrieve }: {
+export function ConversationView({ data, t, refresh, failure, onRetrieve, onBranch }: {
   data: Conversation; t: Translate; refresh: () => void; failure: (error: unknown) => void; onRetrieve: (text: string) => void;
+  onBranch: (session: string, turn: Turn, includeAnswer: boolean) => void;
 }) {
   const [busy, setBusy] = useState("");
   const [editing, setEditing] = useState<{ attempt: string; expected: string; text: string }>();
@@ -212,7 +213,12 @@ export function ConversationView({ data, t, refresh, failure, onRetrieve }: {
             onChange={event => setEditing({ ...edit, text: event.target.value })} />
           <button className="sk-btn sk-btn--ghost" type="button" onClick={() => setEditing(undefined)}>{t("取消编辑", "Cancel edit")}</button>
           <button className="sk-btn sk-btn--primary" disabled={blocked || !edit.text.trim()}>{t("保存", "Save")}</button>
-        </form> : turn.question}</div></div>
+        </form> : turn.question}</div>
+        {answer && <div className="sk-actions">
+          <IconButton icon="pencil" label={t("编辑并从此处新建分支会话", "Edit in a new branch")}
+            action={() => onBranch(data.session, turn, false)} />
+        </div>}
+      </div>
       {turn.inputs.filter(input => input.state !== "retrieved").map(input => <div className="sk-user" key={input.input_id}>
         <div className="sk-bubble sz-lines">{input.text}
           <div className="sk-hint">{input.state === "applied" ? t("已用于分析", "Used in analysis") :
@@ -240,7 +246,12 @@ export function ConversationView({ data, t, refresh, failure, onRetrieve }: {
       </div>}
       <Process events={events} t={t} />
       {turn.card && <Confirmation key={turn.card.card_id} card={turn.card} session={data.session} t={t} refresh={refresh} />}
-      {answer && <FormalAnswer answer={answer} session={data.session} t={t} />}
+      {answer && <>
+        <FormalAnswer answer={answer} session={data.session} t={t} />
+        <div className="sk-actions">
+          <IconButton icon="branch" label={t("从此处分支", "Branch from here")} action={() => onBranch(data.session, turn, true)} />
+        </div>
+      </>}
     </div>;
   })}</>;
 }

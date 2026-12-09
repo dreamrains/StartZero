@@ -8,7 +8,7 @@ from data_kratos.evidence.read_api import (answer_view, download, read_members, 
 from data_kratos.read._files import file_page, session_files
 from data_kratos.sources.read_api import check_read_access, inspect_version, list_sources, personal_files, preview_file_version
 from data_kratos.storage.api import (list_projects, list_requests, list_sessions, queued_run_ids, read_attempt, read_card,
-                                     read_events, request_attempts, run_inputs)
+                                     read_events, request_attempts, require_live_session, run_inputs)
 
 __all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
            "read_answer", "request_answer", "session_answers", "pending_card", "personal_file_list",
@@ -29,7 +29,12 @@ def projects(app) -> list[dict]:
 
 def session_turns(app, session_id: str) -> list[dict]:
     """List durable request identities and their latest public status, including pending cards."""
-    turns = []
+    require_live_session(app.store, session_id)
+    turns = [
+        {**answer, "session_id": session_id, "state": "committed", "stage": "committed",
+         "inherited": True, "inputs": [], "card": None, "queue_position": None, "queue_editable": False}
+        for answer in reversed(_session_answers(app.store, session_id, -1)) if answer["session_id"] != session_id
+    ]
     positions = {identity: index for index, identity in enumerate(queued_run_ids(app.store, session_id), 1)}
     for request in list_requests(app.store, session_id):
         attempts = request_attempts(app.store, request["request_id"])
@@ -76,6 +81,7 @@ def read_run(app, attempt_id: str) -> dict:
     attempt = read_attempt(app.store, attempt_id)
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
+    require_live_session(app.store, attempt["session_id"])
     return _run_view(attempt)
 
 
@@ -116,6 +122,7 @@ def read_answer(app, session_id: str, answer_id: str) -> dict:
 
 
 def request_answer(app, session_id: str, request_id: str) -> dict | None:
+    require_live_session(app.store, session_id)
     return request_answer_view(app.store, session_id, request_id)
 
 
@@ -131,6 +138,7 @@ def pending_card(app, attempt_id: str) -> dict | None:
     attempt = read_attempt(app.store, attempt_id)
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
+    require_live_session(app.store, attempt["session_id"])
     card_id = attempt["facts"].get("card_id")
     card = read_card(app.store, card_id) if card_id else None
     if card is None or card["state"] != "pending":

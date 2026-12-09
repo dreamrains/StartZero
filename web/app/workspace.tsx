@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, ApiError, enter, type PersonalFile, type Project, type Session, type Settings, type Source } from "./api";
+import { api, ApiError, enter, type PersonalFile, type Project, type Session, type Settings, type Source, type Turn } from "./api";
 import { ConversationView, isRunning, stageLabel, useConversation } from "./conversation";
 import { DataSpace, SettingsPanel, SourcesPanel, UploadPanel, type Language, type SendMode, type Theme } from "./panels";
 import { ProjectPanel, SessionList } from "./projects";
-import { Icon, IconButton, type Translate } from "./ui";
+import { Icon, IconButton, Modal, type Translate } from "./ui";
 
 type Panel =
   | { kind: "settings" }
@@ -45,6 +45,10 @@ export function Workspace() {
   const [notice, setNotice] = useState("");
   const [version, setVersion] = useState(0);
   const [draft, setDraft] = useState("");
+  const [deleting, setDeleting] = useState<Session>();
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const forkPending = useRef(false);
+  const forkCommands = useRef(new Map<string, string>());
   const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState("");
@@ -183,6 +187,35 @@ export function Workspace() {
     } catch (error) { failure(error); }
   }
 
+  async function branch(parent: string, turn: Turn, includeAnswer: boolean) {
+    if (!turn.answer_id || forkPending.current) return;
+    forkPending.current = true;
+    const key = `${parent}/${turn.answer_id}/${includeAnswer}`;
+    const command = forkCommands.current.get(key) || crypto.randomUUID();
+    forkCommands.current.set(key, command);
+    try {
+      const result = await api.forkSession(parent, command, turn.answer_id, includeAnswer);
+      forkCommands.current.delete(key);
+      select(result.session_id);
+      setDraft(includeAnswer ? "" : turn.question);
+      await loadProjects();
+      if (!includeAnswer) document.getElementById("question")?.focus();
+    } catch (error) { failure(error); }
+    finally { forkPending.current = false; }
+  }
+
+  async function removeSession() {
+    if (!deleting || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await api.deleteSession(deleting.session_id);
+      if (session === deleting.session_id) { select(""); setDraft(""); }
+      setDeleting(undefined);
+      await loadProjects();
+    } catch (error) { failure(error); }
+    finally { setDeleteBusy(false); }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (submitting || !draft.trim() || connection !== "connected" || !settings?.configured) return;
@@ -282,7 +315,7 @@ export function Workspace() {
           aria-label={t("搜索会话", "Search sessions")} value={query} onChange={event => setQuery(event.target.value)} /></div>}
         <div className="sk-list__body">
           {!noConnection && <SessionList projects={projects} sessions={sessionRows} current={session} select={select}
-            edit={session => setPanel({ kind: "project", editing: session.session_id })} t={t} />}
+            edit={session => setPanel({ kind: "project", editing: session.session_id })} remove={setDeleting} t={t} />}
           {!noConnection && !sessionRows.length && <p className="sk-list__empty">{query ? t("没有匹配会话", "No matching sessions") :
             t("尚无会话", "No conversations yet")}</p>}
         </div>
@@ -324,6 +357,7 @@ export function Workspace() {
           </header>
           <div className="sk-scroll" id="turns" ref={thread}><div className={`sk-col${conversation?.turns.length ? "" : " sk-empty"}`}>
             {conversation?.turns.length ? <ConversationView data={conversation} t={t} refresh={refresh} failure={failure}
+              onBranch={(parent, turn, includeAnswer) => void branch(parent, turn, includeAnswer)}
               onRetrieve={text => setDraft(currentDraft => currentDraft ? `${currentDraft}\n${text}` : text)} /> :
               <><div className="sk-empty__mark"><Icon name="logo" /></div><h1 className="sk-empty__title">{t("今天想分析什么？", "What would you like to analyze?")}</h1>
                 <div className="sk-suggest">
@@ -375,6 +409,13 @@ export function Workspace() {
       sendMode={sendMode} setSendMode={changeSendMode}
       setLanguage={value => { setLanguage(value); remember(languageKey, value); }}
       setTheme={value => { setTheme(value); remember(themeKey, value); }} />}
+    {deleting && <Modal id="delete-session" title={t("删除会话", "Delete session")} t={t}
+      close={() => { if (!deleteBusy) setDeleting(undefined); }}>
+      <p>{t("确定删除这个会话？", "Delete this session?")}</p>
+      <button type="button" className="sk-btn sk-btn--primary" disabled={deleteBusy} onClick={() => void removeSession()}>
+        {t("删除", "Delete")}
+      </button>
+    </Modal>}
     {panel?.kind === "project" && <ProjectPanel close={close} t={t} projects={projects}
       session={sessions.find(item => item.session_id === panel.editing)} saved={() => { close(); void loadProjects(); }}
       conflict={() => void loadProjects()} />}

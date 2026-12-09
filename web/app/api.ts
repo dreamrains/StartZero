@@ -1,4 +1,4 @@
-export type Session = { session_id: string; created_at: string; title: string | null; project_id: string | null };
+export type Session = { session_id: string; created_at: string; title: string | null; project_id: string | null; parent_id: string | null };
 export type Project = { project_id: string; name: string; created_at: string };
 
 export type Settings = {
@@ -174,6 +174,9 @@ export const api = {
     object<{ settings: Settings }>("/api/settings/test-and-save", { settings: "object" }, post(draft)),
   sessions: () => list<Session>("/api/sessions", { session_id: "string", created_at: "string" }),
   newSession: () => object<{ session_id: string }>("/api/sessions", { session_id: "string" }, post()),
+  forkSession: (id: string, command_id: string, answer_id: string, include_answer: boolean) =>
+    object<{ session_id: string }>(`${session(id)}/branches`, { session_id: "string" }, post({ command_id, answer_id, include_answer })),
+  deleteSession: (id: string) => send(`${session(id)}/delete`, post()),
   projects: () => list<Project>("/api/projects", { project_id: "string", name: "string", created_at: "string" }),
   createProject: (command_id: string, name: string) =>
     object<Project>("/api/projects", { project_id: "string", name: "string", created_at: "string" }, post({ command_id, name })),

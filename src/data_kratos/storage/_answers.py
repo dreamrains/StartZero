@@ -6,7 +6,7 @@ import json
 from hashlib import sha256
 
 from data_kratos.contracts.errors import Conflict, Invalid
-from data_kratos.storage import _artifacts, _engine
+from data_kratos.storage import _artifacts, _branches, _engine
 from data_kratos.storage._engine import Store
 
 _JSON = ("blocks", "notes", "products", "review")
@@ -52,11 +52,11 @@ def list_session_answers(store: Store, session_id: str, limit: int = 5) -> list[
     """会话内最近的正式答复及其原问，供续问按身份定位；``asked_at`` 是请求提出的时刻，供界面排列回合。"""
     with store._read() as conn:
         rows = conn.execute(
-            "SELECT a.answer_id, a.request_id, a.status, a.delivery, a.created_at, r.created_at AS asked_at,"
+            "SELECT a.answer_id, a.request_id, a.attempt_id, a.session_id, a.status, a.delivery, a.created_at, r.created_at AS asked_at,"
             " json_extract(r.payload, '$.question') AS question"
             " FROM answers a JOIN requests r ON r.request_id = a.request_id"
-            " WHERE a.session_id = ? ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?",
-            [session_id, limit]).fetchall()
+            f" WHERE {_branches.ANSWER_SCOPE} ORDER BY a.rowid DESC LIMIT ?",
+            [session_id, session_id, limit]).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -77,10 +77,10 @@ def answers_using_results(store: Store, session_id: str, refs: set[str]) -> list
         return []
     with store._read() as conn:
         rows = conn.execute(
-            "SELECT a.* FROM answers a WHERE a.session_id = ? AND EXISTS ("
+            f"SELECT a.* FROM answers a WHERE {_branches.ANSWER_SCOPE} AND EXISTS ("
             " SELECT 1 FROM json_each(a.products) p WHERE p.value IN (SELECT value FROM json_each(?)))"
             " ORDER BY a.created_at DESC, a.rowid DESC",
-            [session_id, _engine.canonical(sorted(refs))]).fetchall()
+            [session_id, session_id, _engine.canonical(sorted(refs))]).fetchall()
     return [_answer(row) for row in rows]
 
 

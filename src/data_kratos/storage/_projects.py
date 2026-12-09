@@ -4,7 +4,7 @@ import json
 
 from data_kratos.contracts.errors import Conflict, Unavailable
 from data_kratos.contracts.ids import new_id
-from data_kratos.storage import _engine
+from data_kratos.storage import _branches, _engine
 
 
 def list_projects(store) -> list[dict]:
@@ -29,6 +29,7 @@ def assign_project(store, command_id: str, session_id: str, project_id: str | No
     result = {"session_id": session_id, "project_id": project_id}
     digest = _engine.digest_of({"action": "assign", **result, "expected_project_id": expected_project_id})
     with store._write() as conn:
+        _branches.require_live(conn, session_id)
         prior = _receipt(conn, command_id, digest)
         if prior is not None:
             return prior
