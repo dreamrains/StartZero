@@ -275,6 +275,7 @@ def resume_text(resume: dict) -> str:
                      "按用户答复的口径完成上面的原请求。")
     else:
         lines.append("请按用户答复的口径继续完成上面的原请求。")
+    lines.append("确认卡只记录选择。若选择改变窗口或口径，先核对是否已有该范围的登记结果；缺少时用工具实际计算再提交。")
     return "\n".join(lines)
 
 
