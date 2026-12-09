@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+from collections.abc import Callable
 import json
 import os
 from contextlib import contextmanager
@@ -131,7 +132,7 @@ def settle_interrupted_runs(store: Store, session_id: str) -> None:
             _finish_run(conn, session_id, row["attempt_id"], reason, facts)
 
 
-def claim_queued_run(store: Store, session_id: str, started_at: float) -> dict | None:
+def claim_queued_run(store: Store, session_id: str, clock: Callable[[], float]) -> dict | None:
     """在队列顺序内领取一个尝试。已答卡在同一事务复核并恢复余量。"""
     with store._write() as conn:
         row = _queued(conn, session_id, limit=1).fetchone()
@@ -140,7 +141,7 @@ def claim_queued_run(store: Store, session_id: str, started_at: float) -> dict |
         attempt = _attempt(row)
         attempt_id, facts = attempt["attempt_id"], attempt["facts"]
         conn.execute("DELETE FROM run_queue WHERE attempt_id=?", (attempt_id,))
-        problem = _cards.resume_at_claim(conn, attempt, started_at)
+        problem = _cards.resume_at_claim(conn, attempt, clock())
         if problem:
             _finish_run(conn, session_id, attempt_id, problem, facts)
             return {**attempt, "state": "stopped", "stop_reason": problem}

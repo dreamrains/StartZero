@@ -120,7 +120,7 @@ def _drain(app, session_id: str, key: tuple, signal: threading.Event, resume_clo
             settle_interrupted_runs(app.store, session_id)
             while True:
                 signal.clear()
-                attempt = claim_queued_run(app.store, session_id, resume_clock())
+                attempt = claim_queued_run(app.store, session_id, resume_clock)
                 if attempt is None:
                     with _LOCKS_GUARD:
                         if not signal.is_set():

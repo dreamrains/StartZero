@@ -26,9 +26,9 @@ def test_project_file_overrides_environment_and_stays_pinned(app, monkeypatch, t
     assert resolve_config(app.config_dir).source == "environment"
     app.env_file = tmp_path / "模型 参数.env"
     app.env_file.write_text("DATA_KRATOS_API_BASE=https://file.example/v1\nDATA_KRATOS_API_KEY=file-key\n"
-                            "DATA_KRATOS_MODEL_ID=glm-5.3-flash\nDATA_KRATOS_CONTEXT_TOKENS=4096\n"
+                            "DATA_KRATOS_MODEL_ID=glm-5.3-flash\nDATA_KRATOS_CONTEXT_TOKENS=8192\n"
                             "DATA_KRATOS_REASONING_EFFORT=high\nDATA_KRATOS_REVIEW_REASONING_EFFORT=low\n"
-                            "DATA_KRATOS_MAX_INPUT_TOKENS=3000\nDATA_KRATOS_MAX_OUTPUT_TOKENS=512\n", encoding="utf-8")
+                            "DATA_KRATOS_MAX_INPUT_TOKENS=7000\nDATA_KRATOS_MAX_OUTPUT_TOKENS=512\n", encoding="utf-8")
 
     session = open_session(app)
     upload_source(app, session, "orders.csv", ORDERS.read_bytes())

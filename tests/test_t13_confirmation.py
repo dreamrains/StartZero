@@ -22,7 +22,7 @@ from data_kratos.runtime.api import (Budget, answer_confirmation, cancel_attempt
                                      request_state, resume_confirmation, revoke_source, submit_request, upload_source)
 from data_kratos.storage import _run as stored_runs
 from data_kratos.storage.api import (list_model_calls, read_attempt, read_card, read_events, read_history,
-                                     request_attempts)
+                                     request_attempts, session_run_lock)
 
 LEDGER = b"item,value\namount,120\ncoupon,20\nchannel_fee,15\n"
 LEDGER_V2 = b"item,value\namount,200\ncoupon,20\nchannel_fee,15\n"
@@ -183,7 +183,7 @@ def test_concurrent_identical_submissions_resume_once(app):
 def test_reopens_accepted_confirmation_before_its_first_claim(app, monkeypatch):
     session, waiting = waiting_for(app)
     before = list_model_calls(app.store, session, request_id=waiting["request_id"])
-    with monkeypatch.context() as stopped:
+    with session_run_lock(app.store, session), monkeypatch.context() as stopped:
         stopped.setattr(runtime, "_start_resume", lambda *args: None)
         received = resume_confirmation(app, session, waiting["card_id"], BOTH)
     assert received["state"] == "queued"
