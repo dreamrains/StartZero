@@ -277,7 +277,8 @@ def test_branch_reuses_original_history_and_audits_new_language_against_exact_so
     def copy(_):
         page = last_packet(cold.transport.sent, "exact")
         assert (page["answer_id"], page["body"]) == (original["answer_id"], original["body"])
-        return final(handoff(body, item, claim="none"))
+        [ref] = original["products"]
+        return final(handoff(body.replace("[[p1]]", f"[[{ref}]]"), {**item, "ref": ref}, claim="none"))
 
     cold.transport.steps[:] = [search, locate, copy]
     repeated = submit_request(cold, child, "先回到金额历史，逐字复述原答。")
