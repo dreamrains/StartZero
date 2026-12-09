@@ -24,6 +24,7 @@ REVIEW_SYSTEM = """你是数据分析答复的审核模型。对照原问、候�
 证据里没有的数值、已证因果或收益不能写成已确认事实；与证据冲突的陈述必须处理。
 每项证据带 sources（它实际依赖的源版）和 parents（父结果）。未选入候选的证据可能改变结论，须一并核对。
 表的 profile 是各列的非空数和数值列的最小、最大值。rows 按登记的读取范围、适用的表首和最值行供给；omitted 是本次未送审的结果行数。只在完整记录对照、逐条回执或其他实际记录级证据直接证实时，才在理由、正文或缺项中点名漏计、重计的记录及其金额、分组。某条记录未出现在有省略的摘录里不能证明它未计入。只有总行数短缺时，说明能核到的行数缺口，具体记录、金额和分组保持未知。
+row_offsets 是 rows 各项在登记结果中从零开始的行位。摘录跳过的行表示没有送审。日期差异、连续性或业务断档只在所供实际记录或覆盖凭据直接证实时才能判断。不能把不相邻的行位当成连续记录。
 summary_only 表示候选没有精确引用，只提供本轮登记摘要与实际读过的页。只能核这些材料直接支持的主张，证据不足时限定原段或写具体缺项。
 file_page 是本轮实际读取的文件字符区间，offset 含端点、end_offset 不含端点。只核该页内容能够支持的陈述。
 sources 是这些源版的概况；其中的 description 是本次分析实际采用的已确认说明及其修订。同一源版有多套修订时，按 execution_ids 分别核每次执行的口径。
@@ -40,6 +41,7 @@ parameter_rejections 是宿主在执行前拒绝的实际工具调用，可核�
 对照原问和有效修订核 items，保留有证据支持的所求项，也检查候选漏报的明确所求。不要补写终稿交接字段。
 按原问核实际表、图和文件。正文里的「见附件」或原始结果定位符没有建立正式引用。所求产物已有适格证据且可与该段准确对应时，在同次 limit 改写中用它的 [E数字] 关联；缺适格产物或无法绑定时写入 missing。无关的试作失败不写入 missing。
 candidate 中带 file 的审查项对应 items 中的具体文件。按原问逐项核对 ref 的来源、处理和 format，沿该审查项的 id 给 keep 或 remove；只认可符合原问的实际文件。正文的 keep 只裁决正文，同一结果的不同文件格式分别裁决。文件项的 remove reason 写明该文件实际缺口，发布会按文件项展示，missing 不重复。候选漏报或文件裁决未覆盖的真实缺项仍列入 missing。文件项不会生成正文。
+candidate 中带 result 的审查项是作者用精确引用独立交付的表、数值或摘要。核对 ref、登记类型、父源、范围与所求。适格时对此项给 keep，实际缺口时给 remove 并说明缺失。该项的裁决不会生成正文，也不代替对正文或实际文件的裁决。
 已核事实、带明确限制的有用洞察和通用说明可以保留。候选里的 [E数字] 对应同号证据。
 同次审核核对探索图、图旁说明和关联正文。图的数据与计算可核但归因不足时，保留图及原证据短号，写明来源口径、所欠条件和可成立的观察。若已有反证，就近披露。原问要求确定原因而证据不够时明确列为缺项。
 分组计数只支持总差对应哪些组。如果正文把组别差值写成已证实的业务原因（例如依据两期笔数断言「下降由该渠道造成」），保留实际分组差值，并在同一处写明证据能否确定原因。
@@ -205,7 +207,13 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
                     if {item["kind"], actual_kind} == {"value", "summary"}:
                         item["kind"] = actual_kind
                     named.add(ref)
-    summary_only = not cited_refs
+    standalone = [
+        item for item in items or []
+        if surviving and item["kind"] in ("table", "value", "summary") and not item.get("block")
+        and "missing" not in item and (view := views.get(item.get("ref")))
+        and view["status"] == "available" and view["kind"] == item["kind"] and view["ref"] not in cited_refs
+    ]
+    summary_only = not (cited_refs or standalone)
     # 本轮登记的产物：被引的（``used`` 记它是否作为审核依据），以及与依据同源、同父结果而可能改变结论的
     evidence = [{"reused": False, "key": key, "view": view, "cited": key in cited,
                  "used": key in cited or summary_only or view["ref"] in named}
@@ -234,12 +242,12 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     exports = [view for view in own.values() if view["kind"] == "export" and view["status"] == "available"]
     return {
         "blocks": blocks, "products": own, "evidence": evidence, "broken_blocks": broken,
-        "resolve": resolve, "exports": exports, "items": items, "views": views,
+        "resolve": resolve, "exports": exports, "items": items, "views": views, "standalone": standalone,
         "author_basis": candidate.get("input_basis"),
         "file_only": bool(not blocks and items and all(item["kind"] == "file" for item in items)),
         "file_pages": file_pages, "file_pages_lost": bool(lost), "summary_only": summary_only,
         "deliverable": any(view["status"] == "available" for view in own.values()),
-        "needs_audit": bool(facts["data_seen"] or candidate.get("claimed_new") == "new"
+        "needs_audit": bool(facts["data_seen"] or candidate.get("claimed_new") == "new" or standalone
                             or any(cite in own and own[cite]["kind"] in PRODUCTS for block in blocks for cite in block["cites"])),
         "truncated": bool(candidate.get("truncated"))}
 
@@ -327,6 +335,7 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
     """
     evidence, numbers = [], {}
     result_pages = attempt["facts"].get("result_pages", [])
+    standalone_refs = {item["ref"] for item in prepared["standalone"]}
     sources = source_refs(store, {dep for item in prepared["evidence"] for dep in item["view"]["depends"]})
     for item in prepared["evidence"]:
         view, meta = item["view"], item["view"]["meta"]
@@ -346,7 +355,8 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
                 evidence.append({**entry, "columns": view["columns"], "row_count": view["row_count"],
                                  "scope": view["scope"], **({"pages": pages} if pages else {})})
             else:
-                evidence.append({**entry, **_table_evidence(store, session_id, view, pages, item["cited"])})
+                evidence.append({**entry, **_table_evidence(
+                    store, session_id, view, pages, item["cited"] or view["ref"] in standalone_refs)})
         elif view["kind"] == "value":
             entry.update(label=meta.get("label"), value=meta.get("value"), unit=meta.get("unit"), scope=meta.get("scope"),
                          **({"unit_declared": meta["unit_declared"]} if meta.get("unit_declared") else {}),
@@ -374,6 +384,9 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
     candidate.extend({"id": f"b{index}", "text": item["label"],
                       "file": {key: item[key] for key in ("id", "ref", "format", "missing") if key in item}}
                      for index, item in _file_subjects(prepared))
+    candidate.extend({"id": f"b{index}", "text": item["label"],
+                      "result": {key: item[key] for key in ("id", "ref", "kind")}}
+                     for index, item in _result_subjects(prepared))
     # 来源概况只给证据实际依赖的源版，以及本轮读过详情、据此作答的来源
     relevant = set(sources) | set(attempt["facts"].get("inspected") or [])
     executions = [read_execution(store, execution_id) for execution_id in dict.fromkeys(
@@ -454,11 +467,12 @@ def _table_evidence(store, session_id: str, view: dict, recorded: list[dict], ci
     profile, extreme_rows = _table_profile(columns, rows)
     extremes = sorted(extreme_rows - head - read)[:EXTREME_ROWS]
     page = sorted(head | read | set(extremes))
+    omitted = max(view["row_count"] - len(page), 0)
     return {"columns": columns, "row_count": view["row_count"], "scope": view.get("scope"),
             "profile": profile,
             "rows": [dict(zip(columns, rows[index])) for index in page],
             "sampled": {"head": len(head), "read": len(read), "extremes": len(extremes)},
-            "omitted": max(view["row_count"] - len(page), 0)}
+            "omitted": omitted, **({"row_offsets": page} if omitted else {})}
 
 
 def _table_profile(columns: list[str], rows: list[list]) -> tuple[dict, set[int]]:
@@ -556,6 +570,11 @@ def _file_subjects(prepared: dict):
     return enumerate(files, len(prepared["blocks"]) + 1)
 
 
+def _result_subjects(prepared: dict):
+    first = len(prepared["blocks"]) + sum(item["kind"] == "file" for item in prepared["items"] or []) + 1
+    return enumerate(prepared["standalone"], first)
+
+
 def apply_verdict(prepared: dict, verdict: dict) -> dict | None:
     """把裁决映射回实际引用。坏引用只扣留依赖它的块；有任何块缺裁决时整体视为不可用。"""
     rulings = {_key(item["id"]): item for item in verdict["verdicts"]}
@@ -569,6 +588,14 @@ def apply_verdict(prepared: dict, verdict: dict) -> dict | None:
             files[item["id"]] = FILE_REVIEW_GAP
         else:
             files[item["id"]] = None if ruling["action"] == "keep" else ruling["reason"][:300]
+    results = {}
+    for index, item in _result_subjects(prepared):
+        ruling = rulings.get(str(index))
+        results[item["id"]] = (
+            None if ruling and ruling["action"] == "keep"
+            else ruling["reason"][:300] if ruling and ruling["reason"].strip()
+            else "本次审核未明确保留该登记结果。"
+        )
     for block in prepared["blocks"]:
         if block["id"] in prepared["broken_blocks"]:  # 坏引用块不送审，按实际原因扣留，不需要裁决
             withheld.append({"id": block["id"], "reason": UNREADABLE})
@@ -589,7 +616,7 @@ def apply_verdict(prepared: dict, verdict: dict) -> dict | None:
             kept.append({**block, "action": action})
         else:
             withheld.append({"id": block["id"], "reason": reason})
-    return {"blocks": kept, "withheld": withheld, "gaps": gaps[:20], "file_rulings": files}
+    return {"blocks": kept, "withheld": withheld, "gaps": gaps[:20], "file_rulings": files, "result_rulings": results}
 
 
 def _restore(text: str, back: dict) -> str:
@@ -617,8 +644,12 @@ def compose(store, delivery: dict, prepared: dict, status: str, review: dict) ->
     """可提交组成：保留块、它们实际引用的产物、具名缺项与已知扣留。"""
     reviewed = status == "complete" and review["state"] == "passed"
     blocks = delivery["blocks"]
+    result_rulings = delivery.get("result_rulings", {}) if reviewed else {}
+    withheld_results = {item["ref"] for item in prepared["standalone"] if result_rulings.get(item["id"])}
+    blocks = [_without_refs(block, withheld_results) for block in blocks]
     own = [view["ref"] for view in prepared["products"].values()
-           if view["status"] == "available" and view["kind"] != "export" and (not reviewed or view["kind"] != "chart")]
+           if view["status"] == "available" and view["ref"] not in withheld_results
+           and view["kind"] != "export" and (not reviewed or view["kind"] != "chart")]
     notes = [delivery["note"]] if delivery.get("note") else []
     refs = list(dict.fromkeys(ref for block in blocks for ref in block["refs"]))
     items = prepared["items"]
@@ -648,13 +679,16 @@ def compose(store, delivery: dict, prepared: dict, status: str, review: dict) ->
             view = prepared["views"].get(ref)
             block = by_block.get(item.get("block"))
             refusal = None
+            standalone_approved = item["id"] in result_rulings and result_rulings[item["id"]] is None
             if item["kind"] == "file":
                 if reviewed:
                     refusal = delivery["file_rulings"][item["id"]]
                 elif status != "complete":
                     refusal = FILE_REVIEW_GAP
+            elif reviewed:
+                refusal = result_rulings.get(item["id"])
             fulfilled, reason = ((False, refusal) if refusal else
-                                 _item_coverage(store, item, view, block, refs))
+                                 _item_coverage(store, item, view, block, refs, standalone_approved=standalone_approved))
             if fulfilled and ref and ref not in refs:
                 refs.append(ref)
             if not fulfilled and item["required"]:
@@ -713,7 +747,7 @@ def _without_refs(block, excluded):
             "text": replace_citations(block["text"], lambda m: m.group() if m.group(1) in cites else "")}
 
 
-def _item_coverage(store, item, view, block, refs):
+def _item_coverage(store, item, view, block, refs, *, standalone_approved=False):
     """核终稿声明与实际保留的块、登记品、图种和文件，不解释自然语言标签。"""
     kind = item["kind"]
     if "missing" in item:
@@ -736,7 +770,7 @@ def _item_coverage(store, item, view, block, refs):
             return False, file.get("error", "所求文件当前不可下载。") if file else "结果未提供所求文件格式。"
     elif kind != view["kind"]:
         return False, "实际登记结果类型与所求不符。"
-    if ref not in refs and kind != "file":
+    if ref not in refs and kind != "file" and not standalone_approved:
         return False, "正式答复未保留该结果。"
     return True, ""
 

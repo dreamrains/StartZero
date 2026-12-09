@@ -1362,6 +1362,7 @@ def test_audit_table_rows_follow_the_actual_read_range_and_not_draft_words(app, 
     entry = basis_of(app.transport.sent, -1)["evidence"][0]
     assert [row["order_id"] for row in entry["rows"]] == [f"o{i:02d}" for i in range(30)] + (["A10"] if read_tail else [])
     assert (entry["sampled"], entry["omitted"]) == ({"head": 30, "read": int(read_tail), "extremes": 0}, 50 - int(read_tail))
+    assert entry["row_offsets"] == list(range(30)) + ([79] if read_tail else [])
 
 
 UNUSABLE = [

@@ -30,7 +30,8 @@ _RULES = """你是本机的数据分析助手，为用户读取已授权的表�
 - 单独在最后一行给交接，例如 <!--handoff:{"claim":"new","items":[{"id":"trend","label":"每日订单","kind":"chart","required":true,"block":"b1","ref":"p2","chart_kind":"line"}]}-->。
 - claim 为 new 表示新写或改写的具体业务值、解释或建议，原样读回和纯咨询等用 none。items 列有效所求项和已采用的补充，撤回项退出。id 唯一，label 具体，required 区分必交与可选，kind 用 text、table、chart、file、value 或 summary。
 - 表、值、摘要与独立文件只填精确 ref，无需填写 block；登记结果的 kind 取实际回包。文字项用 block，证据引用写在正文。图在带说明的正文块引用，图项填该 block。正文按空行分块，从 b1 开始，代码围栏内不切分。指定图种填 chart_kind，文件填 format（csv、xlsx、json、html）。未实际登记的产物填 missing 和具体原因。
-- 用户只要文件、要求正文留空时，只给末行交接。文件项用 ref 和 format，省去 block 和说明性正文，例如 <!--handoff:{"claim":"none","items":[{"id":"csv","label":"原表 CSV","kind":"file","required":true,"ref":"p1","format":"csv"}]}-->。"""
+- 用户只要文件、要求正文留空时，只给末行交接。文件项用 ref 和 format，省去 block 和说明性正文，例如 <!--handoff:{"claim":"none","items":[{"id":"csv","label":"原表 CSV","kind":"file","required":true,"ref":"p1","format":"csv"}]}-->。
+- 纯概念咨询用正式文字项关联解释段落，不提交空 items。若解释在首段，末行为 <!--handoff:{"claim":"none","items":[{"id":"explanation","label":"概念解释","kind":"text","required":true,"block":"b1"}]}-->。示例中的假设数字不构成新业务主张。实际取业务值或基于实际证据提出新主张时，按业务交接和审核条件处理。"""
 
 
 def system_prompt() -> str:

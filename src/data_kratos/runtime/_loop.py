@@ -107,7 +107,9 @@ def run(app, attempt: dict) -> dict:
             return _close(app, attempt, "stopped", "budget_exhausted", detail)
         if repairing:
             repaired = parse_candidate(reply.text)
-            reuses_body = not repaired["body"] and any(item.get("block") for item in repaired["items"] or [])
+            reuses_body = not repaired["body"] and any(
+                item["kind"] != "file" or item.get("block") for item in repaired["items"] or []
+            )
             if reuses_body:
                 repaired["body"] = facts["candidate"]["body"]
             repaired, feedback = align_handoff(repaired)
@@ -159,8 +161,10 @@ def run(app, attempt: dict) -> dict:
             append_history(store, session_id, attempt_id, request_id,
                            [{"role": "assistant", "content": reply.text, "draft": True}])
             notices.append(f"终稿交接需校对。{feedback} 沿用原问、有效修订、已核数据和答复用语。"
-                           "若只改交接且交付项引用了原正文的段落，直接返回末行交接，宿主沿用保存的正文。"
-                           "若正文需改动，返回调整后的正文和末行交接。无需新增计算。")
+                           "若只改正文或结果的交接结构，就只返回末行交接，宿主沿用保存的正文。"
+                           "纯文件交接沿原问保留空正文。"
+                           "若正文需改动，返回调整后的正文和末行交接。无需新增计算。"
+                           "只补结构时沿用原声明的实际业务依据。概念说明中的假设举例不属于新业务主张。")
             repairing = True
             continue
         return _publish.publish(app, attempt, config)

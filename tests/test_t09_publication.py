@@ -33,6 +33,39 @@ def orders(app):
     return session
 
 
+def test_handoff_only_repair_keeps_body_and_evidence_for_an_independent_summary(app):
+    session = orders(app)
+    marker = handoff("", {"kind": "summary", "ref": "p1"}).strip()
+    app.transport.steps[:] = [distribute("d1"), lambda _: final(GOOD_BODY), lambda _: final(marker), lambda _: verdict("b1")]
+    state = submit_request(app, session, QUESTION)
+    answer = request_answer(app, session, state["request_id"])
+    assert answer["body"] == GOOD_BODY and answer["delivery"] == "full"
+    assert state["executions"] == 1
+    assert [row["purpose"] for row in list_model_calls(app.store, session)] == ["analysis", "analysis", "analysis", "review"]
+
+
+@pytest.mark.parametrize(("retain", "keep_body"), [(True, True), (False, True), (False, False)])
+def test_independent_registered_summary_uses_its_own_audit_decision(app, retain, keep_body):
+    session = orders(app)
+
+    def audit(body):
+        basis = json.loads(body["messages"][-1]["content"])
+        [subject] = [block for block in basis["candidate"] if "result" in block]
+        assert subject["result"] == {"id": "item1", "kind": "summary", "ref": basis["evidence"][0]["ref"]}
+        return sse(text=json.dumps({
+            "verdicts": [{"id": "b1", "action": "keep" if keep_body else "remove", "reason": "正文判据", "text": ""},
+                         {"id": subject["id"], "action": "keep" if retain else "remove", "reason": "摘要范围判据", "text": ""}],
+            "missing": [],
+        }, ensure_ascii=False))
+
+    app.transport.steps[:] = [distribute("d1"), lambda _: final(handoff("金额分布见已登记的摘要。", {"kind": "summary", "ref": "p1"})), audit]
+    state = submit_request(app, session, QUESTION)
+    answer = request_answer(app, session, state["request_id"])
+    assert ("summary" in [item["kind"] for item in answer["product_views"]]) is retain
+    assert answer["items"][0]["state"] == ("delivered" if retain else "missing")
+    assert len([row for row in list_model_calls(app.store, session) if row["purpose"] == "review"]) == 1
+
+
 def distribute(call_id="c1"):
     return lambda body: tool(call_id, "run_analysis", **DISTRIBUTE)
 
