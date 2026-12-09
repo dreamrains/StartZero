@@ -217,7 +217,7 @@ def _subjects(app, session_id: str, value) -> list[dict]:
 
 
 def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
-    """按身份只读。原样读回已发布的答复或结果不带入新取数，只记下沿用的产物引用。
+    """按身份只读。记录浏览的身份，正式复用由精确引用或执行依赖确定。
 
     返回回包与「是否把业务数值带入了模型视图」。
     """
@@ -232,7 +232,7 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
                          args.get("expected_sha256"))
         file_kind, identity = split_file_ref(page["ref"])
         if file_kind == "result":
-            _reused(attempt, [f"result:{identity}"])
+            _browse_results(attempt, [f"result:{identity}"])
         data_seen = bool(page["content"]) and file_kind != "method"
         if data_seen:
             fact = {key: page[key] for key in ("ref", "sha256", "offset", "returned_chars")}
@@ -270,7 +270,10 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
         raise Invalid(f"kind={kind} 需要 ref", ["ref"])
     if kind == "answer":
         view = answer_view(app.store, session_id, ref.removeprefix("answer:"))
-        _reused(attempt, view["products"])
+        answers = attempt["facts"].setdefault("browsed_answers", [])
+        if view["answer_id"] not in answers:
+            answers.append(view["answer_id"])
+        _browse_results(attempt, view["products"])
         _carry(attempt, view["citations"])
         return {"answer_id": view["answer_id"], "status": view["status"], "delivery": view["delivery"],
                 "body": view["body"], "citations": view["citations"], "redacted": view["redacted"],
@@ -279,9 +282,9 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
                 "created_at": view["created_at"]}, False
     view = read_ref(app.store, session_id, ref, load=False)
     if view["kind"] == "chart":
-        _reused(attempt, [ref])
+        _browse_results(attempt, [ref])
         return {key: view[key] for key in ("ref", "kind", "status", "meta")}, False
-    _reused(attempt, [ref])
+    _browse_results(attempt, [ref])
     page = read_members(app.store, session_id, ref, args.get("offset", 0), args.get("limit"))
     if page.get("returned"):
         fact = {"ref": ref, "offset": page["offset"], "limit": args.get("limit")}
@@ -329,9 +332,9 @@ def _carry(attempt: dict, citations: dict) -> None:
             carried.setdefault(cite, ref)
 
 
-def _reused(attempt: dict, refs: list[str]) -> None:
-    """记下本轮按身份读回的已发布产物，正式答复沿用其原引用。"""
-    seen = attempt["facts"].setdefault("reused", [])
+def _browse_results(attempt: dict, refs: list[str]) -> None:
+    facts = attempt["facts"]
+    seen = facts.setdefault("browsed_results", list(facts.get("reused") or []))
     seen += [ref for ref in refs if ref not in seen]
 
 

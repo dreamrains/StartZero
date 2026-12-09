@@ -523,12 +523,11 @@ def session_answers(store, session_id: str, limit: int = 5) -> list[dict]:
 
 
 def published_result_answers(store, session_id: str, refs: set[str]) -> list[dict]:
-    matched = []
-    for record in answers_using_results(store, session_id, refs):
-        view = _project(store, session_id, record)
-        if refs.intersection(view["products"]):
-            matched.append(view)
-    return matched
+    """定位精确引用所在的正式答复，只读登记关系；结果与原文另按当前授权核验。"""
+    return [{"answer_id": record["answer_id"], "products": refs.intersection(record["products"]),
+             "citations": {cite: ref for block in record["blocks"] for cite, ref in zip(block["cites"], block["refs"])
+                           if ref in refs}}
+            for record in answers_using_results(store, session_id, refs)]
 
 
 def source_refs(store, source_ids) -> dict[str, str]:

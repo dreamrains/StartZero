@@ -26,7 +26,8 @@ DRAFT_EMPTY = "模型未给出答复正文。以下为本次实际执行并登�
 FILE_REVIEW_UNAVAILABLE = "文件审核未完成，无法确认文件与本次请求相符，未提供下载。"
 LATE_REVIEW = "审核回报在整轮运行时间用尽后到达，只归原尝试的内部记录，不进入提交"
 FACT_KEYS = ("calls", "executions", "exports", "data_seen", "dispatches", "candidate", "review", "computing",
-             "last_execution", "deadline_epoch", "reused", "carried", "config", "descriptions", "late_results", "file_pages")
+             "last_execution", "deadline_epoch", "browsed_results", "browsed_answers", "reused", "carried",
+             "config", "descriptions", "late_results", "file_pages")
 
 
 def _not_dispatched(reason: str, **details) -> dict:

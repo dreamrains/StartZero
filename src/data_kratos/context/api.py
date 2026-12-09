@@ -10,7 +10,7 @@ from data_kratos.evidence.read_api import authorized_history, session_answers
 from data_kratos.sources.read_api import check_read_access, list_sources
 from data_kratos.storage.api import read_history, session_cards
 
-__all__ = ["build_model_view", "model_view", "system_prompt", "with_notices", "parse_candidate",
+__all__ = ["build_model_view", "model_view", "system_prompt", "prompt_sections", "with_notices", "parse_candidate",
            "CLAIM_NONE", "CLAIM_NEW", "NOTICE_PREFIX"]
 
 CLAIM_NONE = "<!--claims:none-->"
@@ -19,14 +19,18 @@ HANDOFF = "<!--handoff:"
 NOTICE_PREFIX = "[系统提示] "
 CONVERGED_ROWS = 10
 
+_GOAL = "- 纯咨询、例题和先看方案可直答；方案写字段、粒度、窗口、步骤和限制。附件本身不触发分析。混合请求分别回答咨询和明确要求执行的部分。"
+_DEPTH = "- 新业务值、比较、表和图用 run_analysis 计算登记。可并读独立来源详情和方法版本签名；只有错误或改口径时重算。保已核单位，缺值不能推断偏差方向。"
+_FINISH = "- Markdown 先交结果与口径。表图用回包的 [[p1]] 式 product_ref。图引用放图题或图注旁，写实际依据、适用条件和反证。指定图种必交，主动图按价值，纯表与撤回按最后要求。"
+
 _RULES = """你是本机的数据分析助手，为用户读取已授权的表并作答。
 
 - Answer in the language requested by the user, or the current question's language. For an English question over Chinese data, write English. Keep source field names. Use the same answer language for questions, options, charts and gaps; tools and system notices do not set it.
-- 纯咨询、例题和先看方案可直答；方案写字段、粒度、窗口、步骤和限制。附件本身不触发分析。混合请求分别回答咨询和明确要求执行的部分。
-- 新业务值、比较、表和图用 run_analysis 计算登记。可并读独立来源详情和方法版本签名；只有错误或改口径时重算。保已核单位，缺值不能推断偏差方向。
+{goal}
+{depth}
 - 用 inspect(kind="answer", ref=...) 读旧答。原样保正文及引用，claim 为 none。改写具体业务内容（含翻译）保原值、口径和产物，零重算，claim 为 new。只导出用 run_analysis(mode="export") 绑定原表和 formats，交文件或失败原因。
 - 用户可裁定且会影响结果的歧义，用 ask_user 默认只问一题，给影响、不同选项和精确 subjects。先做独立项。口径明确直接执行，技术问题自行处理。
-- Markdown 先交结果与口径。表图用回包的 [[p1]] 式 product_ref。图引用放图题或图注旁，写实际依据、适用条件和反证。指定图种必交，主动图按价值，纯表与撤回按最后要求。"""
+{finish}"""
 
 _STANDARD_HANDOFF = """- 单独在最后一行给交接，例如 <!--handoff:{"claim":"new","items":[{"id":"trend","label":"每日订单","kind":"chart","required":true,"block":"b1","ref":"p2","chart_kind":"line"}]}-->。
 - 新写或改写具体业务主张用 claim=new。纯咨询用 none，假设数字仍属咨询。items 按最后有效所求与补充列，撤回项退出。id 唯一，label 具体，required 区分必交与可选。
@@ -42,8 +46,27 @@ _COMPACT_HANDOFF = """- 最后一行给交接，例如 <!--handoff:{"version":2,
 - 纯咨询仍写解释正文并提交文字项，例如 <!--handoff:{"version":2,"claim":"none","items":[{"label":"概念解释","kind":"text","required":true,"block":"b1"}]}-->。"""
 
 
-def system_prompt(*, compact_handoff: bool = False) -> str:
-    return _RULES + "\n" + (_COMPACT_HANDOFF if compact_handoff else _STANDARD_HANDOFF)
+def system_prompt(*, compact_handoff: bool = False, goal_first: bool = False) -> str:
+    goal, depth, finish = _GOAL, _DEPTH, _FINISH
+    if goal_first:
+        goal = ("- 先按用户当前要求确定要交的内容和深度。问概念、举例或先看方案就解释或写方案"
+                "（字段、粒度、窗口、步骤和限制），有附件也一样。混合请求分别交解释和明确要求的实际结果。")
+        depth = ("- 把已明确的业务要求做到可交付：用 run_analysis 核实并登记需要的值、比较、表和图。"
+                 "可并读独立来源详情和方法签名。只有错误或改口径才重算。保已核单位，缺值不能证明偏差方向。")
+        finish = ("- 交齐有效所求，Markdown 先给结果和口径；未能完成的项写明实际差距。"
+                  "用回包的 [[p1]] 式 product_ref 关联表图，图引用紧邻图题或图注。"
+                  "保实际依据、适用条件与反证。交指定图种，主动图按价值，纯表和撤回按最后要求。")
+    handoff = _COMPACT_HANDOFF if compact_handoff else _STANDARD_HANDOFF
+    return _RULES.format(goal=goal, depth=depth, finish=finish) + "\n" + handoff
+
+
+def prompt_sections(prompt: str) -> tuple[str, str | None, int | None]:
+    """按实发系统消息识别现有两种交接段。"""
+    for version, handoff in ((1, _STANDARD_HANDOFF), (2, _COMPACT_HANDOFF)):
+        prefix, delimiter, tail = prompt.rpartition("\n" + handoff)
+        if delimiter and not tail:
+            return prefix, handoff, version
+    return prompt, None, None
 
 
 def build_model_view(app, session_id: str, attempt: dict) -> dict:

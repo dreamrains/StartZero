@@ -9,7 +9,7 @@ import re
 from data_kratos.contracts.citations import (RESULT_FILE_REFERENCE, RESULT_REFERENCE, citations, marker_values,
                                             replace_citations, replace_markers, with_refs)
 from data_kratos.contracts.errors import KratosError
-from data_kratos.evidence.read_api import (AUDIT_BASIS_LOST, answer_sources, attempt_results, delivery_after_loss,
+from data_kratos.evidence.read_api import (AUDIT_BASIS_LOST, answer_sources, answer_view, attempt_results, delivery_after_loss,
                                            execution_coverage, execution_revisions, file_page_available, published_result_answers,
                                            file_page_sources, read_execution, read_members, read_ref, readable_blocks,
                                            result_files, retained_review_content, review_note_digest, source_preview,
@@ -173,9 +173,11 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     own = {item["product_ref"]: item for item in attempt_results(store, session_id, attempt["attempt_id"])
            if item["product_ref"] and item["ref"] not in late}
     carried = dict(facts.get("carried") or {})
+    handoff_refs = {item["ref"] for item in candidate.get("items") or [] if item.get("ref")}
     requested = set(marker_values(candidate["body"], RESULT_REFERENCE))
-    requested.update(carried[cite] for cite in citations(candidate["body"]) if cite in carried and cite not in own)
-    requested.update(item["ref"] for item in candidate.get("items") or [] if item.get("ref", "").startswith("result:"))
+    requested.update(carried[cite] for cite in set(citations(candidate["body"])) | handoff_refs
+                     if cite in carried and cite not in own)
+    requested.update(ref for ref in handoff_refs if ref.startswith("result:"))
     prior_answers = published_result_answers(store, session_id, requested - {view["ref"] for view in own.values()})
     published = {ref for answer in prior_answers for ref in answer["products"] if ref in requested}
     prior_aliases = defaultdict(set)
@@ -190,7 +192,8 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
             carried[cite] = next(iter(refs))
         else:
             carried.pop(cite, None)
-    reused = _reused(store, session_id, [*(facts.get("reused") or []), *sorted(published)], own)
+    browsed = set(facts.get("browsed_results", facts.get("reused")) or [])
+    reused = _reused(store, session_id, sorted(((requested & browsed) | published) - late), own)
     by_ref = {view["ref"]: view for view in reused}
     if any(item["kind"] in PRODUCTS and item.get("ref", "").startswith("result:")
            and (item.get("block") or candidate.get("handoff_version") == 2 and item["kind"] == "chart")
@@ -246,21 +249,28 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     ]
     summary_only = not (cited_refs or standalone)
     selected = cited_refs | named
-    old_business = {ref for ref in (selected & published) if by_ref[ref]["kind"] in PRODUCTS}
-    verbatim = bool(old_business) and any(
-        old_business <= set(original["products"])
-        and _blocks(with_refs(body, resolve)) == _blocks(with_refs(original["body"], original["citations"]))
-        for original in prior_answers
-    )
+    old_business = {ref for ref in (selected & published) if ref in by_ref and by_ref[ref]["kind"] in PRODUCTS}
+    verbatim = False
+    if old_business and not facts["data_seen"]:
+        normalized = _blocks(with_refs(body, resolve))
+        for original in prior_answers:
+            if old_business <= original["products"]:
+                visible = answer_view(store, session_id, original["answer_id"])
+                if (old_business <= set(visible["products"])
+                        and normalized == _blocks(with_refs(visible["body"], visible["citations"]))):
+                    verbatim = True
+                    break
     # 本轮登记的产物：被引的（``used`` 记它是否作为审核依据），以及与依据同源、同父结果而可能改变结论的
     evidence = [{"reused": False, "key": key, "view": view, "cited": key in cited,
                  "used": key in cited or summary_only or view["ref"] in named}
                 for key, view in own.items() if view["status"] == "available"]
-    old = [view for view in reused if view["ref"] in cited_refs or view["ref"] in named]
-    lineage = {dep for item in evidence if item["used"] for dep in item["view"]["depends"]}
-    lineage |= {parent for item in evidence if item["used"] for parent in item["view"]["parents"]}
+    old = [view for view in reused if view["ref"] in selected and view["status"] == "available"]
+    seeds = [item["view"] for item in evidence if item["used"]] + old
+    parents = _with_parents(store, session_id, seeds)
+    lineage = {member for view in parents if view["status"] == "available"
+               for member in (view["ref"], *view["depends"], *view["parents"])}
     evidence = [item for item in evidence if item["used"] or _related(item["view"], lineage)]
-    parents = _with_parents(store, session_id, [item["view"] for item in evidence] + old)
+    parents = _with_parents(store, session_id, parents + [item["view"] for item in evidence if not item["used"]])
     included = {item["view"]["ref"] for item in evidence}
     for view in parents:  # 当前证据、明确复用的旧产物及其父依赖
         if view["status"] == "available" and view["ref"] not in included:
@@ -338,18 +348,20 @@ def _related(view: dict, lineage: set) -> bool:
 
 def _with_parents(store, session_id: str, views: list[dict]) -> list[dict]:
     """明确复用的旧产物及其父结果链：父结果仍在且属于本会话的才列入。"""
-    found, pending = list(views), [parent for view in views for parent in view["parents"]]
+    found = {view["ref"]: view for view in views}
+    pending = [parent for view in views if view["status"] == "available" for parent in view["parents"]]
     while pending:
         ref = pending.pop()
-        if any(item["ref"] == ref for item in found):
+        if ref in found:
             continue
         try:
             view = read_ref(store, session_id, ref, load=False)
         except KratosError:
             continue
-        found.append(view)
-        pending += view["parents"]
-    return found
+        found[ref] = view
+        if view["status"] == "available":
+            pending.extend(view["parents"])
+    return list(found.values())
 
 
 def _reused(store, session_id: str, refs: list[str], own: dict) -> list[dict]:

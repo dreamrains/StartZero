@@ -76,7 +76,7 @@ def start(app, session_id: str, request: dict, again: bool = False) -> tuple[dic
         "attachments": request["attachments"], "config_version": descriptor["config_version"],
         "credential_version": descriptor["credential_version"], "budget": app.budget.as_dict(),
         "facts": {"calls": 0, "executions": 0, "data_seen": False, "candidate": None, "dispatches": [],
-                  "reused": [], "carried": {}, "config": descriptor},
+                  "browsed_results": [], "carried": {}, "config": descriptor},
         "stop_reason": None, "created_at": now(), "finished_at": None}
     if again:
         write_attempt(app.store, attempt)

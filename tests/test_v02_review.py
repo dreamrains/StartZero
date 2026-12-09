@@ -15,6 +15,7 @@ from data_kratos.app import create_app
 from data_kratos.clients.web import Web
 from data_kratos.context.api import parse_candidate
 from data_kratos.evidence.read_api import _transform_filters_and_lineage, execution_coverage, read_ref
+from data_kratos.publication import api as publication
 from data_kratos.publication.api import align_handoff
 from data_kratos.read.api import request_answer
 from data_kratos.runtime import _loop, api as runtime
@@ -1127,6 +1128,101 @@ def test_precise_historical_result_and_new_short_id_do_not_collide(app):
     runtime.revoke_source(app, session, a["ref"])
     cold = request_answer(app, session, run["request_id"])
     assert cold["products"] == [b_ref] and "与 B" not in cold["body"]
+
+
+@pytest.mark.parametrize("revoke_at_commit", [False, True])
+def test_ac_pub_09_reads_only_consumed_old_results_and_current_counterevidence(app, monkeypatch, revoke_at_commit):
+    session = runtime.open_session(app)
+    ledger = upload(app, session, "ledger.csv", b"state,amount\npaid,15\nopen,7\n")["ref"]
+    wrong = upload(app, session, "wrong.csv", b"state,amount\npaid,15\n")["ref"]
+    independent = upload(app, session, "independent.csv", b"state,amount\npaid,20\n")["ref"]
+    driver = upload(app, session, "window.csv", b"days\n7\n")["ref"]
+
+    def result(call_id):
+        packet = last_packet(app.transport.sent, call_id)
+        assert packet.get("results"), packet
+        return next(item["ref"] for item in packet["results"] if item["kind"] == "table")
+
+    app.transport.steps[:] = [
+        compute("browsed", wrong, "emit_table('browsed', data('t'))"),
+        lambda _: final(handoff("另一份表。[[p1]]", {"kind": "table", "ref": "p1"})),
+        lambda _: verdict("b1"),
+    ]
+    browse = runtime.submit_request(app, session, "另存一份可查的旧答。")
+    app.transport.steps[:] = [
+        compute("parent", ledger, "emit_table('parent', data('t'))"),
+        lambda _: tool("selected", "run_analysis", mode="method", method="transform.table@1",
+                       inputs=[{"name": "t", "ref": result("parent")}],
+                       args={"input": "t", "steps": [
+                           {"op": "filter", "where": {"column": "state", "operator": "eq", "value": "paid"}}]}),
+        # 旧尝试的同源同值兄弟产物，不是当前执行的父项。
+        lambda _: tool("unused", "run_analysis", mode="python",
+                       inputs=[{"name": "t", "ref": result("parent")}],
+                       code="emit_table('unused', data('t').iloc[:1])"),
+        lambda _: tool("window", "ask_user", subjects=[driver], questions=[
+            {"id": "window", "question": "按哪个窗口？", "impact": "会改变比较范围",
+             "options": [{"id": "days7", "label": "七天"}, {"id": "days30", "label": "三十天"}]}]),
+    ]
+    waiting = runtime.submit_request(app, session, "用可适用的已付款明细，另交独立表，并注明该明细范围。")
+    assert waiting["state"] == "awaiting_confirmation"
+    parent, selected, unused = (result(call_id) for call_id in ("parent", "selected", "unused"))
+    runtime.replace_source_version(app, session, "window", "window.csv", b"days\n30\n")
+    projected = []
+    read = publication.read_ref
+
+    def read_for_publication(store, session_id, ref, **kwargs):
+        projected.append(ref)
+        return read(store, session_id, ref, **kwargs)
+
+    monkeypatch.setattr(publication, "read_ref", read_for_publication)
+    if revoke_at_commit:
+        app.hooks["before_commit"] = lambda _: runtime.revoke_source(app, session, ledger)
+
+    def audit(packet):
+        basis = review(packet)
+        current, counter, unrelated = (result(call_id) for call_id in ("current", "counter", "independent"))
+        effects = next(item["ref"] for item in last_packet(app.transport.sent, "counter")["results"]
+                       if item["kind"] == "summary")
+        evidence = {item["ref"]: item for item in basis["evidence"]}
+        assert set(evidence) == {parent, selected, current, counter, effects, unrelated}
+        assert evidence[current]["parents"] == [selected] and evidence[selected]["parents"] == [parent]
+        assert not evidence[counter]["cited"]
+        assert {row["state"]: row["amount"] for row in evidence[counter]["rows"]} == {"paid": 15, "open": 7}
+        assert {item["ref"] for item in basis["sources"]} == {ledger, independent}
+        assert basis["confirmation"]["reply"][0]["choice"] == "三十天"
+        assert set(projected) == {parent, selected}
+        blocks = [{"id": "b1", "action": "limit", "reason": "只统计已付款，另有未付款。", "text": basis["candidate"][0]["text"]},
+                  {"id": "b2", "action": "keep", "reason": "独立来源。", "text": ""}]
+        return final(json.dumps({"verdicts": blocks, "missing": []}, ensure_ascii=False))
+
+    app.transport.steps[:] = [
+        lambda _: tool("view_old", "inspect", kind="answer", ref="answer:" + browse["answer_id"]),
+        compute("current", selected, "emit_table('current', data('t'))"),
+        lambda _: tool("counter", "run_analysis", mode="method", method="aggregate.groups@1",
+                       inputs=[{"name": "t", "ref": ledger}],
+                       args={"input": "t", "group_by": ["state"],
+                             "aggregations": [{"name": "amount", "op": "SUM", "column": "amount"}]}),
+        compute("independent", independent, "emit_table('independent', data('t'))"),
+        lambda _: final(handoff(f"已付款明细。[{result('current')}]\n\n独立表。[{result('independent')}]",
+                                {"kind": "table", "ref": result("current")},
+                                {"kind": "table", "ref": result("independent")})),
+        audit,
+    ]
+    done = runtime.answer_confirmation(app, session, waiting["card_id"], [{"id": "window", "option_id": "days30"}],
+                                       adopt_current=True)
+    assert done["state"] == "committed" and done["number"] == 2, done
+    calls = list_model_calls(app.store, session, request_id=waiting["request_id"])
+    [review_call] = [call for call in calls if call["purpose"] == "review"]
+    assert review_call["attempt_id"] == done["attempt_id"] != waiting["attempt_id"]
+    assert result("browsed") not in projected and unused not in projected
+    restarted = create_app(app.store.root, app.config_dir)
+    cold = request_answer(restarted, session, waiting["request_id"])
+    assert set(cold["products"]) == ({result("independent")} if revoke_at_commit else
+                                    {result("current"), result("independent")})
+    assert cold["delivery"] == ("partial" if revoke_at_commit else "full")
+    status, data = call(restarted, session, f"results/{result('independent')}/files/csv",
+                        params={"answer_id": [cold["answer_id"]]})
+    assert status == 200 and b"paid,20" in data
 
 
 @pytest.mark.parametrize("legacy", [False, True])

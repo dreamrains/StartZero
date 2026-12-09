@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
+
+from data_kratos.context.api import prompt_sections
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.ids import new_id
@@ -22,6 +25,25 @@ def check(app, attempt: dict, left: int, clock) -> None:
     exhausted = _run.exhausted(attempt, left, attempt["facts"]["deadline_epoch"] - clock())
     if exhausted:
         raise DispatchDeclined(*exhausted)
+
+
+def _input_segments(request: ModelRequest, capacity: dict) -> dict:
+    """按实际派发消息摘要登记各适用输入段，不另存正文。"""
+    system, *messages = request.messages
+    segments = dict.fromkeys(("main_prompt", "tools", "context", "handoff", "review_rules"))
+    segments["context"] = {"sha256": sha256(encode(messages)).hexdigest()}
+    if request.purpose == "review":
+        segments["review_rules"] = {"sha256": sha256(system["content"].encode("utf-8")).hexdigest()}
+        return segments
+    main, handoff, version = prompt_sections(system["content"])
+    segments["main_prompt"] = {"sha256": sha256(main.encode("utf-8")).hexdigest()}
+    if request.tools:
+        segments["tools"] = {"sha256": sha256(encode(request.tools)).hexdigest()}
+    if capacity.get("converged"):
+        segments["context"]["converged"] = True
+    if handoff is not None:
+        segments["handoff"] = {"version": version, "sha256": sha256(handoff.encode("utf-8")).hexdigest()}
+    return segments
 
 
 def send(app, attempt: dict, request: ModelRequest, config: ResolvedConfig, capacity: dict, clock, validate):
@@ -53,7 +75,8 @@ def send(app, attempt: dict, request: ModelRequest, config: ResolvedConfig, capa
             register({"call_id": call_id, "session_id": session_id, "attempt_id": attempt_id,
                       "request_id": request_id, "purpose": request.purpose, "step": used + 1,
                       "config_version": config.config_version, "credential_version": config.credential_version,
-                      "wire": wire.as_dict(), "request_sha": request_sha, "capacity": capacity,
+                      "wire": {**wire.as_dict(), "segments": _input_segments(request, capacity)},
+                      "request_sha": request_sha, "capacity": capacity,
                       "started_at": now()}, dispatched_facts)
             check(app, attempt, left, clock)
             try:
