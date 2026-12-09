@@ -521,10 +521,13 @@ def request_answer_view(store, session_id: str, request_id: str) -> dict | None:
 
 
 def _scoped_answer(store, session_id: str, record: dict) -> dict:
-    owner = record["session_id"]
-    if owner != session_id and not branch_has_answer(store, session_id, record["answer_id"]):
+    if not _answer_in_scope(store, session_id, record):
         raise Denied("other_session", "该答复属于其他会话")
-    return _project(store, owner, record)
+    return _project(store, record["session_id"], record)
+
+
+def _answer_in_scope(store, session_id: str, record: dict) -> bool:
+    return record["session_id"] == session_id or branch_has_answer(store, session_id, record["answer_id"])
 
 
 def session_answers(store, session_id: str, limit: int = 5) -> list[dict]:
@@ -562,18 +565,31 @@ def source_preview(store, session_id: str, source_id: str, limit: int, offset: i
             "rows": [dict(zip(columns, row)) for row in page["rows"]]}
 
 
-def source_summaries(store, session_id: str, source_ids, adopted: dict, *, overview: bool = True) -> list[dict]:
+def source_summaries(store, session_id: str, source_ids, adopted: dict, *, overview: bool = True,
+                     result_refs: Iterable[str] = ()) -> list[dict]:
     """与本次审核证据相关的来源概况：名称、精确版本、行数、列，以及本次分析实际采用的已确认说明及其修订。
 
     分析绑定过的来源按逐次执行实际采用的修订回指。未采用的来源取当前修订。
     """
+    inherited = {}
+    for ref in result_refs:
+        try:
+            source_ids_for_result = _result_source_ids(store, session_id, ref, strict=True)
+        except KratosError:
+            continue
+        for source_id in source_ids_for_result:
+            inherited.setdefault(source_id, []).append(ref)
     summaries = []
     for source_id in source_ids:
         try:
-            record = check_read_access(store, session_id, source_id)
+            source = read_source(store, source_id) if source_id in inherited else None
+            owner = source["session_id"] if source else session_id
+            record = check_read_access(store, owner, source_id)
         except KratosError:
             continue
         brief = {"ref": source_ref(record["name"], record["version"])}
+        if owner != session_id:
+            brief.update(source_id=source_id, result_refs=inherited[source_id])
         if overview:
             brief.update(name=record["name"], row_count=record["row_count"],
                          columns=[column["name"] for column in record["columns"]])
@@ -585,7 +601,7 @@ def source_summaries(store, session_id: str, source_ids, adopted: dict, *, overv
                               "description": {key: description[key] for key in ("grain", "columns")} if description else None,
                               "description_revision": description["revision"] if description else revision,
                               **({"execution_ids": executions} if len(revisions) > 1 else {})})
-    return sorted(summaries, key=lambda item: item["ref"])
+    return sorted(summaries, key=lambda item: (item["ref"], item.get("source_id", "")))
 
 
 def execution_revisions(executions) -> dict:
@@ -612,15 +628,18 @@ def audit_basis(messages) -> dict | None:
         if messages[-1]["role"] != "user" or not isinstance(evidence, list):
             return None
         confirmation = payload.get("confirmation") or {}
-        refs = {source["ref"] for source in payload.get("sources", [])}
+        refs = {ref for source in payload.get("sources", []) for ref in source.get("result_refs", [source["ref"]])}
         refs.update(confirmation.get("sources", ()))
         pages = set()
         for entry in evidence:
-            refs.update(entry.get("sources", ()))
             if entry["kind"] == "file_page":
                 pages.add((entry["ref"], entry["sha256"]))
             elif entry.get("ref"):
                 refs.add(entry["ref"])
+                if not entry["ref"].startswith("result:"):
+                    refs.update(entry.get("sources", ()))
+            else:
+                refs.update(entry.get("sources", ()))
         if not all(isinstance(ref, str) and ref.startswith(("source:", "result:")) for ref in refs):
             return None
         card = confirmation.get("card_id")
@@ -635,6 +654,7 @@ def author_basis(store, session_id: str, messages, *, original=None, resume=None
     refs = set((original or {}).get("refs", ()))
     pages = {(page["ref"], page["sha256"]) for page in (original or {}).get("pages", ())}
     answers, cards = set(), set()
+    inherited = set((original or {}).get("inherited_answers", ()))
     if resume and resume.get("bindings"):
         refs.update(binding["ref"] for binding in resume["bindings"])
         cards.add(resume["card_id"])
@@ -662,7 +682,10 @@ def author_basis(store, session_id: str, messages, *, original=None, resume=None
             cards.add(packet["card_id"])
     for answer_id in answers:
         answer = read_answer(store, answer_id)
-        if not answer or answer["session_id"] != session_id:
+        if not answer or not _answer_in_scope(store, session_id, answer):
+            continue
+        if answer["session_id"] != session_id:
+            inherited.add(answer_id)
             continue
         review = answer["review"] or {}
         author = None if review.get("author_withheld") else review.get("author_basis")
@@ -670,13 +693,15 @@ def author_basis(store, session_id: str, messages, *, original=None, resume=None
             if scope:
                 refs.update(scope["refs"])
                 pages.update((page["ref"], page["sha256"]) for page in scope["pages"])
+                inherited.update(scope.get("inherited_answers", ()))
                 if scope.get("card"):
                     cards.add(scope["card"])
     for card_id in cards:
         card = read_card(store, card_id)
         if card and card["session_id"] == session_id:
             refs.update(binding["ref"] for binding in card["bindings"])
-    return {"refs": sorted(refs), "pages": [{"ref": ref, "sha256": digest} for ref, digest in sorted(pages)]}
+    return {"refs": sorted(refs), "pages": [{"ref": ref, "sha256": digest} for ref, digest in sorted(pages)],
+            **({"inherited_answers": sorted(inherited)} if inherited else {})}
 
 
 def audit_sources(store, session_id: str, page_usable, *scopes: dict | None) -> set[str] | None:
@@ -701,13 +726,23 @@ def audit_sources(store, session_id: str, page_usable, *scopes: dict | None) -> 
                 results.append(ref)
             else:
                 return None
+        if not sources_are_readable(store, session_id, sources):
+            return None
         sources.update(_result_source_ids(store, session_id, *results, strict=True))
         for ref, digest in pages:
             if not page_usable({"ref": ref, "sha256": digest}):
                 return None
             sources.update(file_page_sources(store, session_id, ref))
-        if not sources_are_readable(store, session_id, sources):
-            return None
+        for answer_id in {identity for scope in scopes for identity in scope.get("inherited_answers", ())}:
+            record = read_answer(store, answer_id)
+            if not record or record["session_id"] == session_id or not _answer_in_scope(store, session_id, record):
+                return None
+            owner = record["session_id"]
+            previous = _saved_answer_sources(store, owner, record, lambda page: file_page_available(store, owner, page))
+            if previous is None:
+                return None
+            sources.update(previous)
+            sources.update(_result_source_ids(store, owner, *record["products"], strict=True))
     except (KratosError, KeyError, TypeError, AttributeError):
         return None
     return sources
@@ -772,12 +807,16 @@ def _stored_author_basis(store, session_id: str, record: dict) -> dict | None:
 
 
 def _review_visible(store, session_id: str, record: dict, page_usable) -> bool:
+    return _saved_answer_sources(store, session_id, record, page_usable) is not None
+
+
+def _saved_answer_sources(store, session_id: str, record: dict, page_usable) -> set[str] | None:
     review = record["review"] or {}
     if "basis" not in review and review_needs_basis(record["blocks"], record["notes"], review):
         review = {**review, "basis": _stored_audit_basis(store, session_id, record)}
     if "author_basis" not in review and record["blocks"]:
         review = {**review, "author_basis": _stored_author_basis(store, session_id, record)}
-    return answer_sources(store, session_id, {**record, "review": review}, page_usable) is not None
+    return answer_sources(store, session_id, {**record, "review": review}, page_usable)
 
 
 def answer_sources(store, session_id: str, answer: dict, page_usable) -> set[str] | None:
@@ -1007,7 +1046,7 @@ def _project(store, session_id: str, record: dict) -> dict:
             "attempt_id": record["attempt_id"], "status": record["status"], "delivery": delivery,
             "created_at": record["created_at"], "body": body,
             "blocks": blocks, "notes": notes, "products": products, "product_views": views, "items": items,
-            "sources": source_summaries(store, session_id, adopted, adopted, overview=False),
+            "sources": source_summaries(store, session_id, adopted, adopted, overview=False, result_refs=products),
             "review": {"state": (record["review"] or {}).get("state"),
                        "withheld": len((record["review"] or {}).get("withheld") or [])},
             "redacted": withheld > 0,
@@ -1051,37 +1090,30 @@ def _scan(store, session_id: str, rows: list[dict]):
 
     可用性判定 ``available(ref)`` 对来源引用按当前授权、对结果沿依赖与父结果判可用，同一份扫描内缓存。
     """
-    cache: dict[str, bool] = {}
+    cache: dict[tuple[str, str], bool] = {}
     past_answers: dict[str, tuple[bool, list[str]]] = {}
 
-    def readable(source_id: str) -> bool:
-        if source_id not in cache:
-            try:
-                check_read_access(store, session_id, source_id)
-                cache[source_id] = True
-            except KratosError:
-                cache[source_id] = False
-        return cache[source_id]
-
-    def available(ref: str) -> bool:
+    def available(ref: str, owner: str = session_id) -> bool:
         """来源版按当前授权，结果沿依赖与父结果判可用。"""
-        if ref not in cache:
+        key = owner, ref
+        if key not in cache:
             try:
                 if ref.startswith("source:"):
-                    cache[ref] = readable(resolve_source(store, session_id, ref)["source_id"])
+                    check_read_access(store, owner, resolve_source(store, owner, ref)["source_id"])
+                    cache[key] = True
                 elif ref.startswith("file:"):
                     kind, identity = split_file_ref(ref)
                     if kind == "source":
-                        read_source_file(store, session_id, identity, text=True)
+                        read_source_file(store, owner, identity, text=True)
                     elif kind == "result":
-                        read_result_file(store, session_id, f"result:{identity}", text=True)
+                        read_result_file(store, owner, f"result:{identity}", text=True)
                     # 版本化方法资料来自程序登记，不依赖会话里的数据。
-                    cache[ref] = True
+                    cache[key] = True
                 else:
-                    cache[ref] = read_ref(store, session_id, ref, load=False)["status"] == "available"
+                    cache[key] = read_ref(store, owner, ref, load=False)["status"] == "available"
             except KratosError:
-                cache[ref] = False
-        return cache[ref]
+                cache[key] = False
+        return cache[key]
 
     def refs_of(packet: dict) -> list[str]:
         """回包所依赖的对象：结果与来源列表里的引用，以及回包顶层自己的引用（来源预览、结果页、图详情）。"""
@@ -1092,52 +1124,62 @@ def _scan(store, session_id: str, rows: list[dict]):
             refs.append(packet["ref"])
         return refs
 
-    def problem(packet: dict) -> bool:
+    def problem(packet: dict, owner: str) -> bool:
         """回包依赖的对象里有不可用的。"""
         refs = refs_of(packet)
+        if owner != session_id:
+            direct = str(packet.get("ref") or "")
+            if direct.startswith(("source:", "file:source:")):
+                return True
+            if any(ref.startswith(("result:", "file:result:")) and not available(ref) for ref in refs):
+                return True
+            if packet.get("sources") and not packet.get("results") and not packet.get("products") and not packet.get("answer_id"):
+                return True
         answer_id = packet.get("answer_id")
         if isinstance(answer_id, str) and packet.get("body"):
             if answer_id not in past_answers:
                 record = read_answer(store, answer_id)
-                if not record or record["session_id"] != session_id:
+                if not record or not _answer_in_scope(store, session_id, record):
                     return True
-                visible = _review_visible(store, session_id, record,
-                                          lambda page: file_page_available(store, session_id, page))
+                origin = record["session_id"]
+                visible = _review_visible(store, origin, record,
+                                          lambda page: file_page_available(store, origin, page))
                 past_answers[answer_id] = visible, record["products"]
             visible, products = past_answers[answer_id]
             if not visible:
                 return True
             if not packet.get("redacted"):
                 refs += products
+            refs = [ref for ref in refs if not ref.startswith("source:")]
         if isinstance(packet.get("card_id"), str):  # 提问的题目与选项是模型据数据写的
             card = read_card(store, packet["card_id"])
             refs += [binding["ref"] for binding in card["bindings"]] if card else []
-        return any(not available(ref) for ref in refs)
+        return any(not available(ref, owner if ref.startswith(("source:", "file:source:")) else session_id)
+                   for ref in refs)
 
-    def sources_of(ref: str) -> list[str]:
+    def sources_of(ref: str, owner: str) -> Iterable[str]:
         """回包引用所依赖的源版：结果沿依赖取，来源引用直接取。"""
         try:
             if ref.startswith("source:"):
-                return [resolve_source(store, session_id, ref)["source_id"]]
+                return [resolve_source(store, owner, ref)["source_id"]]
             if ref.startswith("file:"):
                 kind, identity = split_file_ref(ref)
                 if kind == "source":
                     return [identity]
                 if kind == "result":
-                    return _result_source_ids(store, session_id, f"result:{identity}")
+                    return _result_source_ids(store, owner, f"result:{identity}")
                 return []
-            record = read_result(store, ref)
-            return list(record["depends"]) if record else []
+            return _result_source_ids(store, owner, ref)
         except KratosError:
             return []
 
-    def revoked_at(packet: dict) -> str | None:
+    def revoked_at(packet: dict, owner: str) -> str | None:
         """回包所涉来源中最早的撤权时间；都不依赖已撤权的来源时为 None。
 
         引用范围与扣留判定相同：只带顶层引用的回包（来源预览、结果页）被扣留时，同样记下位置与时间，
         据此判断此后的模型文字是否读到过未扣留的原件。
         """
-        stamps = [record["revoked_at"] for source_id in {source for ref in refs_of(packet) for source in sources_of(ref)}
+        stamps = [record["revoked_at"] for source_id in {source for ref in refs_of(packet) for source in sources_of(ref, owner)}
                   if (record := read_source_authorization(store, source_id))]
         return min(stamps) if stamps else None
 
@@ -1151,9 +1193,10 @@ def _scan(store, session_id: str, rows: list[dict]):
             packet = json.loads(message.get("content") or "")
         except ValueError:
             continue
-        if isinstance(packet, dict) and problem(packet):
-            withheld.add(message.get("tool_call_id"))
-            stamp = revoked_at(packet)
+        owner = row.get("session_id", session_id)
+        if isinstance(packet, dict) and problem(packet, owner):
+            withheld.add((row.get("attempt_id"), message.get("tool_call_id")))
+            stamp = revoked_at(packet, owner)
             if stamp:
                 exposed.append((row["seq"], stamp))
     return available, withheld, exposed
@@ -1167,7 +1210,10 @@ def _result_source_ids(store, session_id: str, *refs: str, strict: bool = False)
             continue
         seen.add(current)
         record = read_result(store, current)
-        if record is not None and record["session_id"] == session_id:
+        if record is not None and _result_in_scope(store, session_id, record):
+            if strict:
+                for source_id in record["depends"]:
+                    check_read_access(store, record["session_id"], source_id)
             sources.update(record["depends"])
             pending.extend(_parents(record))
         elif strict:
@@ -1209,13 +1255,15 @@ def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
 
     for row in rows:
         message = row["message"]
+        attempt_id = row.get("attempt_id")
+        owner = row.get("session_id", session_id)
         content = str(message.get("content") or "")
-        if message.get("role") == "tool" and message.get("tool_call_id") in withheld:
+        if message.get("role") == "tool" and (attempt_id, message.get("tool_call_id")) in withheld:
             tainted.add(row.get("attempt_id"))
             message = {"role": "tool", "tool_call_id": message.get("tool_call_id"), "content": json.dumps(
                 {"error": "Denied", "withheld": True, "message": WITHHELD}, ensure_ascii=False)}
         elif message.get("role") == "assistant" and message.get("tool_calls"):
-            if any(call.get("id") in withheld for call in message["tool_calls"]):
+            if any((attempt_id, call.get("id")) in withheld for call in message["tool_calls"]):
                 message = {"role": "assistant", "content": WITHHELD, "tool_calls": [
                     {"id": call.get("id"), "type": "function", "function": {
                         "name": call["function"]["name"], "arguments": '{"withheld": true}'}}
@@ -1231,7 +1279,7 @@ def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
                                not available(own[cite]) for cite in citations(content) if cite in own) else content}
                 view.append({**row, "message": message})
                 continue
-            redacted = _redacted(store, session_id, row, available, exposed)
+            redacted = _redacted(store, owner, row, lambda ref: available(ref, owner), exposed)
             if redacted is not None:
                 message = {**message, "content": redacted}
         elif content.startswith(RESUME_PREFIX):  # 卡上的题目与选项是模型据数据写的
@@ -1240,7 +1288,7 @@ def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
                 attempt = read_attempt(store, row["attempt_id"])
                 resume = ((attempt or {}).get("facts") or {}).get("resume") or {}
                 adopted = resume.get("bindings", []) if resume.get("card_id") == card["card_id"] else []
-                if not all(available(binding["ref"]) for binding in (*card["bindings"], *adopted)):
+                if not all(available(binding["ref"], owner) for binding in (*card["bindings"], *adopted)):
                     message = {**message, "content": f"{RESUME_PREFIX}{card['card_id']} 的提问与答复所涉来源已撤销读取，未提供。"}
         view.append({**row, "message": {key: value for key, value in message.items() if key in MESSAGE_KEYS}})
     return view

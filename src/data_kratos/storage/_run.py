@@ -306,9 +306,31 @@ def _append_history(conn, session_id, attempt_id, request_id, messages) -> list[
 
 def read_history(store: Store, session_id: str, after_seq: int = 0, *, limit: int = -1) -> list[dict]:
     with store._read() as conn:
-        rows = conn.execute("SELECT * FROM history WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?",
-                            [session_id, after_seq, limit]).fetchall()
-    return [{"seq": row["seq"], "attempt_id": row["attempt_id"], "request_id": row["request_id"],
+        rows = conn.execute(
+            """WITH prefix AS (
+                   SELECT a.request_id, a.attempt_id,
+                          (SELECT max(f.seq) FROM history f
+                           WHERE f.request_id = a.request_id AND f.attempt_id = a.attempt_id
+                             AND f.created_at = a.created_at AND f.role = 'assistant'
+                             AND json_extract(f.payload, '$.draft') IS NULL
+                             AND json_extract(f.payload, '$.tool_calls') IS NULL) AS last_seq
+                   FROM branch_answers b JOIN answers a USING(answer_id) WHERE b.session_id = :sid
+               ), visible AS (
+                   SELECT h.* FROM history h WHERE h.session_id = :sid AND h.seq > :after
+                   UNION ALL
+                   SELECT h.* FROM prefix p JOIN history h USING(request_id)
+                   WHERE h.seq > :after AND h.seq <= p.last_seq AND json_extract(h.payload, '$.draft') IS NULL
+                     AND (h.attempt_id = p.attempt_id OR h.seq = (
+                         SELECT min(q.seq) FROM history q WHERE q.request_id = h.request_id AND q.role = 'user'))
+               )
+               SELECT v.*, EXISTS (
+                   SELECT 1 FROM answers a WHERE a.request_id = v.request_id AND a.attempt_id = v.attempt_id
+                     AND a.created_at = v.created_at AND v.role = 'assistant'
+                     AND json_extract(v.payload, '$.draft') IS NULL AND json_extract(v.payload, '$.tool_calls') IS NULL
+               ) AS formal FROM visible v ORDER BY seq LIMIT :limit""",
+            {"sid": session_id, "after": after_seq, "limit": limit}).fetchall()
+    return [{"seq": row["seq"], "session_id": row["session_id"], "formal": bool(row["formal"]),
+             "attempt_id": row["attempt_id"], "request_id": row["request_id"],
              "role": row["role"], "created_at": row["created_at"], "message": json.loads(row["payload"])}
             for row in rows]
 
@@ -334,8 +356,11 @@ def read_events(store: Store, session_id: str, after_seq: int = 0) -> list[dict]
 def session_revocation_count(store: Store, session_id: str) -> int:
     """会话授权变更标记。源版撤权只追加一次，投影跨过撤权时需重建。"""
     with store._read() as conn:
-        return conn.execute("SELECT count(DISTINCT a.source_id) FROM source_read_revocations a JOIN sources s USING(source_id)"
-                            " WHERE s.session_id = ?", (session_id,)).fetchone()[0]
+        return conn.execute(
+            """SELECT count(DISTINCT r.source_id) FROM source_read_revocations r JOIN sources s USING(source_id)
+               WHERE s.session_id = :sid OR s.session_id IN (
+                   SELECT a.session_id FROM branch_answers b JOIN answers a USING(answer_id) WHERE b.session_id = :sid
+               )""", {"sid": session_id}).fetchone()[0]
 
 
 @contextmanager

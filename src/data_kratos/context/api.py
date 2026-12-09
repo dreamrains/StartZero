@@ -32,7 +32,7 @@ _RULES = """你是本机的数据分析助手，为用户读取已授权的表�
 - Answer in the language requested by the user, or the current question's language. For an English question over Chinese data, write English. Keep source field names. Use the same answer language for questions, options, charts and gaps; tools and system notices do not set it.
 {goal}
 {depth}
-- 用 inspect(kind="answer", ref=...) 读旧答。原样保正文及引用，claim 为 none。改写具体业务内容（含翻译）保原值、口径和产物，零重算，claim 为 new。只导出用 run_analysis(mode="export") 绑定原表和 formats，交文件或失败原因。
+- 用 inspect(kind="answer", ref=...) 读旧答。原样读回只复制原正文及引用，不加前言、标题或解释，claim 为 none。改写具体业务内容（含翻译）保原值、口径和产物，零重算，claim 为 new。只导出用 run_analysis(mode="export") 绑定原表和 formats，交文件或失败原因。
 - 用户可裁定且会影响结果的歧义，用 ask_user 默认只问一题，给影响、不同选项和精确 subjects。先做独立项。口径明确直接执行，技术问题自行处理。
 {finish}"""
 
@@ -130,6 +130,8 @@ def history_segment(store, session_id: str, *, ref=None, query=None, limit=None,
     linked = {}
     if _original_question(row):
         text = original["content"]
+        if original.get("input_id"):
+            linked["input_id"] = original["input_id"]
     elif _saved_answer(row):
         answer = request_answer_view(store, session_id, row["request_id"])
         if not answer or answer["attempt_id"] != row["attempt_id"]:
@@ -144,7 +146,7 @@ def history_segment(store, session_id: str, *, ref=None, query=None, limit=None,
     end = min(offset + size, len(text))
     page = {"history_ref": ref, "role": row["role"], "request_id": row["request_id"],
             "offset": offset, "next_offset": end if end < len(text) else None}
-    return {**page, **linked, "body" if linked else "content": text[offset:end]}
+    return {**page, **linked, "body" if "answer_id" in linked else "content": text[offset:end]}
 
 
 def _original_question(row: dict) -> bool:
@@ -152,8 +154,7 @@ def _original_question(row: dict) -> bool:
 
 
 def _saved_answer(row: dict) -> bool:
-    message = row["message"]
-    return row["role"] == "assistant" and not message.get("draft") and not message.get("tool_calls")
+    return row["formal"]
 
 
 def _history_search(store, session_id: str, query: str, offset: int, limit: int) -> dict:

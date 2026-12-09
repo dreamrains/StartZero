@@ -447,11 +447,13 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
     adopted = execution_revisions(executions)
     for source_id, revision in (attempt["facts"].get("descriptions") or {}).items():
         adopted.setdefault(source_id, {revision: []})  # 没有计算结果回指的来源按本次读到的修订
-    summaries = source_summaries(store, session_id, relevant, adopted)
     views = {item["view"]["ref"]: item["view"] for item in prepared["evidence"]}
+    summaries = source_summaries(store, session_id, relevant, adopted, result_refs=views)
     tables = {view["execution_id"]: view for view in views.values() if view["kind"] == "table"}
-    authorized_refs = {item["ref"] for item in summaries}
-    readable_sources = {source_id: ref for source_id, ref in sources.items() if ref in authorized_refs}
+    authorized_refs = {item["ref"] for item in summaries if "source_id" not in item}
+    authorized_inherited = {item["source_id"] for item in summaries if "source_id" in item}
+    readable_sources = {source_id: ref for source_id, ref in sources.items()
+                        if ref in authorized_refs or source_id in authorized_inherited}
     execution_details = []
     for execution in executions:
         details = _execution_limits(execution)

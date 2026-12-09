@@ -65,8 +65,13 @@ def branch_has_answer(store, session_id: str, answer_id: str) -> bool:
 
 def branch_has_result(store, session_id: str, result_id: str) -> bool:
     with store._read() as conn:
-        return conn.execute("SELECT 1 FROM branch_results WHERE session_id = ? AND result_id = ?",
-                            (session_id, result_id)).fetchone() is not None
+        return conn.execute(
+            """SELECT 1 FROM branch_results WHERE session_id = :sid AND result_id = :ref
+               UNION ALL
+               SELECT 1 FROM branch_answers b JOIN answers a USING(answer_id)
+               JOIN results r ON r.session_id = a.session_id AND r.attempt_id = a.attempt_id
+               WHERE b.session_id = :sid AND r.result_id = :ref AND r.created_at <= a.created_at""",
+            {"sid": session_id, "ref": result_id}).fetchone() is not None
 
 
 def require_live(conn, session_id: str) -> None:

@@ -260,6 +260,7 @@ CREATE TABLE IF NOT EXISTS history(
   payload    TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS history_request ON history(request_id, seq);
 CREATE TABLE IF NOT EXISTS events(
   seq        INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,
