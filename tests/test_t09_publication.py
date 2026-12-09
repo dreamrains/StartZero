@@ -44,6 +44,63 @@ def test_handoff_only_repair_keeps_body_and_evidence_for_an_independent_summary(
     assert [row["purpose"] for row in list_model_calls(app.store, session)] == ["analysis", "analysis", "analysis", "review"]
 
 
+def test_current_exact_result_reference_keeps_body_through_handoff_repair(app):
+    session = orders(app)
+    reference = None
+
+    def draft(packet):
+        nonlocal reference
+        product = json.loads(packet["messages"][-1]["content"])["results"][0]
+        reference = product["ref"]
+        return final(GOOD_BODY.replace("[[p1]]", f"[{reference}]"))
+
+    def repair(packet):
+        assert "尚缺末行交接" in packet["messages"][-1]["content"]
+        return final(handoff("", {"kind": "summary", "ref": reference}).strip())
+
+    def audit(packet):
+        basis = json.loads(packet["messages"][-1]["content"])
+        assert basis["candidate"] == [{"id": "b1", "text": GOOD_BODY.replace("[[p1]]", "[E1]")}]
+        return verdict("b1")
+
+    app.transport.steps[:] = [distribute("d1"), draft, repair, audit]
+    state = submit_request(app, session, QUESTION)
+    answer = request_answer(app, session, state["request_id"])
+    assert (state["executions"], state["review"], answer["body"], answer["products"], answer["delivery"]) == (
+        1, "passed", GOOD_BODY, [reference], "full")
+    assert purposes(app, session) == ["analysis", "analysis", "analysis", "review"]
+
+
+@pytest.mark.parametrize("fmt,delivered", [("csv", True), ("xlsx", False)])
+def test_result_file_identity_keeps_format_checks_when_reusing_a_saved_table(app, fmt, delivered):
+    session = orders(app)
+    app.transport.steps[:] = [
+        lambda _: tool("base-table", "run_analysis", mode="python", inputs=[{"name": "orders", "ref": "source:orders:v1"}],
+                       code="emit_table('orders', data('orders'))"),
+        lambda _: final(handoff("使用登记订单表 [[p1]]。", {"kind": "table", "ref": "p1"})),
+        lambda _: verdict("b1"),
+    ]
+    seed = submit_request(app, session, "保存原订单表")
+    [reference] = request_answer(app, session, seed["request_id"])["products"]
+
+    def audit(packet):
+        basis = json.loads(packet["messages"][-1]["content"])
+        assert basis["evidence"][0]["ref"] == reference
+        assert basis["candidate"][1]["file"]["ref"] == reference
+        assert basis["candidate"][0]["text"] == "原登记表及文件见 [E1]。"
+        return verdict("b1", "b2")
+
+    app.transport.steps[:] = [lambda _: final(handoff(
+        f"原登记表及文件见 [file:{reference}]。",
+        {"kind": "table", "ref": reference},
+        {"kind": "file", "ref": f"file:{reference}", "format": fmt})), audit]
+    state = submit_request(app, session, f"撤回折线，只给原表及其 {fmt} 文件")
+    answer = request_answer(app, session, state["request_id"])
+    assert state["executions"] == 0 and state["review"] == "passed"
+    assert answer["items"][1]["state"] == ("delivered" if delivered else "missing")
+    assert answer["delivery"] == ("full" if delivered else "partial")
+
+
 @pytest.mark.parametrize(("retain", "keep_body"), [(True, True), (False, True), (False, False)])
 def test_independent_registered_summary_uses_its_own_audit_decision(app, retain, keep_body):
     session = orders(app)

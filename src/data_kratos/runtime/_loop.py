@@ -10,7 +10,7 @@ from time import time
 
 from data_kratos.analysis.api import catalog, modes
 from data_kratos.context.api import build_model_view, model_view, parse_candidate, with_notices
-from data_kratos.contracts.citations import citations
+from data_kratos.contracts.citations import RESULT_REFERENCE, citations, marker_values
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import compact
 from data_kratos.evidence.read_api import author_basis
@@ -150,8 +150,8 @@ def run(app, attempt: dict) -> dict:
             facts["candidate"] = {**candidate, "call_id": call_id, "saved_at": now()}
             return _close(app, attempt, "stopped", "draft_truncated")
         candidate, feedback = align_handoff(candidate)
-        if (not feedback and candidate["items"] is None and candidate["claimed_new"] is None
-                and facts.get("data_seen") and citations(candidate["body"])):
+        if (not feedback and candidate["items"] is None and candidate["claimed_new"] is None and facts.get("data_seen")
+                and (citations(candidate["body"]) or marker_values(candidate["body"], RESULT_REFERENCE))):
             feedback = "已有实际分析及正文，尚缺末行交接。"
         facts["candidate"] = {**candidate, "call_id": call_id, "saved_at": now(),
                               "input_basis": author_basis(store, session_id, outgoing)}

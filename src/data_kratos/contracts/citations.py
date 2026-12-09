@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 
 CITATION = re.compile(r"\[\[(p\d+)\]\]")
+RESULT_REFERENCE = re.compile(r"(?<!\[)\[(result:[^\[\]\s]+)\](?!\])")
+RESULT_FILE_REFERENCE = re.compile(r"(?<!\[)\[(file:result:[^\[\]\s]+)\](?!\])")
 INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)[^\r\n]*?(?<!`)\1(?!`)")
 
 

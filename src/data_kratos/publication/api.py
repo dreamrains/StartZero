@@ -6,7 +6,8 @@ from collections import Counter, defaultdict
 import json
 import re
 
-from data_kratos.contracts.citations import citations, marker_values, replace_citations, replace_markers, with_refs
+from data_kratos.contracts.citations import (RESULT_FILE_REFERENCE, RESULT_REFERENCE, citations, marker_values,
+                                            replace_citations, replace_markers, with_refs)
 from data_kratos.contracts.errors import KratosError
 from data_kratos.evidence.read_api import (AUDIT_BASIS_LOST, answer_sources, attempt_results, delivery_after_loss,
                                            execution_coverage, execution_revisions, file_page_available, published_result_answers,
@@ -63,7 +64,6 @@ ACTIONS = ("keep", "limit", "remove")
 UNREADABLE = "引用的产物不存在或当前不可读"
 NO_REVIEW = {"state": "none", "call_id": None}
 PRODUCTS = ("table", "chart", "value", "summary")
-HISTORY_REF = re.compile(r"(?<!\[)\[(result:[^\[\]\s]+)\](?!\])")
 EVIDENCE_REF = re.compile(r"\[E\d+\]")
 CHART_IMAGE_ALIAS = re.compile(r"^!\[([^\[\]\r\n]*)\]\((p[0-9]+)\)[ \t]*(?=\r?$)")
 FILE_PAGE_GAP = "用于作答的文件页当前不可读，相应内容未提供。"
@@ -107,6 +107,14 @@ def _check_handoff(candidate: dict, *, align: bool, ref_aliases: dict | None = N
         return candidate, "末行交接字段不符合合同。文字项只填 block；登记品用 ref，图种和文件格式沿相应字段。"
     if not candidate.get("items"):
         return candidate, ""
+    file_refs = {item["ref"]: item["ref"].removeprefix("file:") for item in candidate["items"]
+                 if item["kind"] == "file" and item.get("ref", "").startswith("file:result:")}
+    if file_refs:
+        body = replace_markers(candidate["body"], RESULT_FILE_REFERENCE,
+                               lambda match: f"[{file_refs[match[1]]}]" if match[1] in file_refs else match[0])
+        items = [{**item, "ref": file_refs[item["ref"]]}
+                 if item["kind"] == "file" and item.get("ref") in file_refs else item for item in candidate["items"]]
+        candidate = {**candidate, "body": body, "items": items}
     ref_aliases = ref_aliases or {}
     if align:
         body = candidate["body"]
@@ -126,7 +134,7 @@ def _check_handoff(candidate: dict, *, align: bool, ref_aliases: dict | None = N
                 body = replace_markers(body, CHART_IMAGE_ALIAS, lambda match: (
                     f"{match[1]} [[{match[2]}]]".lstrip() if match[2] in convertible else match[0]))
                 candidate = {**candidate, "body": body}
-    blocks = {f"b{index}": set(citations(text)) | set(marker_values(text, HISTORY_REF))
+    blocks = {f"b{index}": set(citations(text)) | set(marker_values(text, RESULT_REFERENCE))
               for index, text in enumerate(_blocks(candidate["body"]), 1)}
     feedback, items = [], []
     for item in candidate["items"]:
@@ -161,7 +169,7 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     own = {item["product_ref"]: item for item in attempt_results(store, session_id, attempt["attempt_id"])
            if item["product_ref"] and item["ref"] not in late}
     carried = dict(facts.get("carried") or {})
-    requested = set(marker_values(candidate["body"], HISTORY_REF))
+    requested = set(marker_values(candidate["body"], RESULT_REFERENCE))
     requested.update(carried[cite] for cite in citations(candidate["body"]) if cite in carried and cite not in own)
     requested.update(item["ref"] for item in candidate.get("items") or [] if item.get("ref", "").startswith("result:"))
     prior_answers = published_result_answers(store, session_id, requested - {view["ref"] for view in own.values()})
@@ -186,7 +194,7 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
         aliases = {view["ref"]: cite for cite, view in own.items() if view["status"] == "available"}
         aliases.update({ref: cite for cite, ref in carried.items() if cite not in own and ref in by_ref})
         candidate, _ = _check_handoff(candidate, align=True, ref_aliases=aliases)
-    body, historical = _history_cites(candidate["body"], own, carried, by_ref)
+    body, historical = _result_cites(candidate["body"], own, carried, by_ref)
     seen_pages = facts.get("file_pages", [])
     checked_pages = {_file_page_key(page) for page in file_pages}
     blocks = []
@@ -300,13 +308,14 @@ def withhold_author(prepared: dict) -> None:
     prepared["items"] = items
 
 
-def _history_cites(body: str, own: dict, carried: dict, by_ref: dict) -> tuple[str, dict]:
-    """按已读回的精确结果身份还原历史标记，避开本轮作者短号。"""
+def _result_cites(body: str, own: dict, carried: dict, by_ref: dict) -> tuple[str, dict]:
+    """将精确结果身份映射为本轮及已复用的短号。"""
     historical = {cite: ref for cite, ref in carried.items() if cite not in own}
     aliases = {ref: cite for cite, ref in historical.items()}
+    aliases.update({view["ref"]: cite for cite, view in own.items()})
     occupied = {*own, *carried, *citations(body)}
     next_id = 1
-    for ref in marker_values(body, HISTORY_REF):
+    for ref in marker_values(body, RESULT_REFERENCE):
         if ref not in aliases:
             while f"p{next_id}" in occupied:
                 next_id += 1
@@ -314,7 +323,7 @@ def _history_cites(body: str, own: dict, carried: dict, by_ref: dict) -> tuple[s
             next_id += 1
             if ref in by_ref:
                 historical[cite] = ref
-    return replace_markers(body, HISTORY_REF, lambda match: f"[[{aliases[match[1]]}]]"), historical
+    return replace_markers(body, RESULT_REFERENCE, lambda match: f"[[{aliases[match[1]]}]]"), historical
 
 
 def _related(view: dict, lineage: set) -> bool:
