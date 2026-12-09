@@ -36,10 +36,28 @@ def open_attempt(store: Store, attempt: dict) -> str:
         row = conn.execute("SELECT attempt_id FROM attempts WHERE request_id = ?", (request_id,)).fetchone()
         if row is not None:
             return "exists"
-        conn.execute(f"INSERT INTO attempts ({', '.join(_ATTEMPT_COLUMNS)}) VALUES ({', '.join('?' * len(_ATTEMPT_COLUMNS))})",
-                     _values(attempt))
+        _insert_attempt(conn, attempt)
         _enqueue_attempt(conn, attempt)
     return "applied"
+
+
+def _insert_attempt(conn, attempt: dict) -> None:
+    conn.execute(f"INSERT INTO attempts ({', '.join(_ATTEMPT_COLUMNS)}) VALUES ({', '.join('?' * len(_ATTEMPT_COLUMNS))})",
+                 _values(attempt))
+
+
+def supersede_card(store: Store, card_id: str, reply: dict, successor: dict) -> dict:
+    """新版答卡的旧尝试终结、后续尝试和队列资格在同一事务提交。"""
+    with store._write() as conn:
+        outcome = _cards.supersede_card(conn, card_id, reply)
+        if outcome["applied"]:
+            successor["facts"]["resume"]["bindings"] = outcome["bindings"]
+            _insert_attempt(conn, successor)
+            _append_event(conn, successor["session_id"], outcome["previous_attempt_id"], "turn_ended",
+                          {"state": "superseded", "reason": "source_version_changed",
+                           "detail": "卡绑定的来源已换到新版本，用户选择按当前版本继续，另开尝试"})
+            _enqueue_attempt(conn, successor)
+        return outcome
 
 
 def write_request(store: Store, session_id: str, request_id: str, question: str, attachments: list[dict]) -> str:

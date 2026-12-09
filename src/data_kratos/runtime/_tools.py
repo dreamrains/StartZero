@@ -78,10 +78,13 @@ def tool_definitions(modes: tuple[str, ...], hints: list[dict]) -> list[dict]:
         {"type": "function", "function": {
             "name": "ask_user",
             "description": "只有未确认的业务口径会实质改变结果、且用户能裁定时才提问；用户已明确的口径直接执行，"
-                           "方法选择和技术问题自行处理。答复后沿同一尝试继续。",
+                            "方法选择和技术问题自行处理。答复后沿同一尝试继续。用户明确固定历史版本时，"
+                            "用 fixed_subjects 声明 subjects 中应继续沿用的精确来源引用。",
             "parameters": {"type": "object", "properties": {
                 "subjects": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string"},
                              "description": "问题涉及的确切来源引用，如 source:orders:v1"},
+                "fixed_subjects": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": True,
+                                   "items": {"type": "string"}, "description": "用户明确固定源版的 subjects 子集"},
                 "questions": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
                     "type": "object", "properties": {
                         "id": {"type": "string", "description": "题位标识，答复按它对应"},
@@ -139,10 +142,10 @@ def ask_user(app, attempt: dict, args: dict, call_id: str, remaining: dict) -> d
     saved = find_card(app.store, attempt["attempt_id"], call_id)
     if saved is not None:
         return _waiting(saved)
-    if set(args) - {"questions", "subjects"}:
-        raise Invalid("确认工具只接受 questions 和 subjects")
+    if set(args) - {"questions", "subjects", "fixed_subjects"}:
+        raise Invalid("确认工具只接受 questions、subjects 和 fixed_subjects")
     questions = _questions(args.get("questions"))
-    bindings = _subjects(app, attempt["session_id"], args.get("subjects"))
+    bindings = _subjects(app, attempt["session_id"], args.get("subjects"), args.get("fixed_subjects", []))
     facts = attempt["facts"]
     facts["card_id"] = new_id("card")
     card = {"card_id": facts["card_id"], "session_id": attempt["session_id"], "request_id": attempt["request_id"],
@@ -201,10 +204,13 @@ def _questions(value) -> list[dict]:
     return questions
 
 
-def _subjects(app, session_id: str, value) -> list[dict]:
+def _subjects(app, session_id: str, value, fixed) -> list[dict]:
     """问题涉及的真实对象：会话内当前可读的确切来源版，卡绑定到它。"""
     if not isinstance(value, list) or not 1 <= len(value) <= 4:
         raise Invalid("subjects 须为 1—4 个来源引用", ["subjects"])
+    if (not isinstance(fixed, list) or any(not isinstance(ref, str) or ref not in value for ref in fixed)
+            or len(set(fixed)) != len(fixed)):
+        raise Invalid("fixed_subjects 须为 subjects 中不重复的精确引用", ["fixed_subjects"])
     bindings = []
     for index, ref in enumerate(value):
         if not isinstance(ref, str) or ":v" not in ref:
@@ -214,7 +220,8 @@ def _subjects(app, session_id: str, value) -> list[dict]:
         except KratosError as error:
             error.path = ["subjects", index]
             raise
-        bindings.append({"ref": view["ref"], "source_id": source_id, "name": view["name"], "version": view["version"]})
+        bindings.append({"ref": view["ref"], "source_id": source_id, "name": view["name"], "version": view["version"],
+                         **({"fixed": True} if ref in fixed else {})})
     return bindings
 
 

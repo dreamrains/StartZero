@@ -10,8 +10,8 @@ from time import sleep, time
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import Unconfigured, describe, restore
-from data_kratos.storage.api import (claim_queued_run, open_attempt, read_attempt_state, read_request,
-                                     request_attempts, session_run_lock, settle_interrupted_runs, write_attempt, write_request)
+from data_kratos.storage.api import (claim_queued_run, open_attempt, read_attempt, read_attempt_state, read_request,
+                                     request_attempts, session_run_lock, settle_interrupted_runs, write_request)
 
 __all__ = ["Budget", "start", "pinned_config", "wake", "summary", "latest", "is_cancelled", "exhausted",
            "readback"]
@@ -52,38 +52,46 @@ def track(attempt_id: str) -> threading.Event:
         return _INFLIGHT.setdefault(attempt_id, threading.Event())
 
 
-def start(app, session_id: str, request: dict, *, resume: dict | None = None,
-          resume_seconds: float | None = None) -> tuple[dict, bool]:
+def start(app, session_id: str, request: dict) -> tuple[dict, bool]:
     """为请求开一个尝试并固定本轮配置与预算。返回 (尝试, 是否本次新开)。
 
     请求的首个尝试只领取一次：并发同键重送里没领到的调用方拿到已有尝试，读回它的状态。
-    ``resume`` 用于用户明确按当前版本继续：在同一请求下另开一个尝试，沿原请求固定的配置与余量。
     """
     attempts = request_attempts(app.store, request["request_id"])
-    if attempts and resume is None:
+    if attempts:
         open_attempt(app.store, {**attempts[-1], **request, "session_id": session_id})
         return attempts[-1], False
-    previous = attempts[-1] if resume is not None else None
     try:
-        descriptor = (previous["facts"].get("config") if previous else None) or describe(app.config())
+        attempt = _new_attempt(app, session_id, request)
     except Unconfigured:
         write_request(app.store, session_id, request["request_id"], request["question"], request["attachments"])
         raise
-    attempt = {
+    if open_attempt(app.store, attempt) == "exists":
+        return request_attempts(app.store, request["request_id"])[-1], False
+    return attempt, True
+
+
+def successor(app, card: dict, reply: dict) -> dict:
+    previous = read_attempt(app.store, card["attempt_id"])
+    request = read_request(app.store, card["request_id"])
+    attempt = _new_attempt(app, card["session_id"], request, previous)
+    attempt["facts"]["resume"] = {"card_id": card["card_id"], "questions": card["questions"],
+                                  "reply": reply, "kind": "superseded"}
+    attempt["facts"]["resume_pending"] = True
+    return attempt
+
+
+def _new_attempt(app, session_id: str, request: dict, previous: dict | None = None) -> dict:
+    descriptor = (previous["facts"].get("config") if previous else None) or describe(app.config())
+    return {
         "attempt_id": new_id("attempt"), "session_id": session_id, "request_id": request["request_id"],
-        "number": len(attempts) + 1, "state": "queued", "question": request["question"],
+        "number": previous["number"] + 1 if previous else 1, "state": "queued", "question": request["question"],
         "attachments": request["attachments"], "config_version": descriptor["config_version"],
         "credential_version": descriptor["credential_version"],
         "budget": previous["budget"] if previous else app.budget.as_dict(),
         "facts": {"calls": 0, "executions": 0, "data_seen": False, "candidate": None, "dispatches": [],
                   "browsed_results": [], "carried": {}, "config": descriptor},
         "stop_reason": None, "created_at": now(), "finished_at": None}
-    if resume is not None:
-        attempt["facts"].update(resume=resume, resume_seconds=resume_seconds)
-        write_attempt(app.store, attempt)
-    elif open_attempt(app.store, attempt) == "exists":
-        return request_attempts(app.store, request["request_id"])[-1], False
-    return attempt, True
 
 
 def pinned_config(app, attempt: dict):

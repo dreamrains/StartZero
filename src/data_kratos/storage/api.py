@@ -104,7 +104,7 @@ read_card = _cards.read_card
 find_card = _cards.find_card
 session_cards = _cards.session_cards
 answer_card = _cards.answer_card
-supersede_card = _cards.supersede_card
+supersede_card = _run.supersede_card
 cancel_card = _cards.cancel_card
 
 

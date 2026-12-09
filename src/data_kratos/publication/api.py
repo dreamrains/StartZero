@@ -571,6 +571,8 @@ def _confirmation(attempt: dict) -> dict:
     replies = [{**item, "choice": labels[item["id"], item["option_id"]]} if "option_id" in item else item
                for item in resume["reply"]["answers"]]
     confirmation = {"card_id": resume["card_id"], "questions": resume["questions"], "reply": replies}
+    if resume.get("bindings"):
+        confirmation["sources"] = [binding["ref"] for binding in resume["bindings"]]
     if resume.get("kind") == "superseded":
         confirmation["note"] = "卡绑定的来源已换到当前版本，用户选择按当前版本继续"
     return confirmation

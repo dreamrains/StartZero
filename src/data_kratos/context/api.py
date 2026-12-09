@@ -266,9 +266,12 @@ def resume_text(resume: dict) -> str:
                 lines.append(f"- {answer['id']} 补充原话：{answer['text']}")
         else:
             lines.append(f"- {answer['id']}：{answer['text']}")
+    if resume.get("bindings"):
+        lines.append("本次确认沿用的精确来源：" + "、".join(binding["ref"] for binding in resume["bindings"]) + "。")
     if resume.get("kind") == "superseded":
-        lines.append("原尝试绑定的来源已换到当前版本，用户选择按当前版本继续。请重新读取当前来源，按用户答复的口径"
-                     "完成上面的原请求。")
+        sources = "本次确认列出的精确来源" if resume.get("bindings") else "当前来源"
+        lines.append(f"原尝试绑定的来源已换到当前版本，用户选择按当前版本继续。请读取{sources}，"
+                     "按用户答复的口径完成上面的原请求。")
     else:
         lines.append("请按用户答复的口径继续完成上面的原请求。")
     return "\n".join(lines)

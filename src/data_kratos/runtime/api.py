@@ -167,6 +167,7 @@ def _nonblank(value, field: str, detail: str) -> None:
 CARD_REASONS = {
     "revoked": "卡绑定的来源已撤销读取，不能按原绑定继续",
     "source_version_changed": "卡绑定的来源已换到新版本，旧卡不能用于新版；要按当前版本继续请明确选择",
+    "source_version_current": "原来源绑定已恢复，请按原卡提交答复",
     "attempt_not_awaiting": "这张卡所属的尝试已不在等待确认",
 }
 
@@ -220,27 +221,23 @@ def _answer(app, session_id, card_id, answers, adopt_current, run) -> dict:
     reply = _reply(card, answers)
     outcome = answer_card(app.store, card_id, reply)
     if outcome.get("reason") == "source_version_changed" and adopt_current:
-        outcome = supersede_card(app.store, card_id, reply)
+        successor = _run.successor(app, card, reply)
+        outcome = supersede_card(app.store, card_id, reply, successor)
         if outcome["applied"]:
-            append_event(app.store, card["session_id"], card["attempt_id"], "turn_ended",
-                         {"state": "superseded", "reason": "source_version_changed",
-                          "detail": "卡绑定的来源已换到新版本，用户选择按当前版本继续，另开尝试"})
-            return run(app, card, reply, new_attempt=True)
+            return run(app, successor)
     if outcome.get("reason"):
         raise Denied(outcome["reason"], CARD_REASONS.get(outcome["reason"], outcome["reason"]))
     if not outcome["applied"]:  # 同一答复重送，或卡已关闭：读回原状态
         return summary(app, card["request_id"])
-    return run(app, card, reply, new_attempt=False)
+    return run(app, read_attempt(app.store, card["attempt_id"]))
 
 
-def _run_now(app, card, reply, new_attempt) -> dict:
-    attempt = _resumed(app, card, reply, new_attempt)
+def _run_now(app, attempt) -> dict:
     _start_resume(app, attempt)
     return _run.readback(app, attempt)
 
 
-def _run_later(app, card, reply, new_attempt) -> dict:
-    attempt = _resumed(app, card, reply, new_attempt)
+def _run_later(app, attempt) -> dict:
     _start_resume(app, attempt)
     return {"request_id": attempt["request_id"], "attempt_id": attempt["attempt_id"], "state": "queued"}
 
@@ -258,16 +255,6 @@ def recover_pending_resumes(app) -> None:
     """恢复持久队列及已受理但尚未领取的答卡。"""
     for session_id in unfinished_run_sessions(app.store):
         _wake(app, session_id)
-
-
-def _resumed(app, card, reply, new_attempt: bool) -> dict:
-    """恢复沿冻结的剩余余量：模型次数按请求累计，运行时限从待答时的剩余时间重新起算。"""
-    if not new_attempt:
-        return read_attempt(app.store, card["attempt_id"])
-    resume = {"card_id": card["card_id"], "questions": card["questions"], "reply": reply, "kind": "superseded"}
-    attempt, _ = start(app, card["session_id"], read_request(app.store, card["request_id"]), resume=resume,
-                       resume_seconds=card["frozen"]["remaining_seconds"])
-    return attempt
 
 
 def _reply(card: dict, answers) -> dict:
