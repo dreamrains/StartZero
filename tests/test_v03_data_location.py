@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import final, handoff
-from data_kratos.app import _locate_data, create_app
+from data_kratos.app import _locate_data, create_app, run_cli
+from data_kratos.clients import web as web_client
 from data_kratos.clients.web import Web
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Denied, Unavailable
@@ -77,6 +78,35 @@ def test_recovers_published_migration_if_locator_write_was_interrupted(app, tmp_
     (target / "kratos.db").rename(target / "unavailable.db")
     with pytest.raises(Unavailable, match="不可访问"):
         _locate_data(None, app.config_dir, installation)
+
+
+def test_reopens_existing_library_from_a_changed_mount_without_creating_a_new_one(app, tmp_path, monkeypatch, capsys):
+    installation = tmp_path / "application"
+    root, location = _locate_data(None, app.config_dir, installation)
+    original = create_app(root, app.config_dir)
+    original.data_location = location
+    sid = open_session(original)
+    destination = tmp_path / "first mount"
+    original.move_data({"command_id": "test-remount", "path": str(destination)})
+    mounted = tmp_path / "second mount"
+    destination.rename(mounted)
+    previous = location.locator.read_bytes()
+    cli = ["--config-dir", str(app.config_dir), "--install-root", str(installation), "serve"]
+    assert run_cli(cli) == 1
+    assert "start.bat --reopen-data-dir" in capsys.readouterr().out
+
+    def serve(reopened, *_port, **_browser):
+        assert reopened.store.root == mounted
+        assert reopened.location_status()["source"] == "explicit"
+        code, sessions, _ = Web(reopened).handle("GET", "/api/sessions", {}, b"")
+        assert code == 200 and [session["session_id"] for session in sessions] == [sid]
+        return 0
+
+    monkeypatch.setattr(web_client, "serve", serve)
+    assert run_cli([*cli, "--reopen-data-dir", str(mounted)]) == 0
+    assert run_cli([*cli, "--reopen-data-dir", str(root)]) == 1
+    assert run_cli([*cli, "--reopen-data-dir", str(destination)]) == 1
+    assert not destination.exists() and location.locator.read_bytes() == previous
 
 
 def test_retries_interrupted_copy_without_publishing_partial_data(app, tmp_path, monkeypatch):

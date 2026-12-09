@@ -14,6 +14,22 @@ type Panel =
   | { kind: "sources"; session: string; ref: string };
 
 const selectionKey = "kratos.session";
+const themeKey = "kratos.theme";
+const languageKey = "kratos.language";
+
+function remembered(key: string) {
+  try { return localStorage.getItem(key); }
+  catch { return null; }
+}
+
+function remember(key: string, value: string) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    // The current selection lives in React state when persistence is unavailable.
+  }
+}
 const locator = (session: string) => `kratos.pending.${session}`;
 
 export function Workspace() {
@@ -58,7 +74,7 @@ export function Workspace() {
       await enter();
       const [initialSettings, list, projectList] = await Promise.all([api.settings(), api.sessions(), api.projects()]);
       const params = new URLSearchParams(location.search);
-      const saved = params.get("session_id") || localStorage.getItem(selectionKey) || "";
+      const saved = params.get("session_id") || remembered(selectionKey) || "";
       targetAnswer.current = params.get("answer_id") || "";
       setSession(current => list.some(item => item.session_id === current) ? current :
         list.find(item => item.session_id === saved)?.session_id || "");
@@ -71,9 +87,9 @@ export function Workspace() {
   }, [failure]);
 
   useEffect(() => {
-    const storedTheme = localStorage.getItem("kratos.theme");
+    const storedTheme = remembered(themeKey);
     if (storedTheme === "light" || storedTheme === "dark") setTheme(storedTheme);
-    const storedLanguage = localStorage.getItem("kratos.language");
+    const storedLanguage = remembered(languageKey);
     if (storedLanguage === "zh" || storedLanguage === "en") setLanguage(storedLanguage);
     const reenter = () => {
       if (!new URLSearchParams(location.hash.slice(1)).has("entry")) return;
@@ -135,8 +151,7 @@ export function Workspace() {
     setPage("chat");
     setNotice("");
     initializedThread.current = "";
-    if (id) localStorage.setItem(selectionKey, id);
-    else localStorage.removeItem(selectionKey);
+    remember(selectionKey, id);
     const url = new URL(location.href);
     url.searchParams.delete("answer_id");
     url.searchParams.delete("session_id");
@@ -320,8 +335,8 @@ export function Workspace() {
     </section>
     {panel?.kind === "settings" && <SettingsPanel close={close} t={t} settings={settings} onSaved={setSettings}
       language={language} theme={theme}
-      setLanguage={value => { setLanguage(value); localStorage.setItem("kratos.language", value); }}
-      setTheme={value => { setTheme(value); localStorage.setItem("kratos.theme", value); }} />}
+      setLanguage={value => { setLanguage(value); remember(languageKey, value); }}
+      setTheme={value => { setTheme(value); remember(themeKey, value); }} />}
     {panel?.kind === "project" && <ProjectPanel close={close} t={t} projects={projects}
       session={sessions.find(item => item.session_id === panel.editing)} saved={() => { close(); void loadProjects(); }}
       conflict={() => void loadProjects()} />}

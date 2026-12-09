@@ -21,6 +21,8 @@ from data_kratos.storage.api import Store, cleanup_old_copy, follow_relocations,
 
 __all__ = ["App", "create_app", "default_data_dir", "run_cli"]
 
+_REOPEN = '重新接入原盘后重启，或运行 start.bat --reopen-data-dir "已有数据目录" 从当前挂载位置打开'
+
 
 def default_data_dir(install_root: Path | None = None) -> Path:
     return ((install_root or Path(__file__).resolve().parents[2]) / "data").resolve()
@@ -64,14 +66,17 @@ def _locate_data(explicit: Path | None, config: Path, install: Path | None) -> t
         except (ValueError, TypeError, KeyError, OSError) as error:
             raise Unavailable("无法读取已保存的数据位置") from error
         if not (target / "kratos.db").is_file():
-            raise Unavailable(f"已保存的数据位置不可访问：{target}")
+            raise Unavailable(f"已保存的数据位置不可访问：{target}。{_REOPEN}")
         location = DataLocation(default, config, "saved")
     elif not (default / "kratos.db").is_file() and (config / "data/kratos.db").is_file():
         target = (config / "data").resolve()
         location = DataLocation(default, config, "previous_install")
     else:
         target = default
-    active = follow_relocations(target)
+    try:
+        active = follow_relocations(target)
+    except Unavailable as error:
+        raise Unavailable(f"{error}。{_REOPEN}") from error
     if active != target:
         location.save(active)
         location = DataLocation(default, config, "saved")
@@ -144,7 +149,7 @@ def create_app(data_dir: Path | str, config_dir: Path | None = None, legacy_env:
 
 def run_cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="data-kratos", description="Windows 本地优先的数据分析助手")
-    parser.add_argument("--data-dir", type=Path, default=None, help="数据目录（SQLite 与原件），默认在用户配置目录下")
+    parser.add_argument("--data-dir", type=Path, default=None, help="数据目录（SQLite 与原件），默认使用安装目录下的 data")
     parser.add_argument("--config-dir", type=Path, default=None, help="本机模型配置目录")
     parser.add_argument("--env-file", type=Path, help="显式使用本项目的模型配置文件")
     parser.add_argument("--install-root", type=Path, help=argparse.SUPPRESS)
@@ -153,6 +158,7 @@ def run_cli(argv: list[str] | None = None) -> int:
     serve = commands.add_parser("serve", help="启动本机 Web 服务")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--open-browser", action="store_true", help="启动本机服务后打开默认浏览器")
+    serve.add_argument("--reopen-data-dir", type=Path, help="从当前挂载位置打开已有数据目录，仅本次生效")
     settings = commands.add_parser("settings", help="模型配置").add_subparsers(dest="action", required=True)
     settings.add_parser("show", help="当前生效来源（不含 Key）")
     settings.add_parser("test-and-save", help="从标准输入读 JSON 草稿，测试并保存")
@@ -165,7 +171,13 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     try:
         config = options.config_dir or default_config_dir()
-        root, location = _locate_data(options.data_dir, config, options.install_root)
+        reopen = options.reopen_data_dir if options.command == "serve" else None
+        if reopen is not None:
+            if options.data_dir is not None or not reopen.is_absolute():
+                raise Invalid("重新定位须提供一个绝对目录，且不能同时指定 --data-dir", ["reopen_data_dir"])
+            if not (reopen / "kratos.db").is_file():
+                raise Unavailable(f"所选位置没有现有数据：{reopen}")
+        root, location = _locate_data(reopen or options.data_dir, config, options.install_root)
         app = create_app(root, config, env_file=options.env_file)
         app.data_location = location
         return _dispatch(app, options)
