@@ -7,6 +7,7 @@ import json
 from data_kratos.analysis.api import PYTHON_ID, python_note
 from data_kratos.analysis.api import execute as analysis_execute
 from data_kratos.analysis.api import search_methods, signature
+from data_kratos.context.api import history_segment
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import compact
 from data_kratos.contracts.errors import Denied, Invalid, KratosError
@@ -20,7 +21,7 @@ from data_kratos.storage.api import find_card, write_card
 
 __all__ = ["tool_definitions", "dispatch", "error_packet", "dumps"]
 
-INSPECT_KINDS = ("sources", "source", "method", "result", "answer", "file", "files")
+INSPECT_KINDS = ("sources", "source", "method", "result", "answer", "history", "file", "files")
 
 
 def dumps(payload) -> str:
@@ -38,16 +39,17 @@ def tool_definitions(modes: tuple[str, ...], hints: list[dict]) -> list[dict]:
                            "kind=method：按 query 找候选，省略 query 查目录，按 ref 读版本签名；"
                            "kind=result：按 ref 读结果，长表用 limit 和零基 offset 分页；"
                            "kind=answer：按 answer:<id> 读回此前的正式答复，沿用其产物，不必重算。"
+                           "kind=history：按 query 定位原问题，按 history:<消息位置> 和 offset、max_chars 读原问题或正式答复原文。"
                            "kind=files：枚举当前可读的 UTF-8 文件；kind=file：用返回的 file_ref 或枚举 ref 按字符读，续页携带原 SHA。"
                            f"方法短提示：{method_hint}",
             "parameters": {"type": "object", "properties": {
                 "kind": {"type": "string", "enum": list(INSPECT_KINDS)},
-                "ref": {"type": "string", "description": "精确引用：source:名称:vN、方法版本 ID、result:...、answer:<answer_id> 或 file:..."},
-                "query": {"type": "string", "description": "已登记的方法名称或从原问提取的业务关键词。具体数量填在方法参数中"},
+                "ref": {"type": "string", "description": "精确引用：source:名称:vN、方法版本 ID、result:...、answer:<answer_id>、history:<消息位置> 或 file:..."},
+                "query": {"type": "string", "description": "方法名称、业务关键词或原问题查找词。具体数量填在方法参数中"},
                 "limit": {"type": "integer", "minimum": 1,
-                          "description": "method 的候选数（1—5）、source 的预览行数（1—50）、result 的分页行数（1—200）或 files 的枚举数量"},
-                "offset": {"type": "integer", "minimum": 0, "description": "method 候选、source／result 的行或 file 字符的零基偏移"},
-                "max_chars": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "file 页大小，默认 2000"},
+                          "description": "method 候选数（1—5）、history 候选数（1—10）、source 预览行数（1—50）、result 分页行数（1—200）或 files 枚举数量"},
+                "offset": {"type": "integer", "minimum": 0, "description": "候选、source／result 的行或 file／history 字符的零基偏移"},
+                "max_chars": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "file 和 history 页大小，默认 2000"},
                 "expected_sha256": {"type": "string", "description": "file 下一页沿用首个 SHA-256"},
                 "pattern": {"type": "string", "description": "files 的相对逻辑路径匹配式，默认 *"}},
                 "required": ["kind"], "additionalProperties": False}}},
@@ -265,16 +267,18 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
         return payload, limit is not None
     if kind == "method":
         return _inspect_method(args), False
+    if kind == "history":
+        page = history_segment(app.store, session_id, ref=args.get("ref"), query=args.get("query"),
+                               limit=args.get("limit"), offset=args.get("offset", 0), max_chars=args.get("max_chars"))
+        if "answer_id" in page:
+            _browse_answer(attempt, page["answer_id"], [item["ref"] for item in page["products"]], page["citations"])
+        return page, False
     ref = args.get("ref")
     if not isinstance(ref, str) or not ref:
         raise Invalid(f"kind={kind} 需要 ref", ["ref"])
     if kind == "answer":
         view = answer_view(app.store, session_id, ref.removeprefix("answer:"))
-        answers = attempt["facts"].setdefault("browsed_answers", [])
-        if view["answer_id"] not in answers:
-            answers.append(view["answer_id"])
-        _browse_results(attempt, view["products"])
-        _carry(attempt, view["citations"])
+        _browse_answer(attempt, view["answer_id"], view["products"], view["citations"])
         return {"answer_id": view["answer_id"], "status": view["status"], "delivery": view["delivery"],
                 "body": view["body"], "citations": view["citations"], "redacted": view["redacted"],
                 "products": [{"ref": item["ref"], "kind": item["kind"],
@@ -336,6 +340,14 @@ def _browse_results(attempt: dict, refs: list[str]) -> None:
     facts = attempt["facts"]
     seen = facts.setdefault("browsed_results", list(facts.get("reused") or []))
     seen += [ref for ref in refs if ref not in seen]
+
+
+def _browse_answer(attempt: dict, answer_id: str, products: list[str], citations: dict) -> None:
+    answers = attempt["facts"].setdefault("browsed_answers", [])
+    if answer_id not in answers:
+        answers.append(answer_id)
+    _browse_results(attempt, products)
+    _carry(attempt, citations)
 
 
 def run_analysis(app, attempt: dict, args: dict, call_id: str, cancelled=None, clock=None) -> dict:

@@ -1163,7 +1163,8 @@ def test_ac_pub_09_reads_only_consumed_old_results_and_current_counterevidence(a
             {"id": "window", "question": "按哪个窗口？", "impact": "会改变比较范围",
              "options": [{"id": "days7", "label": "七天"}, {"id": "days30", "label": "三十天"}]}]),
     ]
-    waiting = runtime.submit_request(app, session, "用可适用的已付款明细，另交独立表，并注明该明细范围。")
+    waiting = runtime.submit_request(app, session, "复用 ledger.csv 的已付款明细并注明范围。"
+                                     "另将独立来源 independent.csv 的表单独交付，保持该表原值。")
     assert waiting["state"] == "awaiting_confirmation"
     parent, selected, unused = (result(call_id) for call_id in ("parent", "selected", "unused"))
     runtime.replace_source_version(app, session, "window", "window.csv", b"days\n30\n")
@@ -1203,7 +1204,8 @@ def test_ac_pub_09_reads_only_consumed_old_results_and_current_counterevidence(a
                        args={"input": "t", "group_by": ["state"],
                              "aggregations": [{"name": "amount", "op": "SUM", "column": "amount"}]}),
         compute("independent", independent, "emit_table('independent', data('t'))"),
-        lambda _: final(handoff(f"已付款明细。[{result('current')}]\n\n独立表。[{result('independent')}]",
+        lambda _: final(handoff(f"已付款明细只含 ledger:v1 的 1 条 paid 记录，排除 open 状态。"
+                                f"[{result('current')}]\n\n独立表。[{result('independent')}]",
                                 {"kind": "table", "ref": result("current")},
                                 {"kind": "table", "ref": result("independent")})),
         audit,

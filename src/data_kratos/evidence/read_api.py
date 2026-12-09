@@ -25,7 +25,7 @@ __all__ = ["read_ref", "read_members", "availability", "attempt_results", "execu
            "file_page_available", "result_files", "readable_blocks", "execution_coverage",
            "audit_basis", "author_basis", "audit_sources", "answer_sources", "retained_review_content", "delivery_after_loss",
            "review_note_digest", "visible_delivery_item",
-           "AUDIT_BASIS_LOST"]
+           "AUDIT_BASIS_LOST", "RESUME_PREFIX"]
 
 PAGE_MAX = 200
 

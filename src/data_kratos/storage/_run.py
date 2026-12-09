@@ -93,10 +93,10 @@ def append_history(store: Store, session_id: str, attempt_id: str, request_id: s
             for message in messages]
 
 
-def read_history(store: Store, session_id: str, after_seq: int = 0) -> list[dict]:
+def read_history(store: Store, session_id: str, after_seq: int = 0, *, limit: int = -1) -> list[dict]:
     with store._read() as conn:
-        rows = conn.execute("SELECT * FROM history WHERE session_id = ? AND seq > ? ORDER BY seq",
-                            [session_id, after_seq]).fetchall()
+        rows = conn.execute("SELECT * FROM history WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?",
+                            [session_id, after_seq, limit]).fetchall()
     return [{"seq": row["seq"], "attempt_id": row["attempt_id"], "request_id": row["request_id"],
              "role": row["role"], "created_at": row["created_at"], "message": json.loads(row["payload"])}
             for row in rows]

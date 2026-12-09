@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 
 from data_kratos.contracts.codec import compact
-from data_kratos.contracts.errors import KratosError
-from data_kratos.evidence.read_api import authorized_history, session_answers
+from data_kratos.contracts.errors import Invalid, KratosError, Unavailable
+from data_kratos.evidence.read_api import RESUME_PREFIX, authorized_history, request_answer_view, session_answers
 from data_kratos.sources.read_api import check_read_access, list_sources
 from data_kratos.storage.api import read_history, session_cards
 
-__all__ = ["build_model_view", "model_view", "system_prompt", "prompt_sections", "with_notices", "parse_candidate",
+__all__ = ["build_model_view", "model_view", "history_segment", "system_prompt", "prompt_sections", "with_notices", "parse_candidate",
            "CLAIM_NONE", "CLAIM_NEW", "NOTICE_PREFIX"]
 
 CLAIM_NONE = "<!--claims:none-->"
@@ -18,6 +19,9 @@ CLAIM_NEW = "<!--claims:new-->"
 HANDOFF = "<!--handoff:"
 NOTICE_PREFIX = "[系统提示] "
 CONVERGED_ROWS = 10
+HISTORY_PREFIX = "history:"
+HISTORY_SNIPPET_CHARS = 160
+HISTORY_PAGE_CHARS = 2000
 
 _GOAL = "- 纯咨询、例题和先看方案可直答；方案写字段、粒度、窗口、步骤和限制。附件本身不触发分析。混合请求分别回答咨询和明确要求执行的部分。"
 _DEPTH = "- 新业务值、比较、表和图用 run_analysis 计算登记。可并读独立来源详情和方法版本签名；只有错误或改口径时重算。保已核单位，缺值不能推断偏差方向。"
@@ -100,6 +104,79 @@ def model_view(app, session_id: str, current_seq: int, converge: bool = False) -
     return view
 
 
+def history_segment(store, session_id: str, *, ref=None, query=None, limit=None, offset=0, max_chars=None) -> dict:
+    """定位本会话的原始用户消息，或按位置分页读原话与已保存答复。"""
+    if type(offset) is not int or offset < 0:
+        raise Invalid("历史 offset 须为非负整数", ["offset"])
+    if ref is None:
+        if not isinstance(query, str) or not query.strip() or len(query) > HISTORY_SNIPPET_CHARS:
+            raise Invalid("历史 query 须为 1–160 字符的原文查找词", ["query"])
+        if max_chars is not None or (limit is not None and (type(limit) is not int or not 1 <= limit <= 10)):
+            raise Invalid("历史候选 limit 须为 1–10，max_chars 仅用于精确分页")
+        return _history_search(store, session_id, query.strip(), offset, 5 if limit is None else limit)
+    position = ref.removeprefix(HISTORY_PREFIX) if isinstance(ref, str) and ref.startswith(HISTORY_PREFIX) else ""
+    if not position.isascii() or not position.isdecimal() or len(position) > 18 or position.startswith("0"):
+        raise Invalid("历史 ref 须为 history:<消息位置>", ["ref"])
+    if query is not None or limit is not None:
+        raise Invalid("按历史 ref 补读时只指定 offset 和 max_chars")
+    size = HISTORY_PAGE_CHARS if max_chars is None else max_chars
+    if type(size) is not int or not 1 <= size <= HISTORY_PAGE_CHARS:
+        raise Invalid("历史 max_chars 须为 1–2000", ["max_chars"])
+    seq = int(position)
+    row = next(iter(read_history(store, session_id, after_seq=seq - 1, limit=1)), None)
+    if not row or row["seq"] != seq:
+        raise Unavailable("当前会话没有该历史消息")
+    original = row["message"]
+    linked = {}
+    if _original_question(row):
+        text = original["content"]
+    elif _saved_answer(row):
+        answer = request_answer_view(store, session_id, row["request_id"])
+        if not answer or answer["attempt_id"] != row["attempt_id"]:
+            raise Unavailable("该消息没有可读的正式答复")
+        text = answer["body"]
+        linked = {key: answer[key] for key in ("answer_id", "redacted", "citations")}
+        linked["products"] = [{"ref": result} for result in answer["products"]]
+    else:
+        raise Unavailable("该位置须通过对应的确认或工具入口读取")
+    if offset > len(text):
+        raise Invalid("历史 offset 超出原文长度", ["offset"])
+    end = min(offset + size, len(text))
+    page = {"history_ref": ref, "role": row["role"], "request_id": row["request_id"],
+            "offset": offset, "next_offset": end if end < len(text) else None}
+    return {**page, **linked, "body" if linked else "content": text[offset:end]}
+
+
+def _original_question(row: dict) -> bool:
+    return row["role"] == "user" and not row["message"]["content"].startswith(RESUME_PREFIX)
+
+
+def _saved_answer(row: dict) -> bool:
+    message = row["message"]
+    return row["role"] == "assistant" and not message.get("draft") and not message.get("tool_calls")
+
+
+def _history_search(store, session_id: str, query: str, offset: int, limit: int) -> dict:
+    matches = []
+    history = read_history(store, session_id)
+    answers = {row["request_id"]: f"{HISTORY_PREFIX}{row['seq']}" for row in history if _saved_answer(row)}
+    pattern = re.compile(re.escape(query), re.IGNORECASE)
+    for row in reversed(history):
+        if not _original_question(row):
+            continue
+        text = row["message"]["content"]
+        # 按原位置截取，即使大小写折叠改变了字符数。
+        match = pattern.search(text)
+        if not match:
+            continue
+        start = max(0, match.start() - HISTORY_SNIPPET_CHARS // 4)
+        matches.append({"history_ref": f"{HISTORY_PREFIX}{row['seq']}", "request_id": row["request_id"],
+                        "offset": start, "excerpt": text[start:start + HISTORY_SNIPPET_CHARS],
+                        **({"answer_history_ref": answer} if (answer := answers.get(row["request_id"])) else {})})
+    end = offset + limit
+    return {"candidates": matches[offset:end], "offset": offset, "next_offset": end if end < len(matches) else None}
+
+
 RECENT_PAGES = 2  # 收敛时原样保留的最近按需读取：刚读的一页和随后翻到的一页
 
 
@@ -170,7 +247,7 @@ def _readable(store, session_id: str, source_id: str) -> bool:
 def resume_text(resume: dict) -> str:
     """确认后的当前消息：卡上实际问题与用户的答复原话，和已闭合的工具响应区分。"""
     questions = {item["id"]: item for item in resume["questions"]}
-    lines = [f"[确认答复] 卡 {resume['card_id']} 曾提问："]
+    lines = [f"{RESUME_PREFIX}{resume['card_id']} 曾提问："]
     lines += [f"- {item['question']}（{item['impact']}）选项：" + " / ".join(
         f"{option['id']}={option['label']}" for option in item["options"]) for item in resume["questions"]]
     lines.append("用户的答复：")

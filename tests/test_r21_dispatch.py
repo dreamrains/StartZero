@@ -225,9 +225,9 @@ def test_r21_production_http_dispatch(app, monkeypatch, purpose, timing):
             assert segments["review_rules"]["sha256"] == sha256(system["content"].encode()).hexdigest()
             assert all(segments[key] is None for key in ("tools", "main_prompt", "handoff"))
         else:
-            main, handoff, version = prompt_sections(system["content"])
+            main, handoff_section, version = prompt_sections(system["content"])
             assert segments["main_prompt"]["sha256"] == sha256(main.encode()).hexdigest()
-            assert segments["handoff"] == {"version": version, "sha256": sha256(handoff.encode()).hexdigest()}
+            assert segments["handoff"] == {"version": version, "sha256": sha256(handoff_section.encode()).hexdigest()}
             assert segments["tools"]["sha256"] == sha256(encode(sent["tools"])).hexdigest()
             assert segments["review_rules"] is None
         assert sent["reasoning_effort"] == ("max" if purpose == "analysis" else "low")

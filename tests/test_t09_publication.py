@@ -447,6 +447,60 @@ def test_read_back_with_new_claims_is_audited_against_the_carried_products(app):
     assert (view["products"], view["citations"]) == (original["products"], original["citations"])
 
 
+def test_located_history_pages_reuse_original_answer_and_respect_revocation(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
+    seed = submit_request(app, session, QUESTION)
+    original = request_answer(app, session, seed["request_id"])
+
+    def located():
+        [candidate] = last_packet(app.transport.sent, "locate")["candidates"]
+        assert candidate["request_id"] == seed["request_id"]
+        return candidate
+
+    def user_page(_):
+        return tool("question", "inspect", kind="history", ref=located()["history_ref"], max_chars=10)
+
+    def first_page(_):
+        question = last_packet(app.transport.sent, "question")
+        assert (question["content"], question["next_offset"]) == (QUESTION[:10], 10)
+        return tool("first", "inspect", kind="history", ref=located()["answer_history_ref"], max_chars=8)
+
+    def second_page(_):
+        page = last_packet(app.transport.sent, "first")
+        assert page["body"] == GOOD_BODY[:8] and page["answer_id"] == original["answer_id"]
+        return tool("second", "inspect", kind="history", ref=page["history_ref"], offset=page["next_offset"])
+
+    def repeat(_):
+        pages = [last_packet(app.transport.sent, call_id) for call_id in ("first", "second")]
+        assert pages[-1]["next_offset"] is None
+        return final(handoff("".join(page["body"] for page in pages), {"kind": "summary", "ref": "p1"}, claim="none"))
+
+    app.transport.steps[:] = [
+        lambda _: tool("locate", "inspect", kind="history", query="标准分析"),
+        user_page, first_page, second_page, repeat,
+    ]
+    follow = submit_request(app, session, "定位先前问题，再原样读回当时正式答复。")
+    answer = request_answer(app, session, follow["request_id"])
+    assert answer["body"] == GOOD_BODY and answer["products"] == original["products"]
+    assert follow["executions"] == 0 and follow["review"] == "none"
+    ref = located()["answer_history_ref"]
+
+    other = open_session(app)
+    app.transport.steps[:] = [lambda _: tool("other", "inspect", kind="history", ref=ref),
+                              lambda _: final("没有可读的答复。<!--claims:none-->")]
+    submit_request(app, other, "能读到原答吗？")
+    assert last_packet(app.transport.sent, "other")["error"] == "Unavailable"
+
+    revoke_source(app, session, "source:orders:v1")
+    app.transport.steps[:] = [lambda _: tool("revoked", "inspect", kind="history", ref=ref),
+                              lambda _: final("已失权。<!--claims:none-->")]
+    result = submit_request(app, session, "再核该历史位置的状态。")
+    page = last_packet(app.transport.sent, "revoked")
+    assert page["withheld"] and "10/20/30" not in json.dumps(page)
+    assert result["review"] == "none" and result["executions"] == 0
+
+
 @pytest.mark.parametrize("compact", [False, True])
 def test_both_handoffs_publish_the_same_typed_chart_and_file(app, compact):
     session = orders(app)
