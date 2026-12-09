@@ -78,13 +78,14 @@ def tool_definitions(modes: tuple[str, ...], hints: list[dict]) -> list[dict]:
         {"type": "function", "function": {
             "name": "ask_user",
             "description": "只有未确认的业务口径会实质改变结果、且用户能裁定时才提问；用户已明确的口径直接执行，"
-                            "方法选择和技术问题自行处理。答复后沿同一尝试继续。用户明确固定历史版本时，"
-                            "用 fixed_subjects 声明 subjects 中应继续沿用的精确来源引用。",
+                            "方法选择和技术问题自行处理。答复后沿同一尝试继续。请明确填写 fixed_subjects："
+                            "用户说只用 v1 或有新版也不换时，把该引用同时填入 subjects 和 fixed_subjects，"
+                            "例如两项均填 [\"source:orders:v1\"]。用户按当前版做时 fixed_subjects 填空数组。",
             "parameters": {"type": "object", "properties": {
                 "subjects": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string"},
                              "description": "问题涉及的确切来源引用，如 source:orders:v1"},
-                "fixed_subjects": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": True,
-                                   "items": {"type": "string"}, "description": "用户明确固定源版的 subjects 子集"},
+                "fixed_subjects": {"type": "array", "maxItems": 4, "uniqueItems": True, "items": {"type": "string"},
+                                   "description": "用户要求继续用确切源版的 subjects 子集。跟随当前版时为 []"},
                 "questions": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
                     "type": "object", "properties": {
                         "id": {"type": "string", "description": "题位标识，答复按它对应"},
@@ -96,7 +97,7 @@ def tool_definitions(modes: tuple[str, ...], hints: list[dict]) -> list[dict]:
                             "type": "object", "properties": {"id": {"type": "string"}, "label": {"type": "string"}},
                             "required": ["id", "label"], "additionalProperties": False}}},
                     "required": ["id", "question", "impact", "options"], "additionalProperties": False}}},
-                "required": ["subjects", "questions"], "additionalProperties": False}}},
+                "required": ["subjects", "questions", "fixed_subjects"], "additionalProperties": False}}},
     ]
     return definitions
 
