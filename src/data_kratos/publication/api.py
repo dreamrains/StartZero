@@ -140,13 +140,17 @@ def _check_handoff(candidate: dict, *, align: bool, ref_aliases: dict | None = N
     for item in candidate["items"]:
         block, ref = item.get("block"), item.get("ref")
         aliases = {ref, ref_aliases.get(ref)} if item["kind"] in PRODUCTS else {ref}
-        if block and ref and not aliases.intersection(blocks.get(block, ())):
+        infer_chart_block = (align and candidate.get("handoff_version") == 2 and item["kind"] == "chart"
+                             and not block and "missing" not in item)
+        if ref and (infer_chart_block or block and not aliases.intersection(blocks.get(block, ()))):
             found = [key for key, refs in blocks.items() if aliases.intersection(refs)]
             if align and len(found) == 1 and "missing" not in item:
                 item = {**item, "block": found[0]}
             elif align and found and item["kind"] in ("table", "value", "summary") and "missing" not in item:
                 # 独立结果的精确引用已在正文；重复引用无需再指定展示段。
                 item = {key: value for key, value in item.items() if key != "block"}
+            elif infer_chart_block and found:
+                feedback.append(f"图项 {item['id']} 在 {'、'.join(found)} 多处引用 {ref}，请填写实际图注所在的 block。")
             elif found:
                 feedback.append(f"项 {item['id']} 指向 {block}，正文中的 {ref} 实际出现在 {'、'.join(found)}。")
             elif item["kind"] == "file" and "missing" not in item:
@@ -188,7 +192,8 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
             carried.pop(cite, None)
     reused = _reused(store, session_id, [*(facts.get("reused") or []), *sorted(published)], own)
     by_ref = {view["ref"]: view for view in reused}
-    if any(item["kind"] in PRODUCTS and item.get("ref", "").startswith("result:") and item.get("block")
+    if any(item["kind"] in PRODUCTS and item.get("ref", "").startswith("result:")
+           and (item.get("block") or candidate.get("handoff_version") == 2 and item["kind"] == "chart")
            for item in candidate.get("items") or []):
         # 同一登记结果可用长 ID 交接、用短号引正文。身份映射沿已有可读结果，不另读登记表。
         aliases = {view["ref"]: cite for cite, view in own.items() if view["status"] == "available"}

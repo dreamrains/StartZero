@@ -9,11 +9,13 @@ import pytest
 from conftest import admitted_client, ORDERS, final, handoff, last_packet, packet, tool, verdict
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
+from data_kratos.context.api import parse_candidate
 from data_kratos.contracts.errors import Conflict, Denied
 from data_kratos.llm._replay import ScriptedTransport
 from data_kratos.llm._wire import TransportError
 from data_kratos.llm.api import sse
 from data_kratos.read.api import read_answer, read_run, request_answer, session_answers
+from data_kratos.publication.api import align_handoff
 from data_kratos.runtime import _publish
 from data_kratos.runtime.api import (Budget, cancel_attempt, open_session, request_state, revoke_source,
                                      submit_request, upload_source)
@@ -443,6 +445,57 @@ def test_read_back_with_new_claims_is_audited_against_the_carried_products(app):
         {"p1": "E1"}, "E1", "此前已发布的结果，本轮按原身份读回"), "审核看到沿用的旧产物"
     view = request_answer(app, session, second["request_id"])
     assert (view["products"], view["citations"]) == (original["products"], original["citations"])
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_both_handoffs_publish_the_same_typed_chart_and_file(app, compact):
+    session = orders(app)
+
+    def author(packet):
+        reports = json.loads(packet["messages"][-1]["content"])["results"]
+        refs = {item["kind"]: item["ref"] for item in reports}
+        items = [
+            {"id": "item1", "label": "订单表", "kind": "table", "required": True, "ref": refs["table"]},
+            {"id": "item2", "label": "订单折线", "kind": "chart", "required": True, "ref": refs["chart"],
+             "chart_kind": "line", "block": "b2"},
+            {"id": "item3", "label": "表格 CSV", "kind": "file", "required": True, "ref": refs["table"], "format": "csv"},
+        ]
+        envelope = {"claim": "new", "items": items}
+        if compact:
+            envelope["version"] = 2
+            for item in items:
+                item.pop("id")
+            items[1].pop("block")
+        return final("订单表 [[p1]]。\n\n每日折线 [[p2]]。\n" +
+                     f"<!--handoff:{json.dumps(envelope, ensure_ascii=False)}-->")
+
+    def audit(packet):
+        basis = json.loads(packet["messages"][-1]["content"])
+        assert [item["id"] for item in basis["items"]] == ["item1", "item2", "item3"]
+        assert basis["items"][1]["block"] == "b2" and basis["items"][1]["chart_kind"] == "line"
+        return verdict("b1", "b2", "b3")
+
+    app.transport.steps[:] = [
+        lambda _: tool("trend", "run_analysis", mode="python", inputs=[{"name": "t", "ref": "source:orders:v1"}],
+                       code="f=data('t').groupby('order_date', as_index=False)['amount'].sum(); "
+                            "emit_table('daily', f); emit_chart('trend', table='daily', kind='line', x='order_date', y='amount')"),
+        author, audit,
+    ]
+    state = submit_request(app, session, "给每日订单表、折线与 CSV")
+    answer = request_answer(app, session, state["request_id"])
+    assert state["delivery"] == "full" and purposes(app, session) == AUDITED
+    assert [(item["kind"], item["state"]) for item in answer["items"]] == [
+        ("table", "delivered"), ("chart", "delivered"), ("file", "delivered")]
+    [table, chart] = answer["products"]
+    assert table == answer["items"][2]["ref"] and chart == answer["items"][1]["ref"]
+
+
+def test_compact_handoff_does_not_choose_between_two_chart_references():
+    envelope = {"version": 2, "claim": "new", "items": [
+        {"label": "折线", "kind": "chart", "required": True, "ref": "p1", "chart_kind": "line"}]}
+    text = f"一处说明 [[p1]]。\n\n另一处说明 [[p1]]。\n<!--handoff:{json.dumps(envelope)}-->"
+    candidate, feedback = align_handoff(parse_candidate(text))
+    assert "b1、b2 多处引用 p1" in feedback and "block" not in candidate["items"][0]
 
 
 @pytest.mark.parametrize("long_body_refs", [True, False])

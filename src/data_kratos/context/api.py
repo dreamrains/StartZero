@@ -26,16 +26,24 @@ _RULES = """你是本机的数据分析助手，为用户读取已授权的表�
 - 新业务值、比较、表和图用 run_analysis 计算登记。可并读独立来源详情和方法版本签名；只有错误或改口径时重算。保已核单位，缺值不能推断偏差方向。
 - 用 inspect(kind="answer", ref=...) 读旧答。原样保正文及引用，claim 为 none。改写具体业务内容（含翻译）保原值、口径和产物，零重算，claim 为 new。只导出用 run_analysis(mode="export") 绑定原表和 formats，交文件或失败原因。
 - 用户可裁定且会影响结果的歧义，用 ask_user 默认只问一题，给影响、不同选项和精确 subjects。先做独立项。口径明确直接执行，技术问题自行处理。
-- Markdown 先交结果与口径。表图用回包的 [[p1]] 式 product_ref。图引用放图题或图注旁，写实际依据、适用条件和反证。指定图种必交，主动图按价值，纯表与撤回按最后要求。
-- 单独在最后一行给交接，例如 <!--handoff:{"claim":"new","items":[{"id":"trend","label":"每日订单","kind":"chart","required":true,"block":"b1","ref":"p2","chart_kind":"line"}]}-->。
+- Markdown 先交结果与口径。表图用回包的 [[p1]] 式 product_ref。图引用放图题或图注旁，写实际依据、适用条件和反证。指定图种必交，主动图按价值，纯表与撤回按最后要求。"""
+
+_STANDARD_HANDOFF = """- 单独在最后一行给交接，例如 <!--handoff:{"claim":"new","items":[{"id":"trend","label":"每日订单","kind":"chart","required":true,"block":"b1","ref":"p2","chart_kind":"line"}]}-->。
 - 新写或改写具体业务主张用 claim=new。纯咨询用 none，假设数字仍属咨询。items 按最后有效所求与补充列，撤回项退出。id 唯一，label 具体，required 区分必交与可选。
 - 表、值、摘要、独立文件填精确 ref，kind 沿实际回包。文字填 block，图填 ref、关联 block 和 chart_kind。按空行分块，从 b1 起，代码围栏内不切。文件填 format（csv、xlsx、json、html）。无登记产物填 missing 及原因。
 - 只要文件并要求留空正文时只给末行，例如 <!--handoff:{"claim":"none","items":[{"id":"csv","label":"原表 CSV","kind":"file","required":true,"ref":"p1","format":"csv"}]}-->。
 - 纯咨询保解释正文并交文字项，例如 <!--handoff:{"claim":"none","items":[{"id":"explanation","label":"概念解释","kind":"text","required":true,"block":"b1"}]}-->。"""
 
 
-def system_prompt() -> str:
-    return _RULES
+_COMPACT_HANDOFF = """- 最后一行给交接，例如 <!--handoff:{"version":2,"claim":"new","items":[{"label":"每日订单","kind":"chart","required":true,"ref":"p2","chart_kind":"line"}]}-->。宿主分配项号，items 不填 id。
+- 新写或改写具体业务主张用 claim=new。纯咨询和假设用 none。只列仍有效的所求项，给具体 label 和 required，撤回项退出。
+- kind 表达所求项类型。表、值、摘要、图和文件用确切 ref，图保所求 chart_kind，文件保所求 format。图注唯一引用时可省 block，多处引用需明确关联段。文字项填 block。按空行分块，从 b1 起，代码围栏内不切。
+- 未交项填 missing 和具体原因。只要文件并要求正文留空时只给末行，例如 <!--handoff:{"version":2,"claim":"none","items":[{"label":"原表 CSV","kind":"file","required":true,"ref":"p1","format":"csv"}]}-->。
+- 纯咨询仍写解释正文并提交文字项，例如 <!--handoff:{"version":2,"claim":"none","items":[{"label":"概念解释","kind":"text","required":true,"block":"b1"}]}-->。"""
+
+
+def system_prompt(*, compact_handoff: bool = False) -> str:
+    return _RULES + "\n" + (_COMPACT_HANDOFF if compact_handoff else _STANDARD_HANDOFF)
 
 
 def build_model_view(app, session_id: str, attempt: dict) -> dict:
@@ -184,24 +192,32 @@ def parse_candidate(text: str) -> dict:
             handoff = None
         if own_line or isinstance(handoff, dict):
             claim = handoff.get("claim") if isinstance(handoff, dict) else None
-            items = (_handoff_items(handoff.get("items"))
-                     if isinstance(handoff, dict) and set(handoff) == {"claim", "items"}
-                     and claim in ("new", "none") else None)
+            compact_handoff = (isinstance(handoff, dict) and set(handoff) == {"version", "claim", "items"}
+                               and type(handoff["version"]) is int and handoff["version"] == 2)
+            valid_shape = isinstance(handoff, dict) and (set(handoff) == {"claim", "items"} or compact_handoff)
+            items = (_handoff_items(handoff.get("items"), compact_handoff)
+                     if valid_shape and claim in ("new", "none") else None)
             return {"body": before.rstrip(), "claimed_new": claim if claim in ("new", "none") else None,
-                    "items": items, **({"handoff_error": True} if items is None else {})}
+                    "items": items, **({"handoff_error": True} if items is None else {}),
+                    **({"handoff_version": 2} if compact_handoff and items is not None else {})}
     for token, claim in ((CLAIM_NONE, "none"), (CLAIM_NEW, "new")):
         if body.endswith(token):
             return {"body": body[:-len(token)].rstrip(), "claimed_new": claim, "items": None}
     return {"body": body, "claimed_new": None, "items": None}
 
 
-def _handoff_items(items) -> list[dict] | None:
+def _handoff_items(items, compact_handoff: bool = False) -> list[dict] | None:
     if not isinstance(items, list) or not items:
         return None
     fields = {"id", "label", "kind", "required", "block", "ref", "chart_kind", "format", "missing"}
     ids = set()
-    for item in items:
-        if (not isinstance(item, dict) or set(item) - fields
+    normalized = []
+    for index, item in enumerate(items, 1):
+        if not isinstance(item, dict) or (compact_handoff and "id" in item):
+            return None
+        if compact_handoff:
+            item = {**item, "id": f"item{index}"}
+        if (set(item) - fields
                 or not all(isinstance(value, str) and value.strip()
                            for name, value in item.items() if name != "required")
                 or not item.get("id") or not item.get("label") or item["id"] in ids
@@ -215,7 +231,8 @@ def _handoff_items(items) -> list[dict] | None:
                 or (kind == "text" and "ref" in item)):
             return None
         if "missing" not in item and (kind != "text" and "ref" not in item
-                                      or kind in ("text", "chart") and "block" not in item):
+                                      or (kind == "text" or kind == "chart" and not compact_handoff) and "block" not in item):
             return None
         ids.add(item["id"])
-    return items
+        normalized.append(item)
+    return normalized
