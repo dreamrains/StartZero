@@ -127,7 +127,8 @@ def run(app, attempt: dict) -> dict:
             if reply.ok and not reply.calls and repaired["items"] and not feedback:
                 previous = facts["candidate"].get("input_basis") if reuses_body else None
                 facts["candidate"] = {**repaired, "call_id": call_id, "saved_at": now(),
-                                      "input_basis": author_basis(store, session_id, outgoing, original=previous)}
+                                      "input_basis": author_basis(store, session_id, outgoing, original=previous,
+                                                                  resume=facts.get("resume"))}
             delivery = _seal_and_publish(app, attempt, config)
             if delivery is not None:
                 return delivery
@@ -168,7 +169,7 @@ def run(app, attempt: dict) -> dict:
                 and (citations(candidate["body"]) or marker_values(candidate["body"], RESULT_REFERENCE))):
             feedback = "已有实际分析及正文，尚缺末行交接。"
         facts["candidate"] = {**candidate, "call_id": call_id, "saved_at": now(),
-                              "input_basis": author_basis(store, session_id, outgoing)}
+                              "input_basis": author_basis(store, session_id, outgoing, resume=facts.get("resume"))}
         _save(app, attempt)
         if (feedback and left_after >= max(2, budget["reserve_calls"])
                 and facts["deadline_epoch"] - time() > budget["reserve_time_s"]):

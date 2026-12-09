@@ -601,7 +601,9 @@ def audit_basis(messages) -> dict | None:
         evidence = payload["evidence"]
         if messages[-1]["role"] != "user" or not isinstance(evidence, list):
             return None
+        confirmation = payload.get("confirmation") or {}
         refs = {source["ref"] for source in payload.get("sources", [])}
+        refs.update(confirmation.get("sources", ()))
         pages = set()
         for entry in evidence:
             refs.update(entry.get("sources", ()))
@@ -611,18 +613,21 @@ def audit_basis(messages) -> dict | None:
                 refs.add(entry["ref"])
         if not all(isinstance(ref, str) and ref.startswith(("source:", "result:")) for ref in refs):
             return None
-        card = (payload.get("confirmation") or {}).get("card_id")
+        card = confirmation.get("card_id")
         return {"refs": sorted(refs), "pages": [{"ref": ref, "sha256": digest} for ref, digest in sorted(pages)],
                 **({"card": card} if card else {})}
     except (KeyError, IndexError, TypeError, AttributeError, ValueError):
         return None
 
 
-def author_basis(store, session_id: str, messages, *, original=None) -> dict:
+def author_basis(store, session_id: str, messages, *, original=None, resume=None) -> dict:
     """沿实际发给作者的业务回包登记范围。目录、方法及已扣留回包不计入。"""
     refs = set((original or {}).get("refs", ()))
     pages = {(page["ref"], page["sha256"]) for page in (original or {}).get("pages", ())}
     answers, cards = set(), set()
+    if resume and resume.get("bindings"):
+        refs.update(binding["ref"] for binding in resume["bindings"])
+        cards.add(resume["card_id"])
     for message in messages:
         if message["role"] != "tool":
             continue
@@ -752,8 +757,8 @@ def _stored_author_basis(store, session_id: str, record: dict) -> dict | None:
     calls = facts.get("dispatches") or []
     if request.get("tools") is None and call_id in calls and (index := calls.index(call_id)):
         previous = _stored_request(store, session_id, attempt_id, calls[index - 1], "analysis")
-        original = author_basis(store, session_id, previous.get("messages", []))
-    return author_basis(store, session_id, request["messages"], original=original)
+        original = author_basis(store, session_id, previous.get("messages", []), resume=facts.get("resume"))
+    return author_basis(store, session_id, request["messages"], original=original, resume=facts.get("resume"))
 
 
 def _review_visible(store, session_id: str, record: dict, page_usable) -> bool:
@@ -1221,8 +1226,12 @@ def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
                 message = {**message, "content": redacted}
         elif content.startswith(RESUME_PREFIX):  # 卡上的题目与选项是模型据数据写的
             card = read_card(store, content[len(RESUME_PREFIX):].split(" ", 1)[0])
-            if card and not all(available(binding["ref"]) for binding in card["bindings"]):
-                message = {**message, "content": f"{RESUME_PREFIX}{card['card_id']} 的提问与答复所涉来源已撤销读取，未提供。"}
+            if card:
+                attempt = read_attempt(store, row["attempt_id"])
+                resume = ((attempt or {}).get("facts") or {}).get("resume") or {}
+                adopted = resume.get("bindings", []) if resume.get("card_id") == card["card_id"] else []
+                if not all(available(binding["ref"]) for binding in (*card["bindings"], *adopted)):
+                    message = {**message, "content": f"{RESUME_PREFIX}{card['card_id']} 的提问与答复所涉来源已撤销读取，未提供。"}
         view.append({**row, "message": {key: value for key, value in message.items() if key in MESSAGE_KEYS}})
     return view
 

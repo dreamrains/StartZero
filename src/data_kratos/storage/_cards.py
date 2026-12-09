@@ -94,7 +94,10 @@ def resume_at_claim(conn, attempt: dict, started_at: float) -> str | None:
     expected = "superseded" if resume["kind"] == "superseded" else "answered"
     if not card or card["state"] != expected:
         return "attempt_not_awaiting"
-    bindings = resume.get("bindings") or json.loads(card["bindings"])
+    original = json.loads(card["bindings"])
+    if expected == "superseded" and _binding_problem(conn, attempt["session_id"], original) == "revoked":
+        return "revoked"
+    bindings = resume.get("bindings") or original
     problem = _binding_problem(conn, attempt["session_id"], bindings)
     if not problem:
         facts["deadline_epoch"] = started_at + json.loads(card["frozen"])["remaining_seconds"]

@@ -366,6 +366,19 @@ def test_version_change_invalidates_the_old_card_until_the_user_adopts_the_new_v
     sent = len(app.transport.sent)
     late = answer_confirmation(app, session, card_id, BOTH, adopt_current=True)
     assert late == done and len(app.transport.sent) == sent, "旧卡再提交只读回已存状态"
+
+    assert read_attempt(app.store, done["attempt_id"])["facts"]["resume"]["bindings"][0]["ref"] == "source:ledger:v2"
+    revoke_source(app, session, "source:ledger:v2")
+
+    def unrelated(wire):
+        [confirmation] = [message["content"] for message in wire["messages"]
+                          if message["role"] == "user" and message["content"].startswith("[确认答复]")]
+        assert "已撤销读取" in confirmation and "source:ledger:v2" not in confirmation
+        return final("已切换到独立话题。<!--claims:none-->")
+
+    app.transport.steps[:] = [unrelated]
+    separate = submit_request(app, session, "独立说说什么是净额。")
+    assert (separate["state"], separate["calls"], separate["review"]) == ("committed", 1, "none")
     with pytest.raises(Conflict):
         answer_confirmation(app, session, card_id, COUPON, adopt_current=True)
     assert cancel_attempt(app, waiting["attempt_id"])["applied"] is False
@@ -425,7 +438,8 @@ def test_explicitly_fixed_source_keeps_the_original_attempt_when_current_version
         "analysis", "analysis", "analysis", "review"]
 
 
-def test_explicit_current_version_restart_is_atomic_and_rechecks_the_adopted_version(app, monkeypatch):
+@pytest.mark.parametrize("invalidated", ["source_version_changed", "revoked"])
+def test_explicit_current_version_restart_is_atomic_and_rechecks_the_adopted_version(app, monkeypatch, invalidated):
     session, waiting = waiting_for(app)
     card_id, request_id = waiting["card_id"], waiting["request_id"]
     replace_source_version(app, session, "ledger", "ledger.csv", LEDGER_V2)
@@ -452,7 +466,10 @@ def test_explicit_current_version_restart_is_atomic_and_rechecks_the_adopted_ver
     assert queued["facts"]["resume"]["bindings"][0]["ref"] == "source:ledger:v2"
     assert list_model_calls(app.store, session, request_id) == before
 
-    replace_source_version(app, session, "ledger", "ledger.csv", LEDGER_V2.replace(b"200", b"300"))
+    if invalidated == "source_version_changed":
+        replace_source_version(app, session, "ledger", "ledger.csv", LEDGER_V2.replace(b"200", b"300"))
+    else:
+        revoke_source(app, session, "source:ledger:v1")
     reopened = create_app(app.store.root, app.config_dir, transport=app.transport)
     runtime.recover_pending_resumes(reopened)
     for _ in range(200):
@@ -461,7 +478,7 @@ def test_explicit_current_version_restart_is_atomic_and_rechecks_the_adopted_ver
             break
         time.sleep(.04)
     assert (state["state"], state["stop_reason"], state["attempt_id"]) == (
-        "stopped", "source_version_changed", queued["attempt_id"])
+        "stopped", invalidated, queued["attempt_id"])
     assert list_model_calls(app.store, session, request_id) == before
     repeated = resume_confirmation(reopened, session, card_id, BOTH, adopt_current=True)
     assert repeated == state
