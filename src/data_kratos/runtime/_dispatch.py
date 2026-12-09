@@ -46,7 +46,7 @@ def _input_segments(request: ModelRequest, capacity: dict) -> dict:
     return segments
 
 
-def send(app, attempt: dict, request: ModelRequest, config: ResolvedConfig, capacity: dict, clock, validate):
+def send(app, attempt: dict, request: ModelRequest, config: ResolvedConfig, capacity: dict, clock, validate, *, revisions=()):
     store, facts = app.store, attempt["facts"]
     session_id, attempt_id, request_id = (attempt[key] for key in ("session_id", "attempt_id", "request_id"))
     call_id = new_id("call")
@@ -72,12 +72,15 @@ def send(app, attempt: dict, request: ModelRequest, config: ResolvedConfig, capa
             dispatched_facts = {**facts, "dispatches": [*facts["dispatches"], call_id]}
             if is_review:
                 dispatched_facts["review"] = {"state": "running", "call_id": call_id}
+            if revisions:
+                dispatched_facts["revisions"] = [*(facts.get("revisions") or []), *[
+                    {"input_id": item["input_id"], "text": item["text"], "call_id": call_id} for item in revisions]]
             register({"call_id": call_id, "session_id": session_id, "attempt_id": attempt_id,
                       "request_id": request_id, "purpose": request.purpose, "step": used + 1,
                       "config_version": config.config_version, "credential_version": config.credential_version,
                       "wire": {**wire.as_dict(), "segments": _input_segments(request, capacity)},
                       "request_sha": request_sha, "capacity": capacity,
-                      "started_at": now()}, dispatched_facts)
+                      "started_at": now()}, dispatched_facts, revisions)
             check(app, attempt, left, clock)
             try:
                 write()

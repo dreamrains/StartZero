@@ -48,6 +48,7 @@ candidate 中带 result 的审查项是作者用精确引用独立交付的表�
 分组计数只支持总差对应哪些组。如果正文把组别差值写成已证实的业务原因（例如依据两期笔数断言「下降由该渠道造成」），保留实际分组差值，并在同一处写明证据能否确定原因。
 confirmation 若给出，是宿主本轮向用户发出的确认卡及用户的答复，它确定本次请求采用的口径，与原问同等有效：
 口径与用户答复一致的陈述按已确认处理，不要因为原问本身没有写明而改弱或列为缺项；它不是数据证据，数值仍须有证据支持。
+revisions 若给出，是已送入本轮分析的用户补充原话，按顺序核对最后仍有效的所求与口径。
 
 missing 只记录原问或最后有效修订所求、应用本次裁决后仍未交付的部分。即使保留了部分结果，或 limit 的 text 已说明缺口，实际未交付的所求仍须列明。仅收窄表述且所求均已交付时没有缺项。
 逐条区分未交付的目标与它的原因状态。已核原因随该缺口说明，无法确认时写「原因未知」。用户只要求如实说明数据范围或限制时，明确披露原因未知已经交付这项说明，不能再把原因说明列为未交付。只有用户明确要求查明原因、裁决后仍不能确定时，才把查明原因列为所求缺项。
@@ -462,6 +463,7 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
         execution_details.append(details)
     basis = {"question": attempt["question"], "candidate": candidate, "evidence": evidence, "citations": numbers,
              "items": prepared["items"], "claim": (attempt["facts"].get("candidate") or {}).get("claimed_new"),
+             **({"revisions": attempt["facts"]["revisions"]} if attempt["facts"].get("revisions") else {}),
              **({"sources": summaries} if summaries else {}),
              **({"executions": execution_details} if execution_details else {}),
              **({"parameter_rejections": attempt["facts"]["parameter_rejections"]}

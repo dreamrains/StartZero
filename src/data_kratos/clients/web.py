@@ -19,10 +19,13 @@ from data_kratos.read.api import (file_page, pending_card, personal_file_list, p
                                   projects, read_answer, read_run, request_answer, result_file, result_view,
                                   session_answers, session_events, session_files, session_sources, session_turns, sessions,
                                   source_detail)
-from data_kratos.runtime.api import (assign_project, cancel_attempt, confirm_source_description, create_project,
+from data_kratos.runtime.api import (add_run_input, assign_project, cancel_attempt, cancel_session_attempt,
+                                      confirm_source_description, create_project, edit_queued_request,
                                       get_settings_status, introduce_source, open_session, remove_source_binding,
-                                      recover_pending_resumes, request_state, resume_confirmation, revoke_source, select_source_sheet, session_unanswered,
-                                      revoke_personal_version, start_request, start_source_import, test_and_save_settings)
+                                      prioritize_request, recover_pending_resumes, request_state, resume_confirmation,
+                                      revoke_source, select_source_sheet, session_unanswered,
+                                      revoke_personal_version, start_request, start_source_import, take_run_input,
+                                      test_and_save_settings)
 
 _ERROR_STATUS = {Conflict: 409, Denied: 403, Invalid: 400, Unavailable: 404, Missing: 404, ExportFailed: 500}
 _ACCESS_DENIED = (403, {"error": "access_denied", "detail": "请从当前本机启动入口进入。"}, {})
@@ -102,6 +105,16 @@ class Web:
                  lambda m, q, b: _card_answer(app, m, b))
         self._on("GET", "/api/requests/{request_id}/answer", lambda m, q, b: _answer(app, q, m["request_id"]))
         self._on("GET", "/api/runs/{attempt_id}", lambda m, q, b: read_run(app, m["attempt_id"]))
+        self._on("POST", "/api/sessions/{session_id}/runs/{attempt_id}/inputs",
+                 lambda m, q, b: _run_input(app, m, json_body(b)))
+        self._on("POST", "/api/sessions/{session_id}/runs/{attempt_id}/inputs/{input_id}/retrieve",
+                 lambda m, q, b: take_run_input(app, m["session_id"], m["attempt_id"], m["input_id"]))
+        self._on("POST", "/api/sessions/{session_id}/runs/{attempt_id}/edit",
+                 lambda m, q, b: _edit_run(app, m, json_body(b)))
+        self._on("POST", "/api/sessions/{session_id}/runs/{attempt_id}/priority",
+                 lambda m, q, b: prioritize_request(app, m["session_id"], m["attempt_id"], json_body(b).get("command_id")))
+        self._on("POST", "/api/sessions/{session_id}/runs/{attempt_id}/cancel",
+                 lambda m, q, b: cancel_session_attempt(app, m["session_id"], m["attempt_id"]))
         self._on("POST", "/api/attempts/{attempt_id}/cancel", lambda m, q, b: cancel_attempt(app, m["attempt_id"]))
         self._on("GET", "/api/sessions/{session_id}/answers",
                  lambda m, q, b: session_answers(app, m["session_id"]))
@@ -137,7 +150,17 @@ class Web:
 
     def listen(self, port: int = 0):
         server = _Server(self, port)
+        recover_pending_resumes(self.app)
         return server, server.server_address[1]
+
+
+def _run_input(app, route: dict, payload: dict):
+    return add_run_input(app, route["session_id"], route["attempt_id"], payload.get("input_id"), payload.get("text"))
+
+
+def _edit_run(app, route: dict, payload: dict):
+    return edit_queued_request(app, route["session_id"], route["attempt_id"],
+                               payload.get("expected_question"), payload.get("question"))
 
 
 def _limit(query: dict) -> int | None:
@@ -370,7 +393,6 @@ def serve(app, port: int, *, open_browser: bool = False) -> int:
     except (OSError, OverflowError) as error:
         print(f"无法监听本机回环端口 {port}：{error}", file=sys.stderr, flush=True)
         return 1
-    recover_pending_resumes(app)
     address = server.entry_url()
     print(f"data_kratos 已启动：{address}（数据目录 {app.store.root}）", flush=True)
     if sys.stdin.isatty():

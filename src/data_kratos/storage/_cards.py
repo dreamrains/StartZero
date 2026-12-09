@@ -77,38 +77,24 @@ def answer_card(store: Store, card_id: str, reply: dict) -> dict:
         facts["resume"] = {"card_id": card_id, "questions": json.loads(row["questions"]), "reply": reply, "kind": "resume"}
         conn.execute("UPDATE attempts SET state = 'queued', finished_at = NULL, facts = ? WHERE attempt_id = ?",
                      [_engine.canonical(facts), row["attempt_id"]])
+        _engine.enqueue(conn, row["attempt_id"])
     return {"state": "answered", "applied": True}
 
 
-def pending_resumes(store: Store) -> list[str]:
-    with store._read() as conn:
-        return [row["attempt_id"] for row in conn.execute(
-            "SELECT attempt_id FROM attempts WHERE state = 'queued' "
-            "AND json_extract(facts, '$.resume_pending') = 1 ORDER BY rowid"
-        )]
-
-
-def claim_resume(store: Store, attempt_id: str, started_at: float) -> str:
-    """Claim an accepted card once and check its bindings before starting the clock."""
-    with store._write() as conn:
-        attempt = conn.execute("SELECT session_id,state,facts FROM attempts WHERE attempt_id = ?", (attempt_id,)).fetchone()
-        if not attempt or attempt["state"] != "queued":
-            return "unavailable"
-        facts = json.loads(attempt["facts"])
-        if not facts.pop("resume_pending", False):
-            return "unavailable"
-        card = conn.execute("SELECT state,bindings,frozen FROM cards WHERE card_id = ?", (facts["resume"]["card_id"],)).fetchone()
-        if not card or card["state"] != "answered":
-            problem = "attempt_not_awaiting"
-        else:
-            problem = _binding_problem(conn, attempt["session_id"], json.loads(card["bindings"]))
-        if problem:
-            conn.execute("UPDATE attempts SET state = 'stopped', stop_reason = ?, finished_at = ?, facts = ? WHERE attempt_id = ?",
-                         (problem, _engine.now(), _engine.canonical(facts), attempt_id))
-            return problem
+def resume_at_claim(conn, attempt: dict, started_at: float) -> str | None:
+    """复核已答卡的绑定，并从实际领取时刻恢复冻结的时间余量。"""
+    facts = attempt["facts"]
+    if not facts.pop("resume_pending", False):
+        if "resume_seconds" in facts:
+            facts["deadline_epoch"] = started_at + facts.pop("resume_seconds")
+        return None
+    card = conn.execute("SELECT state,bindings,frozen FROM cards WHERE card_id = ?", (facts["resume"]["card_id"],)).fetchone()
+    if not card or card["state"] != "answered":
+        return "attempt_not_awaiting"
+    problem = _binding_problem(conn, attempt["session_id"], json.loads(card["bindings"]))
+    if not problem:
         facts["deadline_epoch"] = started_at + json.loads(card["frozen"])["remaining_seconds"]
-        conn.execute("UPDATE attempts SET facts = ? WHERE attempt_id = ?", (_engine.canonical(facts), attempt_id))
-        return "claimed"
+    return problem
 
 
 def supersede_card(store: Store, card_id: str, reply: dict) -> dict:

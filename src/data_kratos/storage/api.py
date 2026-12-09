@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _files, _projects, _relocation, _run, _sources
+from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _files, _inputs, _projects, _relocation, _run, _sources
 from data_kratos.storage._engine import Store
 
 __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_request", "read_request",
@@ -19,13 +19,16 @@ __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_
            "bound_source", "bind_source", "remove_binding", "revoke_file_version",
            "register_execution_result", "read_execution", "read_result", "list_attempt_results",
            "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
+           "session_run_lock", "unfinished_run_sessions", "settle_interrupted_runs", "claim_queued_run",
+           "write_run_input", "retrieve_run_input", "run_inputs", "seal_draft",
+           "queued_run_ids", "edit_queued_run", "prioritize_queued_run",
            "append_history", "read_history", "append_event", "read_events",
            "model_dispatch", "finish_model_call", "session_revocation_count",
            "list_model_calls", "count_model_calls", "read_model_request_sha",
            "commit_answer", "read_answer", "read_request_answer", "list_session_answers", "answers_using_results",
            "record_legacy_file_review", "read_legacy_file_reviews",
            "write_card", "read_card", "find_card", "session_cards", "answer_card", "supersede_card",
-           "cancel_card", "pending_resumes", "claim_resume"]
+           "cancel_card"]
 
 write_source_version = _sources.write_source_version
 relocate = _relocation.relocate
@@ -62,11 +65,23 @@ read_execution = _evidence.read_execution
 read_result = _evidence.read_result
 list_attempt_results = _evidence.list_attempt_results
 write_attempt = _run.write_attempt
+write_request = _run.write_request
 open_attempt = _run.open_attempt
 read_attempt = _run.read_attempt
 read_attempt_state = _run.read_attempt_state
 update_attempt = _run.update_attempt
 request_attempts = _run.request_attempts
+session_run_lock = _run.session_run_lock
+unfinished_run_sessions = _run.unfinished_run_sessions
+settle_interrupted_runs = _run.settle_interrupted_runs
+claim_queued_run = _run.claim_queued_run
+write_run_input = _inputs.write_run_input
+retrieve_run_input = _inputs.retrieve_run_input
+run_inputs = _inputs.run_inputs
+seal_draft = _run.seal_draft
+queued_run_ids = _run.queued_run_ids
+edit_queued_run = _run.edit_queued_run
+prioritize_queued_run = _run.prioritize_queued_run
 append_history = _run.append_history
 read_history = _run.read_history
 append_event = _run.append_event
@@ -91,8 +106,6 @@ session_cards = _cards.session_cards
 answer_card = _cards.answer_card
 supersede_card = _cards.supersede_card
 cancel_card = _cards.cancel_card
-pending_resumes = _cards.pending_resumes
-claim_resume = _cards.claim_resume
 
 
 def count_sessions(store: Store) -> int:
@@ -119,18 +132,6 @@ def list_sessions(store: Store) -> list[dict]:
                FROM sessions s LEFT JOIN session_projects p USING(session_id) ORDER BY s.rowid DESC"""
         ).fetchall()
     return [dict(row) for row in rows]
-
-
-def write_request(store: Store, session_id: str, request_id: str, question: str,
-                  attachments: list[dict]) -> str:
-    """登记用户目标。同身份重送不重复写；同身份异输入明确冲突。"""
-    payload = {"question": question, "attachments": attachments}
-    digest = _engine.digest_of({"session_id": session_id, **payload})
-    with store._write() as conn:
-        return _engine.claim(conn, "requests", "request_id", digest, {
-            "request_id": request_id, "session_id": session_id, "digest": digest,
-            "payload": _engine.canonical(payload), "created_at": _engine.now(),
-        })
 
 
 def read_request(store: Store, request_id: str) -> dict | None:

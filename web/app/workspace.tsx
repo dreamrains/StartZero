@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, enter, type PersonalFile, type Project, type Session, type Settings, type Source } from "./api";
-import { ConversationView, useConversation } from "./conversation";
-import { DataSpace, SettingsPanel, SourcesPanel, UploadPanel, type Language, type Theme } from "./panels";
+import { ConversationView, isRunning, stageLabel, useConversation } from "./conversation";
+import { DataSpace, SettingsPanel, SourcesPanel, UploadPanel, type Language, type SendMode, type Theme } from "./panels";
 import { ProjectPanel, SessionList } from "./projects";
 import { Icon, IconButton, type Translate } from "./ui";
 
@@ -16,6 +16,7 @@ type Panel =
 const selectionKey = "kratos.session";
 const themeKey = "kratos.theme";
 const languageKey = "kratos.language";
+const sendModeKey = "kratos.send-mode";
 
 function remembered(key: string) {
   try { return localStorage.getItem(key); }
@@ -50,12 +51,14 @@ export function Workspace() {
   const [collapsed, setCollapsed] = useState(false);
   const [theme, setTheme] = useState<Theme>("system");
   const [language, setLanguage] = useState<Language>("system");
+  const [sendMode, setSendMode] = useState<SendMode>("supplement");
   const [locale, setLocale] = useState("zh");
   const thread = useRef<HTMLDivElement>(null);
   const targetAnswer = useRef("");
   const initializedThread = useRef("");
   const opening = useRef<Promise<string> | null>(null);
   const introduction = useRef<{ command: string; session: string } | null>(null);
+  const pendingInput = useRef<{ id: string; session: string; attempt: string; text: string } | null>(null);
   const t: Translate = (zh, en) => locale === "zh" ? zh : en;
   const failure = useCallback((error: unknown) => {
     if (error instanceof ApiError && error.code === "access_denied") {
@@ -67,6 +70,7 @@ export function Workspace() {
     setNotice((error as Error).message);
   }, []);
   const conversation = useConversation(connection === "connected" || connection === "offline" ? session : "", version, failure);
+  const activeTurn = conversation?.turns.find(turn => isRunning(turn) && turn.state !== "queued");
   const refresh = useCallback(() => setVersion(value => value + 1), []);
 
   const connect = useCallback(async () => {
@@ -91,6 +95,7 @@ export function Workspace() {
     if (storedTheme === "light" || storedTheme === "dark") setTheme(storedTheme);
     const storedLanguage = remembered(languageKey);
     if (storedLanguage === "zh" || storedLanguage === "en") setLanguage(storedLanguage);
+    if (remembered(sendModeKey) === "queue") setSendMode("queue");
     const reenter = () => {
       if (!new URLSearchParams(location.hash.slice(1)).has("entry")) return;
       setConnection("starting");
@@ -183,6 +188,22 @@ export function Workspace() {
     if (submitting || !draft.trim() || connection !== "connected" || !settings?.configured) return;
     setSubmitting(true);
     setNotice("");
+    const previous = pendingInput.current;
+    const retry = previous?.session === session && previous.text === draft ? previous : null;
+    if (retry || (sendMode === "supplement" && activeTurn)) {
+      const input = retry || { id: crypto.randomUUID(), session, attempt: activeTurn!.attempt_id, text: draft };
+      pendingInput.current = input;
+      try {
+        await api.supplement(input.session, input.attempt, input.id, input.text);
+        pendingInput.current = null;
+        setDraft(currentDraft => currentDraft === input.text ? "" : currentDraft);
+        refresh();
+      } catch (error) {
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500) pendingInput.current = null;
+        failure(error);
+      } finally { setSubmitting(false); }
+      return;
+    }
     const requestId = `req_${crypto.randomUUID()}`;
     performance.mark(`startzero:${requestId}:click`);
     try {
@@ -233,6 +254,10 @@ export function Workspace() {
   const disabled = connection !== "connected" || !settings?.configured || submitting || !draft.trim();
   const sessionRows = sessions.filter(item => (item.title || title).toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const close = () => setPanel(undefined);
+  function changeSendMode(mode: SendMode) {
+    setSendMode(mode);
+    remember(sendModeKey, mode);
+  }
 
   return <main className={`sk-app sk-scope${collapsed ? " is-collapsed" : ""}`}>
     <nav className="sk-rail" aria-label={t("主导航", "Main navigation")}>
@@ -298,7 +323,8 @@ export function Workspace() {
               <Icon name="paperclip" />{t(`${sources.length} 个来源`, `${sources.length} sources`)}</button>}
           </header>
           <div className="sk-scroll" id="turns" ref={thread}><div className={`sk-col${conversation?.turns.length ? "" : " sk-empty"}`}>
-            {conversation?.turns.length ? <ConversationView data={conversation} t={t} refresh={refresh} failure={failure} /> :
+            {conversation?.turns.length ? <ConversationView data={conversation} t={t} refresh={refresh} failure={failure}
+              onRetrieve={text => setDraft(currentDraft => currentDraft ? `${currentDraft}\n${text}` : text)} /> :
               <><div className="sk-empty__mark"><Icon name="logo" /></div><h1 className="sk-empty__title">{t("今天想分析什么？", "What would you like to analyze?")}</h1>
                 <div className="sk-suggest">
                   <button className="sk-suggest__btn" onClick={() => void addFile()}><Icon name="upload" />{t("上传文件", "Upload file")}</button>
@@ -324,6 +350,17 @@ export function Workspace() {
                   {sources.slice(0, 4).map(source => <button type="button" className="sk-chip sk-chip--btn" key={source.ref}
                     onClick={() => setPanel({ kind: "sources", session, ref: source.ref })}>
                     <Icon name={source.readable ? "paperclip" : "lock"} />{source.name} v{source.version}</button>)}
+                  {activeTurn && <>
+                    <button type="button" className="sk-chip sk-chip--btn"
+                      onClick={() => document.getElementById(activeTurn.attempt_id)?.scrollIntoView({ block: "nearest" })}>
+                      <Icon name="activity" />{stageLabel(activeTurn.stage, t)}
+                    </button>
+                    <select className="sk-input" aria-label={t("发送方式", "Send mode")} value={sendMode}
+                      onChange={event => changeSendMode(event.target.value as SendMode)}>
+                      <option value="supplement">{t("补充当前分析", "Supplement current analysis")}</option>
+                      <option value="queue">{t("排到下一轮", "Queue for next turn")}</option>
+                    </select>
+                  </>}
                   <span className="sk-spacer" /><button id="send" className={`sk-send${disabled ? " is-off" : ""}`}
                     disabled={disabled} aria-label={t("发送", "Send")}><Icon name="up" /></button>
                 </div>
@@ -335,6 +372,7 @@ export function Workspace() {
     </section>
     {panel?.kind === "settings" && <SettingsPanel close={close} t={t} settings={settings} onSaved={setSettings}
       language={language} theme={theme}
+      sendMode={sendMode} setSendMode={changeSendMode}
       setLanguage={value => { setLanguage(value); remember(languageKey, value); }}
       setTheme={value => { setTheme(value); remember(themeKey, value); }} />}
     {panel?.kind === "project" && <ProjectPanel close={close} t={t} projects={projects}

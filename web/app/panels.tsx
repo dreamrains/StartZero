@@ -4,13 +4,16 @@ import { DataTable, Icon, Modal, scalar, type Translate } from "./ui";
 
 export type Theme = "system" | "light" | "dark";
 export type Language = "system" | "zh" | "en";
+export type SendMode = "supplement" | "queue";
 type PanelProps = { close: () => void; t: Translate };
 const fileTypes = ".csv,.tsv,.txt,.xlsx,.xlsm,.json,.jsonl,.ndjson,.md";
 
-export function SettingsPanel({ close, t, settings, onSaved, theme, setTheme, language, setLanguage }: PanelProps & {
+export function SettingsPanel({ close, t, settings, onSaved, theme, setTheme, language, setLanguage,
+  sendMode, setSendMode }: PanelProps & {
   settings?: Settings; onSaved: (settings: Settings) => void;
   theme: Theme; setTheme: (theme: Theme) => void;
   language: Language; setLanguage: (language: Language) => void;
+  sendMode: SendMode; setSendMode: (mode: SendMode) => void;
 }) {
   const [section, setSection] = useState("appearance");
   const [busy, setBusy] = useState(false);
@@ -53,6 +56,12 @@ export function SettingsPanel({ close, t, settings, onSaved, theme, setTheme, la
             <select className="sk-input" aria-label={t("界面语言", "Display language")} value={language} onChange={event => setLanguage(event.target.value as Language)}>
               <option value="system">{t("跟随浏览器", "Browser preference")}</option>
               <option value="zh">简体中文</option><option value="en">English</option>
+            </select>
+          </label>
+          <label className="sz-field">{t("运行中发送动作", "Send action during a run")}
+            <select className="sk-input" value={sendMode} onChange={event => setSendMode(event.target.value as SendMode)}>
+              <option value="supplement">{t("补充当前分析", "Supplement current analysis")}</option>
+              <option value="queue">{t("排到下一轮", "Queue for next turn")}</option>
             </select>
           </label>
         </>}

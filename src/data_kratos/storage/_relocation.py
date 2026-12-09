@@ -142,6 +142,7 @@ def relocate(store, destination: Path, operation: str) -> dict:
             return dict(published)
         if lock.execute("SELECT 1 FROM attempts WHERE state IN ('queued','running','drafted','committing') LIMIT 1").fetchone():
             raise Conflict("有尚未结算的请求，请等当前运行结束")
+        run_locks = _lock_inventory(origin, lock)
         marker = _prepare_target(origin, destination, operation)
         required = measure_root(origin)
         if shutil.disk_usage(destination).free < required:
@@ -177,7 +178,8 @@ def relocate(store, destination: Path, operation: str) -> dict:
             baseline = _logical_sha(snapshot)
         temporary.replace(final)
         _publish_marker(marker, {"operation": operation, "origin": str(origin), "target": str(destination), "ready": True,
-                                 "artifacts": copied, "snapshot_sha256": _checksum(final), "origin_logical_sha256": baseline})
+                                 "artifacts": copied, "run_locks": run_locks,
+                                 "snapshot_sha256": _checksum(final), "origin_logical_sha256": baseline})
         lock.execute("INSERT INTO relocation_redirect VALUES (1, ?, ?)", (operation, str(destination)))
     require_activated_target(destination)
     return {"operation": operation, "target": str(destination)}
@@ -238,7 +240,7 @@ def cleanup_old_copy(store, expected: Path) -> dict:
             if current != set(marker["artifacts"]):
                 raise Conflict("旧副本中的原件在搬迁后已有更改")
             for file in allowed:
-                if file.parent != origin and _checksum(file) != file.name:
+                if file.relative_to(origin).as_posix() in current and _checksum(file) != file.name:
                     raise Corrupt(f"旧副本原件摘要不符：{file.name[:12]}")
             _publish_marker(state, {**marker, "cleanup_started": True})
             origin.rename(quarantine)
@@ -254,6 +256,9 @@ def cleanup_old_copy(store, expected: Path) -> dict:
                 for folder in artifacts.iterdir():
                     folder.rmdir()
                 artifacts.rmdir()
+            lock_dir = quarantine / _engine.RUN_LOCK_DIRECTORY
+            if lock_dir.exists():
+                lock_dir.rmdir()
             quarantine.rmdir()
         _publish_marker(state, {**marker, "cleaned": True})
         return {"path": str(origin), "cleaned": True}
@@ -269,8 +274,28 @@ def _cleanup_members(root: Path, marker: dict) -> list[Path]:
                 if folder.relative_to(root).as_posix() not in allowed_dirs or not folder.is_dir() or folder.resolve() != folder:
                     raise Conflict("旧副本包含其他目录")
                 files.extend(folder.iterdir())
+        elif item.name == _engine.RUN_LOCK_DIRECTORY and item.is_dir() and item.resolve() == item:
+            for file in item.iterdir():
+                relative = file.relative_to(root).as_posix()
+                if relative not in marker.get("run_locks", ()) or not _empty_native_file(file):
+                    raise Conflict("旧副本包含未登记的运行锁文件")
+                names.add(relative)
+                files.append(file)
         else:
             files.append(item)
     if any(file.relative_to(root).as_posix() not in names or file.resolve() != file or not file.is_file() for file in files):
         raise Conflict("旧副本包含其他文件")
     return files
+
+
+def _lock_inventory(root: Path, conn) -> list[str]:
+    directory = root / _engine.RUN_LOCK_DIRECTORY
+    if not directory.is_dir() or directory.resolve() != directory:
+        return []
+    known = {_engine.session_lock_name(row["session_id"]) for row in conn.execute("SELECT session_id FROM sessions")}
+    return sorted(file.relative_to(root).as_posix() for file in directory.iterdir()
+                  if file.name in known and _empty_native_file(file))
+
+
+def _empty_native_file(path: Path) -> bool:
+    return path.resolve() == path and path.is_file() and path.stat().st_size == 0

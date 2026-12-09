@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 from contextlib import contextmanager
+from time import sleep
 
-from data_kratos.storage import _engine
+from data_kratos.contracts.errors import Conflict, Denied, Unavailable
+from data_kratos.storage import _cards, _engine, _inputs
 from data_kratos.storage._engine import Store
 
 _ATTEMPT_JSON = ("attachments", "budget", "facts")
@@ -17,19 +21,181 @@ _ATTEMPT_COLUMNS = ("attempt_id", "session_id", "request_id", "number", "state",
 def write_attempt(store: Store, attempt: dict) -> str:
     columns = dict(zip(_ATTEMPT_COLUMNS, _values(attempt)))
     with store._write() as conn:
-        return _engine.claim(conn, "attempts", "attempt_id", columns["digest"], columns)
+        outcome = _engine.claim(conn, "attempts", "attempt_id", columns["digest"], columns)
+        if outcome == "applied" and attempt["state"] == "queued":
+            _enqueue_attempt(conn, attempt)
+        return outcome
 
 
 def open_attempt(store: Store, attempt: dict) -> str:
-    """请求的首个尝试唯一领取：同一请求已有尝试时返回 ``exists`` 且不写，调用方读回已有尝试。"""
+    """原问、首个尝试与队列位置在同一事务受理。"""
+    request_id = attempt["request_id"]
     with store._write() as conn:
-        row = conn.execute("SELECT attempt_id FROM attempts WHERE request_id = ?",
-                           [attempt["request_id"]]).fetchone()
+        _write_request(conn, attempt["session_id"], request_id, attempt["question"], attempt["attachments"],
+                       attempt["created_at"])
+        row = conn.execute("SELECT attempt_id FROM attempts WHERE request_id = ?", (request_id,)).fetchone()
         if row is not None:
             return "exists"
         conn.execute(f"INSERT INTO attempts ({', '.join(_ATTEMPT_COLUMNS)}) VALUES ({', '.join('?' * len(_ATTEMPT_COLUMNS))})",
                      _values(attempt))
+        _enqueue_attempt(conn, attempt)
     return "applied"
+
+
+def write_request(store: Store, session_id: str, request_id: str, question: str, attachments: list[dict]) -> str:
+    with store._write() as conn:
+        return _write_request(conn, session_id, request_id, question, attachments, _engine.now())
+
+
+def _write_request(conn, session_id, request_id, question, attachments, created_at) -> str:
+    payload = {"question": question, "attachments": attachments}
+    digest = _engine.digest_of({"session_id": session_id, **payload})
+    return _engine.claim(conn, "requests", "request_id", digest,
+                         {"request_id": request_id, "session_id": session_id, "digest": digest,
+                          "payload": _engine.canonical(payload), "created_at": created_at})
+
+
+def _enqueue_attempt(conn, attempt: dict) -> None:
+    _engine.enqueue(conn, attempt["attempt_id"])
+    _append_event(conn, attempt["session_id"], attempt["attempt_id"], "progress", {"stage": "queued"})
+
+
+@contextmanager
+def session_run_lock(store: Store, session_id: str):
+    """会话运行的本机进程锁。进程退出时释放，持锁者才能结算中断的尝试。"""
+    directory = store.root / _engine.RUN_LOCK_DIRECTORY
+    directory.mkdir(exist_ok=True)
+    path = directory / _engine.session_lock_name(session_id)
+    if path.resolve() != path:
+        raise Denied("invalid_run_lock", "运行锁的位置不在本机数据目录内")
+    with path.open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as error:
+                    if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                        raise
+                    sleep(0.05)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def unfinished_run_sessions(store: Store) -> list[str]:
+    with store._read() as conn:
+        return [row["session_id"] for row in conn.execute(
+            "SELECT DISTINCT session_id FROM attempts WHERE state IN ('queued','running','drafted','committing')"
+        )]
+
+
+def settle_interrupted_runs(store: Store, session_id: str) -> None:
+    """新运行属主只结算已中断的领取，保留原调用及该调用未知的效果。"""
+    with store._write() as conn:
+        interrupted = conn.execute(
+            """SELECT a.attempt_id, a.facts,
+                      EXISTS(SELECT 1 FROM model_calls c
+                             WHERE c.attempt_id=a.attempt_id AND c.termination='in_flight') AS sent
+               FROM attempts a WHERE a.session_id=? AND a.state IN ('running','drafted','committing')""",
+            (session_id,),
+        ).fetchall()
+        for row in interrupted:
+            facts = json.loads(row["facts"])
+            reason = "effect_unknown" if row["sent"] or facts.get("computing") or facts.get("exporting") else "interrupted"
+            _finish_run(conn, session_id, row["attempt_id"], reason, facts)
+
+
+def claim_queued_run(store: Store, session_id: str, started_at: float) -> dict | None:
+    """在队列顺序内领取一个尝试。已答卡在同一事务复核并恢复余量。"""
+    with store._write() as conn:
+        row = _queued(conn, session_id, limit=1).fetchone()
+        if row is None:
+            return None
+        attempt = _attempt(row)
+        attempt_id, facts = attempt["attempt_id"], attempt["facts"]
+        conn.execute("DELETE FROM run_queue WHERE attempt_id=?", (attempt_id,))
+        problem = _cards.resume_at_claim(conn, attempt, started_at)
+        if problem:
+            _finish_run(conn, session_id, attempt_id, problem, facts)
+            return {**attempt, "state": "stopped", "stop_reason": problem}
+        conn.execute("UPDATE attempts SET state='running', facts=? WHERE attempt_id=?",
+                     (_engine.canonical(facts), attempt_id))
+        return {**attempt, "state": "running"}
+
+
+def _queued(conn, session_id: str, limit: int = -1):
+    return conn.execute(
+        """SELECT a.* FROM attempts a LEFT JOIN run_queue q USING (attempt_id)
+           WHERE a.session_id=? AND a.state='queued'
+           ORDER BY COALESCE(q.priority,0) DESC, q.seq IS NOT NULL, COALESCE(q.seq,a.rowid) LIMIT ?""",
+        (session_id, limit),
+    )
+
+
+def queued_run_ids(store: Store, session_id: str) -> list[str]:
+    with store._read() as conn:
+        return [row["attempt_id"] for row in _queued(conn, session_id)]
+
+
+def edit_queued_run(store: Store, session_id: str, attempt_id: str, expected: str, question: str) -> dict:
+    with store._write() as conn:
+        row = _queued_target(conn, session_id, attempt_id)
+        if row["number"] != 1 or json.loads(row["facts"]).get("resume"):
+            raise Denied("queued_resume", "已受理的答卡续跑须保留原请求")
+        if row["question"] not in (expected, question):
+            raise Conflict("排队中的消息已修改，请刷新后重新编辑", "question")
+        conn.execute("UPDATE attempts SET question=? WHERE attempt_id=?", (question, attempt_id))
+        conn.execute("UPDATE requests SET payload=json_set(payload,'$.question',?) WHERE request_id=?",
+                     (question, row["request_id"]))
+        return {"attempt_id": attempt_id, "question": question, "state": row["state"]}
+
+
+def prioritize_queued_run(store: Store, session_id: str, attempt_id: str, command_id: str) -> dict:
+    digest = _engine.digest_of({"session_id": session_id, "attempt_id": attempt_id})
+    with store._write() as conn:
+        saved = conn.execute("SELECT digest,response FROM run_queue_commands WHERE command_id=?", (command_id,)).fetchone()
+        if saved:
+            if saved["digest"] != digest:
+                raise Conflict("队列操作已用于其他尝试", "command_id")
+            return json.loads(saved["response"])
+        _queued_target(conn, session_id, attempt_id)
+        _engine.enqueue(conn, attempt_id)
+        conn.execute("UPDATE run_queue SET priority=(attempt_id=?) WHERE attempt_id IN "
+                     "(SELECT attempt_id FROM attempts WHERE session_id=? AND state='queued')", (attempt_id, session_id))
+        active = conn.execute(
+            "SELECT attempt_id FROM attempts WHERE session_id=? AND state IN ('running','drafted','committing')",
+            (session_id,),
+        ).fetchone()
+        stopped = active["attempt_id"] if active else None
+        if stopped:
+            conn.execute("UPDATE attempts SET state='cancelled', stop_reason='cancelled', finished_at=? WHERE attempt_id=?",
+                         (_engine.now(), stopped))
+            _append_event(conn, session_id, stopped, "progress", {"stage": "cancelled"})
+        receipt = {"attempt_id": attempt_id, "state": "queued", "stopping_attempt_id": stopped}
+        _engine.claim(conn, "run_queue_commands", "command_id", digest,
+                      {"command_id": command_id, "digest": digest, "response": _engine.canonical(receipt)})
+        return receipt
+
+
+def _queued_target(conn, session_id, attempt_id):
+    row = conn.execute("SELECT * FROM attempts WHERE session_id=? AND attempt_id=?", (session_id, attempt_id)).fetchone()
+    if row is None:
+        raise Unavailable("当前会话没有该尝试")
+    if row["state"] != "queued":
+        raise Denied("run_not_queued", "该尝试已不在队列")
+    return row
+
+
+def _finish_run(conn, session_id: str, attempt_id: str, reason: str, facts: dict) -> None:
+    conn.execute("UPDATE attempts SET state='stopped', stop_reason=?, finished_at=?, facts=? WHERE attempt_id=?",
+                 (reason, _engine.now(), _engine.canonical(facts), attempt_id))
+    _append_event(conn, session_id, attempt_id, "turn_ended", {"state": "stopped", "reason": reason})
 
 
 def _values(attempt: dict) -> list:
@@ -66,7 +232,19 @@ def update_attempt(store: Store, attempt_id: str, changes: dict,
             sql += f" AND state IN ({', '.join('?' for _ in states)})"
         params = [_engine.canonical(value) if key in _ATTEMPT_JSON else value for key, value in changes.items()]
         cursor = conn.execute(sql, [*params, attempt_id, *(states or ())])
+        if cursor.rowcount and "state" in changes and changes["state"] != "queued":
+            conn.execute("DELETE FROM run_queue WHERE attempt_id=?", (attempt_id,))
     return "applied" if cursor.rowcount else "changed"
+
+
+def seal_draft(store: Store, attempt_id: str, facts: dict) -> str:
+    """发布入口与接收补充使用同一事务顺序。"""
+    with store._write() as conn:
+        if _inputs.has_pending(conn, attempt_id):
+            return "pending"
+        row = conn.execute("UPDATE attempts SET state='drafted', facts=? WHERE attempt_id=? AND state='running'",
+                           (_engine.canonical(facts), attempt_id))
+        return "applied" if row.rowcount else "changed"
 
 
 def request_attempts(store: Store, request_id: str) -> list[dict]:
@@ -87,7 +265,11 @@ def _attempt(row) -> dict:
 def append_history(store: Store, session_id: str, attempt_id: str, request_id: str, messages: list[dict]) -> list[int]:
     """规范历史按实际发生顺序追加；一次工具调用与其全部回包作为一组写入。返回各消息的行号。"""
     with store._write() as conn:
-        return [conn.execute(
+        return _append_history(conn, session_id, attempt_id, request_id, messages)
+
+
+def _append_history(conn, session_id, attempt_id, request_id, messages) -> list[int]:
+    return [conn.execute(
             "INSERT INTO history(session_id, attempt_id, request_id, role, payload, created_at) VALUES (?,?,?,?,?,?)",
             [session_id, attempt_id, request_id, message["role"], _engine.canonical(message), _engine.now()]).lastrowid
             for message in messages]
@@ -104,9 +286,12 @@ def read_history(store: Store, session_id: str, after_seq: int = 0, *, limit: in
 
 def append_event(store: Store, session_id: str, attempt_id: str, kind: str, payload: dict) -> int:
     with store._write() as conn:
-        cursor = conn.execute("INSERT INTO events(session_id, attempt_id, kind, payload, created_at) VALUES (?,?,?,?,?)",
-                              [session_id, attempt_id, kind, _engine.canonical(payload), _engine.now()])
-    return cursor.lastrowid
+        return _append_event(conn, session_id, attempt_id, kind, payload)
+
+
+def _append_event(conn, session_id, attempt_id, kind, payload) -> int:
+    return conn.execute("INSERT INTO events(session_id, attempt_id, kind, payload, created_at) VALUES (?,?,?,?,?)",
+                        (session_id, attempt_id, kind, _engine.canonical(payload), _engine.now())).lastrowid
 
 
 def read_events(store: Store, session_id: str, after_seq: int = 0) -> list[dict]:
@@ -128,10 +313,10 @@ def session_revocation_count(store: Store, session_id: str) -> int:
 def model_dispatch(store: Store):
     """与取消和撤权共用写事务，首写后在同一顺序中登记调用与进度。"""
     with store._write() as conn:
-        yield lambda record, facts: _register_dispatch(conn, record, facts)
+        yield lambda record, facts, revisions=(): _register_dispatch(conn, record, facts, revisions)
 
 
-def _register_dispatch(conn, record: dict, facts: dict) -> None:
+def _register_dispatch(conn, record: dict, facts: dict, revisions) -> None:
     conn.execute(
         "INSERT INTO model_calls(call_id, session_id, attempt_id, request_id, purpose, step, config_version,"
         " credential_version, wire, request_sha, termination, usage, detail, capacity, reply, started_at, finished_at)"
@@ -142,6 +327,11 @@ def _register_dispatch(conn, record: dict, facts: dict) -> None:
          record["started_at"], ""])
     conn.execute("UPDATE attempts SET facts = ? WHERE attempt_id = ?",
                  (_engine.canonical(facts), record["attempt_id"]))
+    if revisions:
+        _inputs.apply(conn, record["attempt_id"], record["call_id"], revisions)
+        _append_history(conn, record["session_id"], record["attempt_id"], record["request_id"],
+                        [{"role": "user", "content": revision["text"], "input_id": revision["input_id"]}
+                         for revision in revisions])
     if record["purpose"] == "review":
         conn.execute("INSERT INTO events(session_id, attempt_id, kind, payload, created_at) VALUES (?,?,?,?,?)",
                      (record["session_id"], record["attempt_id"], "progress",

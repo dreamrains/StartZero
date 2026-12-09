@@ -11,6 +11,12 @@ from pathlib import Path
 
 from data_kratos.contracts.errors import Conflict, Denied
 
+RUN_LOCK_DIRECTORY = ".run-locks"
+
+
+def session_lock_name(session_id: str) -> str:
+    return sha256(session_id.encode()).hexdigest()
+
 
 class Store:
     """数据目录：``kratos.db`` 与 ``artifacts/``。每个操作各开连接，进程内外都可冷读。"""
@@ -208,6 +214,27 @@ CREATE TABLE IF NOT EXISTS attempts(
   created_at         TEXT NOT NULL,
   finished_at        TEXT
 );
+CREATE TABLE IF NOT EXISTS run_queue(
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  attempt_id TEXT NOT NULL UNIQUE REFERENCES attempts(attempt_id),
+  priority   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS run_queue_commands(
+  command_id TEXT PRIMARY KEY,
+  digest     TEXT NOT NULL,
+  response   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS run_inputs(
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  input_id   TEXT NOT NULL UNIQUE,
+  attempt_id TEXT NOT NULL REFERENCES attempts(attempt_id),
+  digest     TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  state      TEXT NOT NULL,
+  call_id    TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS run_inputs_attempt ON run_inputs(attempt_id, seq);
 CREATE TABLE IF NOT EXISTS cards(
   card_id      TEXT PRIMARY KEY,
   session_id   TEXT NOT NULL,
@@ -320,6 +347,10 @@ def canonical(payload) -> str:
 
 def digest_of(payload) -> str:
     return sha256(canonical(payload).encode("utf-8")).hexdigest()
+
+
+def enqueue(conn, attempt_id: str) -> None:
+    conn.execute("INSERT INTO run_queue(attempt_id) VALUES (?) ON CONFLICT(attempt_id) DO NOTHING", (attempt_id,))
 
 
 def claim(conn, table: str, key: str, digest: str, columns: dict) -> str:

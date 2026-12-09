@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Answer, type Card, type CardReply, type Event, type Source, type Turn } from "./api";
 import { FormalAnswer } from "./answer";
 import { Icon, type Translate } from "./ui";
@@ -145,7 +145,7 @@ export function isRunning(turn: Turn) {
   return ["queued", "running", "drafted", "committing"].includes(turn.state);
 }
 
-function stageLabel(stage: string, t: Translate) {
+export function stageLabel(stage: string, t: Translate) {
   const labels: Record<string, string> = {
     queued: t("排队中", "Queued"), processing: t("处理中", "Processing"), computing: t("计算中", "Computing"),
     computed: t("计算完成", "Computed"), execution_failed: t("计算失败", "Computation failed"),
@@ -171,30 +171,72 @@ function Process({ events, t }: { events: Event[]; t: Translate }) {
   </details>;
 }
 
-export function ConversationView({ data, t, refresh, failure }: {
-  data: Conversation; t: Translate; refresh: () => void; failure: (error: unknown) => void;
+export function ConversationView({ data, t, refresh, failure, onRetrieve }: {
+  data: Conversation; t: Translate; refresh: () => void; failure: (error: unknown) => void; onRetrieve: (text: string) => void;
 }) {
-  const [stopping, setStopping] = useState("");
-  async function stop(turn: Turn) {
-    setStopping(turn.attempt_id);
-    try { await api.stop(turn.attempt_id); refresh(); }
+  const [busy, setBusy] = useState("");
+  const [editing, setEditing] = useState<{ attempt: string; expected: string; text: string }>();
+  const commands = useRef(new Map<string, string>());
+  async function change(turn: Turn, action: () => Promise<unknown>) {
+    setBusy(turn.attempt_id);
+    try { await action(); refresh(); }
     catch (error) { failure(error); }
-    finally { setStopping(""); }
+    finally { setBusy(""); }
+  }
+  function sendNow(turn: Turn) {
+    const command = commands.current.get(turn.attempt_id) || crypto.randomUUID();
+    commands.current.set(turn.attempt_id, command);
+    return change(turn, async () => {
+      await api.prioritize(data.session, turn.attempt_id, command);
+      commands.current.delete(turn.attempt_id);
+    });
   }
   return <>{data.turns.map(turn => {
     const answer = turn.answer_id ? data.answers.get(turn.answer_id) : undefined;
     const events = data.events.filter(event => event.attempt_id === turn.attempt_id);
     const running = isRunning(turn);
+    const queued = turn.state === "queued";
+    const edit = queued && editing?.attempt === turn.attempt_id ? editing : undefined;
+    const blocked = busy === turn.attempt_id;
     const hasStatus = running || (!answer && !turn.card);
-    return <div className="sk-turn" data-request={turn.request_id} key={turn.request_id}>
-      <div className="sk-user"><div className="sk-bubble sz-lines">{turn.question}</div></div>
+    return <div className="sk-turn" id={turn.attempt_id} data-request={turn.request_id} key={turn.request_id}>
+      <div className="sk-user"><div className="sk-bubble sz-lines">{edit ?
+        <form onSubmit={event => {
+          event.preventDefault();
+          void change(turn, async () => {
+            await api.editQueued(data.session, turn.attempt_id, edit.expected, edit.text);
+            setEditing(undefined);
+          });
+        }}>
+          <textarea className="sk-input" aria-label={t("编辑排队消息", "Edit queued message")} value={edit.text}
+            onChange={event => setEditing({ ...edit, text: event.target.value })} />
+          <button className="sk-btn sk-btn--ghost" type="button" onClick={() => setEditing(undefined)}>{t("取消编辑", "Cancel edit")}</button>
+          <button className="sk-btn sk-btn--primary" disabled={blocked || !edit.text.trim()}>{t("保存", "Save")}</button>
+        </form> : turn.question}</div></div>
+      {turn.inputs.filter(input => input.state !== "retrieved").map(input => <div className="sk-user" key={input.input_id}>
+        <div className="sk-bubble sz-lines">{input.text}
+          <div className="sk-hint">{input.state === "applied" ? t("已用于分析", "Used in analysis") :
+            input.state === "follow_up" ? t("待处理的后续输入", "Follow-up input") : t("待补充", "Supplement pending")}
+          {input.state !== "applied" && <button className="sk-btn sk-btn--ghost" disabled={blocked}
+            onClick={() => void change(turn, async () => {
+              onRetrieve((await api.takeInput(data.session, turn.attempt_id, input.input_id)).text);
+            })}>{t("取回", "Retrieve")}</button>}</div>
+        </div></div>)}
       {hasStatus && <div className="sk-run">
         <span className="sk-run__label" role="status"><Icon name={running ? "loader" : "stop"}
           className={running ? "sk-spin" : ""} />{stageLabel(turn.stage, t)}</span>
-        {!running && turn.stop_reason && <span className="sk-run__meta">{turn.stop_reason}</span>}
+        {queued && turn.queue_position !== null && <span className="sk-run__meta">{turn.queue_position}</span>}
+        {!running && turn.stop_reason && <span className="sk-run__meta">{turn.stop_reason === "effect_unknown" ?
+          t("执行效果未知", "Execution effect unknown") : turn.stop_reason === "interrupted" ?
+            t("运行已中断", "Run interrupted") : turn.stop_reason}</span>}
         <span className="sk-spacer" />
-        {running && <button className="sk-btn sk-btn--ghost" disabled={stopping === turn.attempt_id}
-          onClick={() => void stop(turn)}>{t("停止分析", "Stop analysis")}</button>}
+        {queued && turn.queue_editable && !edit && <button className="sk-btn sk-btn--ghost" disabled={blocked}
+          onClick={() => setEditing({ attempt: turn.attempt_id, expected: turn.question, text: turn.question })}>{t("编辑", "Edit")}</button>}
+        {queued && <button className="sk-btn sk-btn--ghost" disabled={blocked}
+          onClick={() => void sendNow(turn)}>{t("立即发送", "Send now")}</button>}
+        {running && <button className="sk-btn sk-btn--ghost" disabled={blocked}
+          onClick={() => void change(turn, () => api.stop(data.session, turn.attempt_id))}>
+          {queued ? t("移出队列", "Remove from queue") : t("停止分析", "Stop analysis")}</button>}
       </div>}
       <Process events={events} t={t} />
       {turn.card && <Confirmation key={turn.card.card_id} card={turn.card} session={data.session} t={t} refresh={refresh} />}

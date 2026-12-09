@@ -7,7 +7,8 @@ from data_kratos.evidence.read_api import (answer_view, download, read_members, 
                                           session_answers as _session_answers)
 from data_kratos.read._files import file_page, session_files
 from data_kratos.sources.read_api import check_read_access, inspect_version, list_sources, personal_files, preview_file_version
-from data_kratos.storage.api import list_projects, list_requests, list_sessions, read_attempt, read_card, read_events, request_attempts
+from data_kratos.storage.api import (list_projects, list_requests, list_sessions, queued_run_ids, read_attempt, read_card,
+                                     read_events, request_attempts, run_inputs)
 
 __all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
            "read_answer", "request_answer", "session_answers", "pending_card", "personal_file_list",
@@ -29,12 +30,17 @@ def projects(app) -> list[dict]:
 def session_turns(app, session_id: str) -> list[dict]:
     """List durable request identities and their latest public status, including pending cards."""
     turns = []
+    positions = {identity: index for index, identity in enumerate(queued_run_ids(app.store, session_id), 1)}
     for request in list_requests(app.store, session_id):
         attempts = request_attempts(app.store, request["request_id"])
         if not attempts:
             continue
         run = _run_view(attempts[-1])
+        editable = run["state"] == "queued" and attempts[-1]["number"] == 1 and not attempts[-1]["facts"].get("resume")
         turns.append({**run, "question": request["question"], "asked_at": request["created_at"],
+                      "queue_position": positions.get(run["attempt_id"]) if run["state"] == "queued" else None,
+                      "queue_editable": editable,
+                      "inputs": run_inputs(app.store, run["attempt_id"]),
                       "card": pending_card(app, run["attempt_id"]) if run["state"] == "awaiting_confirmation" else None})
     return turns
 

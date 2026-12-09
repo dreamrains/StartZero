@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from time import time
 
 from data_kratos.contracts.clock import now
@@ -10,15 +9,19 @@ from data_kratos.contracts.errors import Denied, Invalid, KratosError, Unavailab
 from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import settings_status, test_and_save
 from data_kratos.runtime import _run
-from data_kratos.runtime._run import Budget, execute, latest, record_request, start, summary
+from data_kratos.runtime._run import Budget, latest, start, summary
 from data_kratos.sources.api import (confirm_description, introduce, remove, replace_version, revoke_access,
                                      revoke_version, select_sheet, start_import, upload)
-from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests, pending_resumes,
-                                     read_attempt, read_card, read_request, supersede_card, update_attempt)
+from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests,
+                                     read_attempt, read_card, read_request, supersede_card, unfinished_run_sessions,
+                                     update_attempt, write_run_input)
 from data_kratos.storage.api import assign_project as store_assign_project, create_project as store_create_project
+from data_kratos.storage.api import (edit_queued_run as store_edit_queued, prioritize_queued_run as store_prioritize,
+                                     retrieve_run_input as store_retrieve_input)
 
 __all__ = ["Budget", "app_status", "get_settings_status", "test_and_save_settings", "open_session",
            "submit_request", "start_request", "request_state", "read_request_state", "session_unanswered", "cancel_attempt",
+           "add_run_input", "take_run_input", "edit_queued_request", "prioritize_request", "cancel_session_attempt",
            "answer_confirmation", "resume_confirmation",
            "upload_source", "replace_source_version", "revoke_source", "confirm_source_description",
            "start_source_import", "select_source_sheet", "create_project", "assign_project",
@@ -63,41 +66,35 @@ def _project_command_id(command_id: str) -> None:
         raise Invalid("项目操作需要命令身份", ["command_id"])
 
 
-def _record(app, session_id, question, attachments, request_id):
+def _claim(app, session_id, question, attachments, request_id) -> dict:
+    """受理请求并在本进程登记等待者。"""
     if not session_id:
         raise Invalid("提交原问需要会话身份", ["session_id"])
     request_id = request_id or new_id("request")
-    state, request = record_request(app, session_id, request_id, question, list(attachments or []))
-    return request_id, state, request
-
-
-def _claim(app, session_id, request: dict) -> tuple[dict, bool]:
-    """同一请求的并发提交串行领取首个尝试；领到的那一个先登记在途，后到者据此等它结束。"""
-    with _run.request_lock(request["request_id"]):
+    request = {"request_id": request_id, "question": question, "attachments": list(attachments or [])}
+    with _run.request_lock(request_id):
         attempt, claimed = start(app, session_id, request)
         if claimed:
             _run.track(attempt["attempt_id"])
-    return attempt, claimed
+    return attempt
 
 
 def submit_request(app, session_id: str, question: str, attachments: list[dict] | None = None,
                    request_id: str | None = None) -> dict:
     """登记并同步运行到终态。并发同键重送只运行一次：后到的读回同一尝试及其状态；同身份异输入冲突。"""
-    request_id, _, request = _record(app, session_id, question, attachments, request_id)
-    attempt, claimed = _claim(app, session_id, request)
-    if not claimed:
-        return _run.readback(app, attempt)
-    return execute(app, attempt)
+    attempt = _claim(app, session_id, question, attachments, request_id)
+    if attempt["state"] == "queued":
+        _wake(app, session_id)
+    return _run.readback(app, attempt)
 
 
 def start_request(app, session_id: str, question: str, attachments: list[dict] | None = None,
                   request_id: str | None = None) -> dict:
     """登记后立即返回，运行在后台线程进行；进度与结果按身份读回。"""
-    request_id, _, request = _record(app, session_id, question, attachments, request_id)
-    attempt, claimed = _claim(app, session_id, request)
-    if claimed:
-        threading.Thread(target=execute, args=(app, attempt), daemon=True).start()
-    return {"request_id": request_id, "attempt_id": attempt["attempt_id"], "state": attempt["state"]}
+    attempt = _claim(app, session_id, question, attachments, request_id)
+    if attempt["state"] == "queued":
+        _wake(app, session_id)
+    return {"request_id": attempt["request_id"], "attempt_id": attempt["attempt_id"], "state": attempt["state"]}
 
 
 def request_state(app, request_id: str) -> dict:
@@ -132,6 +129,41 @@ def session_unanswered(app, session_id: str) -> list[dict]:
     return ended
 
 
+def add_run_input(app, session_id: str, attempt_id: str, input_id: str, text: str) -> dict:
+    _nonblank(input_id, "input_id", "补充需要消息身份")
+    _nonblank(text, "text", "补充须为非空文本")
+    return write_run_input(app.store, session_id, attempt_id, input_id, text)
+
+
+def take_run_input(app, session_id: str, attempt_id: str, input_id: str) -> dict:
+    return store_retrieve_input(app.store, session_id, attempt_id, input_id)
+
+
+def edit_queued_request(app, session_id: str, attempt_id: str, expected: str, question: str) -> dict:
+    _nonblank(expected, "expected_question", "编辑需要原问题文本")
+    _nonblank(question, "question", "问题须为非空文本")
+    return store_edit_queued(app.store, session_id, attempt_id, expected, question)
+
+
+def prioritize_request(app, session_id: str, attempt_id: str, command_id: str) -> dict:
+    _nonblank(command_id, "command_id", "立即发送需要命令身份")
+    receipt = store_prioritize(app.store, session_id, attempt_id, command_id)
+    _wake(app, session_id)
+    return receipt
+
+
+def cancel_session_attempt(app, session_id: str, attempt_id: str) -> dict:
+    attempt = read_attempt(app.store, attempt_id)
+    if attempt is None or attempt["session_id"] != session_id:
+        raise Unavailable("当前会话没有该尝试")
+    return cancel_attempt(app, attempt_id)
+
+
+def _nonblank(value, field: str, detail: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise Invalid(detail, [field])
+
+
 CARD_REASONS = {
     "revoked": "卡绑定的来源已撤销读取，不能按原绑定继续",
     "source_version_changed": "卡绑定的来源已换到新版本，旧卡不能用于新版；要按当前版本继续请明确选择",
@@ -156,6 +188,8 @@ def cancel_attempt(app, attempt_id: str) -> dict:
     if outcome == "applied":
         append_event(app.store, attempt["session_id"], attempt_id, "progress", {"stage": "cancelled"})
         cancel_card(app.store, attempt_id)
+        if attempt["state"] == "queued":
+            _run.complete(attempt_id)
     current = read_attempt(app.store, attempt_id)
     return {"attempt_id": attempt_id, "state": current["state"], "applied": outcome == "applied",
             "answer_id": current["facts"].get("answer_id")}
@@ -200,7 +234,9 @@ def _answer(app, session_id, card_id, answers, adopt_current, run) -> dict:
 
 
 def _run_now(app, card, reply, new_attempt) -> dict:
-    return execute(app, _resumed(app, card, reply, new_attempt), resume_clock=time)
+    attempt = _resumed(app, card, reply, new_attempt)
+    _start_resume(app, attempt)
+    return _run.readback(app, attempt)
 
 
 def _run_later(app, card, reply, new_attempt) -> dict:
@@ -211,25 +247,26 @@ def _run_later(app, card, reply, new_attempt) -> dict:
 
 def _start_resume(app, attempt):
     _run.track(attempt["attempt_id"])
-    threading.Thread(target=execute, args=(app, attempt), kwargs={"resume_clock": time}, daemon=True).start()
+    _wake(app, attempt["session_id"])
+
+
+def _wake(app, session_id: str):
+    _run.wake(app, session_id, lambda: time())
 
 
 def recover_pending_resumes(app) -> None:
-    """Start only accepted confirmation replies whose durable claim is still pending."""
-    for attempt_id in pending_resumes(app.store):
-        _start_resume(app, read_attempt(app.store, attempt_id))
+    """恢复持久队列及已受理但尚未领取的答卡。"""
+    for session_id in unfinished_run_sessions(app.store):
+        _wake(app, session_id)
 
 
 def _resumed(app, card, reply, new_attempt: bool) -> dict:
     """恢复沿冻结的剩余余量：模型次数按请求累计，运行时限从待答时的剩余时间重新起算。"""
     if not new_attempt:
         return read_attempt(app.store, card["attempt_id"])
-    attempt, _ = start(app, card["session_id"], read_request(app.store, card["request_id"]), again=True)
-    attempt["facts"].pop("awaiting", None)
-    attempt["facts"]["resume"] = {"card_id": card["card_id"], "questions": card["questions"], "reply": reply,
-                                  "kind": "superseded" if new_attempt else "resume"}
-    attempt["facts"]["deadline_epoch"] = time() + card["frozen"]["remaining_seconds"]
-    update_attempt(app.store, attempt["attempt_id"], {"facts": attempt["facts"]})
+    resume = {"card_id": card["card_id"], "questions": card["questions"], "reply": reply, "kind": "superseded"}
+    attempt, _ = start(app, card["session_id"], read_request(app.store, card["request_id"]), resume=resume,
+                       resume_seconds=card["frozen"]["remaining_seconds"])
     return attempt
 
 

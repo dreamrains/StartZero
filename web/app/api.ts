@@ -32,7 +32,13 @@ export type RequestState = {
   stop_reason: string | null;
   answer_id: string | null;
 };
-export type Turn = RequestState & { question: string; asked_at: string; stage: string; card: Card | null };
+export type RunInput = {
+  input_id: string; text: string; state: "pending" | "applied" | "follow_up" | "retrieved"; call_id: string | null;
+};
+export type Turn = RequestState & {
+  question: string; asked_at: string; stage: string; card: Card | null;
+  queue_position: number | null; queue_editable: boolean; inputs: RunInput[];
+};
 export type Event = {
   seq: number; attempt_id: string; kind: string; payload: { stage?: string }; created_at: string;
 };
@@ -148,6 +154,7 @@ export function enter(): Promise<void> {
 
 const enc = encodeURIComponent;
 const session = (id: string) => `/api/sessions/${enc(id)}`;
+const run = (id: string, attempt: string) => `${session(id)}/runs/${enc(attempt)}`;
 const source = (id: string, ref: string) => `${session(id)}/sources/${enc(ref)}`;
 const result = (id: string, ref: string) => `${session(id)}/results/${enc(ref)}`;
 const page: Fields = { columns: "array", rows: "array", row_count: "number" };
@@ -172,7 +179,7 @@ export const api = {
     object<Project>("/api/projects", { project_id: "string", name: "string", created_at: "string" }, post({ command_id, name })),
   assignProject: (id: string, command_id: string, project_id: string | null, expected_project_id: string | null) =>
     send(`${session(id)}/project`, post({ command_id, project_id, expected_project_id })),
-  turns: (id: string) => list<Turn>(`${session(id)}/turns`, { ...request, question: "string", stage: "string" }),
+  turns: (id: string) => list<Turn>(`${session(id)}/turns`, { ...request, question: "string", stage: "string", inputs: "array" }),
   events: (id: string, after: number) =>
     list<Event>(`${session(id)}/events?after=${after}`, { seq: "number", kind: "string", attempt_id: "string" }),
   answer: (id: string, answerId: string) => object<Answer>(`${session(id)}/answers/${enc(answerId)}`, {
@@ -184,7 +191,16 @@ export const api = {
     object<RequestState>(`${session(id)}/requests`, request, post({ request_id, question })),
   confirm: (id: string, card: string, answers: CardReply[], adopt_current: boolean) =>
     send(`${session(id)}/cards/${enc(card)}/answer`, post({ answers, adopt_current })),
-  stop: (attempt: string) => send(`/api/attempts/${enc(attempt)}/cancel`, post()),
+  stop: (id: string, attempt: string) => send(`${run(id, attempt)}/cancel`, post()),
+  supplement: (id: string, attempt: string, input_id: string, text: string) =>
+    object<RunInput>(`${run(id, attempt)}/inputs`, { input_id: "string", text: "string", state: "string" },
+      post({ input_id, text })),
+  takeInput: (id: string, attempt: string, input: string) =>
+    object<RunInput>(`${run(id, attempt)}/inputs/${enc(input)}/retrieve`, { input_id: "string", text: "string", state: "string" }, post()),
+  editQueued: (id: string, attempt: string, expected_question: string, question: string) =>
+    send(`${run(id, attempt)}/edit`, post({ expected_question, question })),
+  prioritize: (id: string, attempt: string, command_id: string) =>
+    send(`${run(id, attempt)}/priority`, post({ command_id })),
   sources: (id: string) => list<Source>(`${session(id)}/sources`, {
     ref: "string", name: "string", version: "number", readable: "boolean",
   }),

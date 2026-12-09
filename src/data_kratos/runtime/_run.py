@@ -5,16 +5,16 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from time import time
+from time import sleep, time
 
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.ids import new_id
-from data_kratos.llm.api import describe, restore
-from data_kratos.storage.api import (append_event, claim_resume, open_attempt, read_attempt, read_attempt_state, read_request,
-                                     request_attempts, write_attempt, write_request)
+from data_kratos.llm.api import Unconfigured, describe, restore
+from data_kratos.storage.api import (claim_queued_run, open_attempt, read_attempt_state, read_request,
+                                     request_attempts, session_run_lock, settle_interrupted_runs, write_attempt, write_request)
 
-__all__ = ["Budget", "start", "pinned_config", "execute", "summary", "latest", "is_cancelled", "exhausted",
-           "readback", "record_request"]
+__all__ = ["Budget", "start", "pinned_config", "wake", "summary", "latest", "is_cancelled", "exhausted",
+           "readback"]
 
 
 @dataclass(frozen=True)
@@ -34,15 +34,12 @@ class Budget:
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
 _INFLIGHT: dict[str, threading.Event] = {}
+_WORKERS: dict[tuple, threading.Event] = {}
 
 
 def _lock(registry: dict[str, threading.Lock], key: str) -> threading.Lock:
     with _LOCKS_GUARD:
         return registry.setdefault(key, threading.Lock())
-
-
-def _session_lock(session_id: str) -> threading.Lock:
-    return _lock(_LOCKS, f"session:{session_id}")
 
 
 def request_lock(request_id: str) -> threading.Lock:
@@ -55,34 +52,37 @@ def track(attempt_id: str) -> threading.Event:
         return _INFLIGHT.setdefault(attempt_id, threading.Event())
 
 
-def record_request(app, session_id: str, request_id: str, question: str, attachments: list[dict]):
-    state = write_request(app.store, session_id, request_id, question, attachments)
-    return state, read_request(app.store, request_id)
-
-
-def start(app, session_id: str, request: dict, again: bool = False) -> tuple[dict, bool]:
+def start(app, session_id: str, request: dict, *, resume: dict | None = None,
+          resume_seconds: float | None = None) -> tuple[dict, bool]:
     """为请求开一个尝试并固定本轮配置与预算。返回 (尝试, 是否本次新开)。
 
     请求的首个尝试只领取一次：并发同键重送里没领到的调用方拿到已有尝试，读回它的状态。
-    ``again`` 用于用户明确按当前版本继续：在同一请求下另开一个尝试，沿原请求固定的配置与凭据版本。
+    ``resume`` 用于用户明确按当前版本继续：在同一请求下另开一个尝试，沿原请求固定的配置与余量。
     """
     attempts = request_attempts(app.store, request["request_id"])
-    if attempts and not again:
+    if attempts and resume is None:
+        open_attempt(app.store, {**attempts[-1], **request, "session_id": session_id})
         return attempts[-1], False
-    descriptor = (attempts[-1]["facts"].get("config") if again and attempts else None) or describe(app.config())
+    previous = attempts[-1] if resume is not None else None
+    try:
+        descriptor = (previous["facts"].get("config") if previous else None) or describe(app.config())
+    except Unconfigured:
+        write_request(app.store, session_id, request["request_id"], request["question"], request["attachments"])
+        raise
     attempt = {
         "attempt_id": new_id("attempt"), "session_id": session_id, "request_id": request["request_id"],
         "number": len(attempts) + 1, "state": "queued", "question": request["question"],
         "attachments": request["attachments"], "config_version": descriptor["config_version"],
-        "credential_version": descriptor["credential_version"], "budget": app.budget.as_dict(),
+        "credential_version": descriptor["credential_version"],
+        "budget": previous["budget"] if previous else app.budget.as_dict(),
         "facts": {"calls": 0, "executions": 0, "data_seen": False, "candidate": None, "dispatches": [],
                   "browsed_results": [], "carried": {}, "config": descriptor},
         "stop_reason": None, "created_at": now(), "finished_at": None}
-    if again:
+    if resume is not None:
+        attempt["facts"].update(resume=resume, resume_seconds=resume_seconds)
         write_attempt(app.store, attempt)
     elif open_attempt(app.store, attempt) == "exists":
-        return request_attempts(app.store, request["request_id"])[0], False
-    append_event(app.store, session_id, attempt["attempt_id"], "progress", {"stage": "queued"})
+        return request_attempts(app.store, request["request_id"])[-1], False
     return attempt, True
 
 
@@ -92,38 +92,69 @@ def pinned_config(app, attempt: dict):
     return restore(descriptor, app.config_dir, app.legacy_env, env_file=app.env_file) if descriptor else app.config()
 
 
-def execute(app, attempt: dict, *, resume_clock: Callable[[], float] = time) -> dict:
-    """同一会话内一次只运行一个尝试；其余在此排队。未预期的异常也经运行出口留下真实终态。"""
+def wake(app, session_id: str, resume_clock: Callable[[], float] = time) -> None:
+    """唤醒会话工人。SQLite 决定领取顺序，线程只负责驱动。"""
+    key = (app.store.root, session_id)
+    with _LOCKS_GUARD:
+        existing = _WORKERS.get(key)
+        if existing is not None:
+            existing.set()
+            return
+        signal = _WORKERS[key] = threading.Event()
+        threading.Thread(target=_drain, args=(app, session_id, key, signal, resume_clock), daemon=True).start()
+
+
+def _drain(app, session_id: str, key: tuple, signal: threading.Event, resume_clock) -> None:
     from data_kratos.runtime import _loop
 
-    event = track(attempt["attempt_id"])
     try:
-        with _session_lock(attempt["session_id"]):
-            try:
-                if attempt["facts"].get("resume_pending"):
-                    outcome = claim_resume(app.store, attempt["attempt_id"], resume_clock())
-                    if outcome != "claimed":
-                        if outcome != "unavailable":
-                            append_event(app.store, attempt["session_id"], attempt["attempt_id"], "turn_ended",
-                                         {"state": "stopped", "reason": outcome})
-                        return summary(app, attempt["request_id"])
-                    attempt = read_attempt(app.store, attempt["attempt_id"])
-                return _loop.run(app, attempt)
-            except Exception as error:
-                return _loop.fail(app, attempt["attempt_id"], error)
+        with session_run_lock(app.store, session_id):
+            settle_interrupted_runs(app.store, session_id)
+            while True:
+                signal.clear()
+                attempt = claim_queued_run(app.store, session_id, resume_clock())
+                if attempt is None:
+                    with _LOCKS_GUARD:
+                        if not signal.is_set():
+                            _WORKERS.pop(key)
+                            return
+                    continue
+                identity = attempt["attempt_id"]
+                track(identity)
+                try:
+                    if attempt["state"] == "running":
+                        _loop.run(app, attempt)
+                except Exception as error:
+                    _loop.fail(app, identity, error)
+                finally:
+                    complete(identity)
     finally:
         with _LOCKS_GUARD:
-            _INFLIGHT.pop(attempt["attempt_id"], None)
-        event.set()
+            if _WORKERS.get(key) is signal:
+                _WORKERS.pop(key)
+
+
+def complete(attempt_id: str) -> None:
+    with _LOCKS_GUARD:
+        event = _INFLIGHT.pop(attempt_id, None)
+        if event is not None:
+            event.set()
 
 
 def readback(app, attempt: dict) -> dict:
     """重送读回：已有尝试仍在本进程运行时等它结束，再按同一身份返回状态。"""
-    with _LOCKS_GUARD:
-        event = _INFLIGHT.get(attempt["attempt_id"])
-    if event is not None:
-        event.wait()
-    return summary(app, attempt["request_id"])
+    key = (app.store.root, attempt["session_id"])
+    while True:
+        with _LOCKS_GUARD:
+            event = _INFLIGHT.get(attempt["attempt_id"])
+            worker = _WORKERS.get(key)
+        current = summary(app, attempt["request_id"])
+        if worker is None or (event is None and current["state"] not in ("queued", "running", "drafted", "committing")):
+            return current
+        if event is not None:
+            event.wait(0.05)
+        else:
+            sleep(0.05)
 
 
 def exhausted(attempt: dict, left: int, remaining: float) -> tuple[str, str] | None:

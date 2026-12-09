@@ -18,7 +18,7 @@ from data_kratos.llm.api import ModelRequest, Unconfigured, assess_capacity
 from data_kratos.publication.api import align_handoff
 from data_kratos.runtime import _dispatch, _publish, _run, _tools
 from data_kratos.storage.api import (append_event, append_history, cancel_card, count_model_calls,
-                                     read_attempt, read_card, session_revocation_count, update_attempt)
+                                     read_attempt, read_card, run_inputs, seal_draft, session_revocation_count, update_attempt)
 
 PRODUCTS = ("table", "chart", "value", "summary")
 LATE = "回包在整轮运行时间用尽后到达，只按原尝试记录，未进入工具执行或提交"
@@ -49,23 +49,29 @@ def run(app, attempt: dict) -> dict:
         refused = _refused(app, attempt, left)
         if refused:
             return _close(app, attempt, *refused)
+        revisions = run_inputs(store, attempt_id, pending=True)
+        if revisions and repairing:
+            repairing = False
+            notices = []
+        added = [{"role": "user", "content": item["text"]} for item in revisions]
         outgoing_notices = notices.copy()
         if facts["deadline_epoch"] - time() < budget["reserve_time_s"]:
             outgoing_notices.append(f"剩余运行时间约 {facts['deadline_epoch'] - time():.0f} 秒，请基于已有结果尽快成文。")
         revocations = session_revocation_count(store, session_id)
 
         def validate():
-            if session_revocation_count(store, session_id) != revocations:
+            if (session_revocation_count(store, session_id) != revocations
+                    or run_inputs(store, attempt_id, pending=True) != revisions):
                 raise _dispatch.DispatchDeclined("analysis_view_changed")
 
-        view = [system, *model_view(app, session_id, current_seq)]
+        view = [system, *model_view(app, session_id, current_seq), *added]
         offered_tools = None if repairing else tools
         capacity = assess_capacity(config, with_notices(view, outgoing_notices), offered_tools, effort, max_tokens)
         # 逼近可用上限：距上限已不足本次输出预留。容量无法确认时没有上限可比，不触发
         near = capacity.get("limit") is not None and capacity["input_tokens"] > capacity["limit"] - max_tokens
         # 基础收敛：越过 token 或字节软目标，或逼近、超过可用上限
         if capacity.get("soft_exceeded") or capacity.get("bytes_exceeded") or near:
-            shorter = [system, *model_view(app, session_id, current_seq, converge=True)]
+            shorter = [system, *model_view(app, session_id, current_seq, converge=True), *added]
             rechecked = assess_capacity(config, with_notices(shorter, outgoing_notices), offered_tools, effort, max_tokens)
             if (rechecked.get("input_tokens") or 0) < (capacity.get("input_tokens") or 0):
                 reason = ("soft_target" if capacity.get("soft_exceeded")
@@ -78,16 +84,21 @@ def run(app, attempt: dict) -> dict:
                 view = shorter
         outgoing = with_notices(view, outgoing_notices)
         if capacity["decision"] != "ok":
-            if session_revocation_count(store, session_id) != revocations:
+            if (session_revocation_count(store, session_id) != revocations
+                    or run_inputs(store, attempt_id, pending=True) != revisions):
                 continue
             if repairing:
-                return _publish.publish(app, attempt, config)
+                delivery = _seal_and_publish(app, attempt, config)
+                if delivery is not None:
+                    return delivery
+                continue
             reason = "over_capacity" if capacity["decision"] == "over" else "capacity_unconfirmed"
             return _close(app, attempt, "stopped", reason, capacity.get("reason")
                           or f"拟发输入 {capacity['input_tokens']} token，可容纳上限 {capacity['limit']}")
         try:
             reply, call_id = _dispatch.send(app, attempt, ModelRequest("analysis", max_tokens, outgoing, effort,
-                                                                     offered_tools), config, capacity, time, validate)
+                                                                     offered_tools), config, capacity, time, validate,
+                                             revisions=revisions)
         except _dispatch.DispatchDeclined as error:
             if error.reason == "analysis_view_changed":
                 continue
@@ -117,8 +128,11 @@ def run(app, attempt: dict) -> dict:
                 previous = facts["candidate"].get("input_basis") if reuses_body else None
                 facts["candidate"] = {**repaired, "call_id": call_id, "saved_at": now(),
                                       "input_basis": author_basis(store, session_id, outgoing, original=previous)}
-            _save(app, attempt)
-            return _publish.publish(app, attempt, config)
+            delivery = _seal_and_publish(app, attempt, config)
+            if delivery is not None:
+                return delivery
+            repairing = False
+            continue
         if not reply.ok and reply.termination != "length":
             return _close(app, attempt, "failed", reply.termination, reply.detail)
         if reply.calls:
@@ -131,9 +145,9 @@ def run(app, attempt: dict) -> dict:
                                 execute=left_after >= budget["reserve_calls"] + 1)
             append_history(store, session_id, attempt_id, request_id, group)
             suspended = attempt["facts"].pop("awaiting", None)  # 只在内存里生效，不随事实落盘
-            _save(app, attempt)
             if suspended:
                 return _suspend(app, attempt)
+            _save(app, attempt)
             if reply.ok and left_after < budget["reserve_calls"] + 1:
                 notices.append("刚才的工具调用未执行：剩余模型调用或运行时间只够成文与审核。请直接基于已有结果成文。")
             elif reply.ok and left_after <= budget["warn_calls"]:
@@ -167,7 +181,19 @@ def run(app, attempt: dict) -> dict:
                            "只补结构时沿用原声明的实际业务依据。概念说明中的假设举例不属于新业务主张。")
             repairing = True
             continue
-        return _publish.publish(app, attempt, config)
+        delivery = _seal_and_publish(app, attempt, config)
+        if delivery is not None:
+            return delivery
+
+
+def _seal_and_publish(app, attempt, config) -> dict | None:
+    outcome = seal_draft(app.store, attempt["attempt_id"], attempt["facts"])
+    if outcome == "pending":
+        return None
+    if outcome == "changed":
+        return _close(app, attempt, "cancelled", "cancelled", update=False)
+    attempt["state"] = "drafted"
+    return _publish.publish(app, attempt, config)
 
 
 def _refused(app, attempt: dict, left: int) -> tuple | None:
@@ -231,6 +257,7 @@ def _execute(app, attempt: dict, call, tool_id: str, left_after: int) -> dict:
                                                    "clock": time})  # 登记时刻与整轮时限同一时钟
     if packet.get("status") == "awaiting_confirmation":
         attempt["facts"]["awaiting"] = True
+        return packet  # 卡的事务已保存事实。即时答复可能已经写入续跑标识。
     if computing:
         if packet.get("not_executed") and packet.get("error") == "Invalid":
             attempt["facts"].setdefault("parameter_rejections", []).append(
@@ -266,8 +293,9 @@ def _suspend(app, attempt: dict) -> dict:
     """合法待答卡已保存：本轮停在等待确认，答复后沿同一尝试和冻结的剩余余量继续。"""
     attempt["state"] = "awaiting_confirmation"
     card = read_card(app.store, attempt["facts"]["card_id"])
-    _emit(app, attempt, "progress", {"stage": "awaiting_confirmation"})
-    _emit(app, attempt, "confirmation_required", {"card_id": card["card_id"], "questions": card["questions"]})
+    if card["state"] == "pending":
+        _emit(app, attempt, "progress", {"stage": "awaiting_confirmation"})
+        _emit(app, attempt, "confirmation_required", {"card_id": card["card_id"], "questions": card["questions"]})
     return _run.summary(app, attempt["request_id"])
 
 
@@ -277,7 +305,7 @@ def fail(app, attempt_id: str, error: Exception) -> dict:
     if current is None:
         raise error
     detail = f"{type(error).__name__}: {error}"
-    if current["state"] not in ("queued", "running", "committing", "awaiting_confirmation"):
+    if current["state"] not in ("queued", "running", "drafted", "committing", "awaiting_confirmation"):
         _emit(app, current, "turn_ended", {"state": current["state"], "reason": current["stop_reason"], "detail": detail})
         return _run.summary(app, current["request_id"])
     cancel_card(app.store, attempt_id)
