@@ -316,10 +316,15 @@ def _inspect_method(args: dict) -> dict:
 
 def _carry(attempt: dict, citations: dict) -> None:
     """记下旧答里的作者引用与其实际产物的对应；原样转述旧答时可沿用这些引用。"""
-    carried = attempt["facts"].setdefault("carried", {})
+    facts = attempt["facts"]
+    carried = facts.setdefault("carried", {})
+    conflicts = facts.setdefault("carried_conflicts", [])
     for cite, ref in citations.items():
+        if cite in conflicts:
+            continue
         if cite in carried and carried[cite] != ref:
             carried.pop(cite)  # 两份旧答的同一作者引用指向不同产物：无法确认对应，按坏引用处理
+            conflicts.append(cite)
         else:
             carried.setdefault(cite, ref)
 

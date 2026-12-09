@@ -696,21 +696,33 @@ def test_review_text_uses_authorization_of_supplied_preview_outside_products(app
     assert runtime.submit_request(reopened, session, "用一句话解释什么是报表。")["state"] == "committed"
 
 
-@pytest.mark.parametrize("when", [
-    "authorized", "before_review", "during_handoff", "reviewing_event", "review_serialized", "before_commit", "cold_read",
+@pytest.mark.parametrize(("when", "revoke_scope"), [
+    *((when, "source") for when in
+      ("authorized", "before_review", "during_handoff", "reviewing_event", "review_serialized", "before_commit", "cold_read")),
+    *((when, scope) for scope in ("binding", "version")
+      for when in ("review_serialized", "reviewing_event", "before_commit", "cold_read")),
 ])
 @pytest.mark.parametrize("same_block", [True, False])
-def test_web_retracts_reviewed_prose_and_keeps_independent_files(app, monkeypatch, when, same_block):
+def test_web_retracts_reviewed_prose_and_keeps_independent_files(app, monkeypatch, when, revoke_scope, same_block):
     session = runtime.open_session(app)
     independent = upload(app, session, "sales.csv", b"amount\n12\n30\n")["ref"]
-    source = upload(app, session, "preview.csv", b"amount\n987654321\n")["ref"]
+    preview = upload(app, session, "preview.csv", b"amount\n987654321\n")
+    source = preview["ref"]
+    if revoke_scope == "binding":
+        _, sources = call(app, session, "sources")
+        source_id = next(item["source_id"] for item in sources if item["ref"] == source)
+        revoke_route = f"/api/sessions/{session}/source-bindings/{source_id}/remove"
+    elif revoke_scope == "version":
+        revoke_route = f"/api/personal-files/{preview['file_id']}/versions/{preview['file_version_id']}/revoke"
+    else:
+        revoke_route = f"/api/sessions/{session}/sources/{source}/revoke"
     value = "987654321"
     dispatch_race = when == "review_serialized"
     revocations = []
     audit_packets = []
 
     def revoke():
-        assert call(app, session, f"sources/{source}/revoke", "POST")[0] == 200
+        assert Web(app).handle("POST", revoke_route, {}, b'{"command_id":"review-race-revoke"}')[0] == 200
         assert call(app, session, f"sources/{source}")[0] == 403
         revocations.append(when)
 

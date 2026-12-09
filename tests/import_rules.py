@@ -29,7 +29,7 @@ STORAGE_OPS = {
     "sources": SOURCE_OPS,
     "evidence": {"put_artifact", "get_artifact", "get_artifact_text", "register_execution_result", "read_execution",
                  "read_result", "list_attempt_results", "read_answer", "read_request_answer",
-                 "list_session_answers", "read_card", "read_attempt", "read_source", "read_source_description",
+                 "list_session_answers", "answers_using_results", "read_card", "read_attempt", "read_source", "read_source_description",
                  "read_source_authorization", "sources_are_readable", "read_history",
                  "read_legacy_file_reviews", "read_model_request_sha"},
 }

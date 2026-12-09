@@ -13,14 +13,14 @@ from data_kratos.contracts.file_refs import file_ref, logical_path, split_file_r
 from data_kratos.contracts.ids import source_ref
 from data_kratos.evidence import _table_exports
 from data_kratos.sources.read_api import check_read_access, inspect_version, read_source_file, resolve_source
-from data_kratos.storage.api import (get_artifact, get_artifact_text, list_attempt_results, list_session_answers, read_answer,
+from data_kratos.storage.api import (answers_using_results, get_artifact, get_artifact_text, list_attempt_results, list_session_answers, read_answer,
                                      read_attempt, read_card, read_execution, read_history, read_legacy_file_reviews, read_request_answer,
                                      read_model_request_sha,
                                      read_result, read_source, read_source_authorization, read_source_description,
                                      sources_are_readable)
 
 __all__ = ["read_ref", "read_members", "availability", "attempt_results", "execution_receipt", "read_execution",
-           "download", "answer_view", "request_answer_view", "session_answers", "source_summaries", "source_refs",
+           "download", "answer_view", "request_answer_view", "session_answers", "published_result_answers", "source_summaries", "source_refs",
            "source_preview", "execution_revisions", "authorized_history", "read_result_file", "file_page_sources",
            "file_page_available", "result_files", "readable_blocks", "execution_coverage",
            "audit_basis", "author_basis", "audit_sources", "answer_sources", "retained_review_content", "delivery_after_loss",
@@ -520,6 +520,15 @@ def request_answer_view(store, session_id: str, request_id: str) -> dict | None:
 def session_answers(store, session_id: str, limit: int = 5) -> list[dict]:
     """会话内最近正式答复的定位信息：身份、原问和交付状态。"""
     return list_session_answers(store, session_id, limit)
+
+
+def published_result_answers(store, session_id: str, refs: set[str]) -> list[dict]:
+    matched = []
+    for record in answers_using_results(store, session_id, refs):
+        view = _project(store, session_id, record)
+        if refs.intersection(view["products"]):
+            matched.append(view)
+    return matched
 
 
 def source_refs(store, source_ids) -> dict[str, str]:

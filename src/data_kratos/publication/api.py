@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 import re
 
-from data_kratos.contracts.citations import citations, marker_values, replace_citations, replace_markers
+from data_kratos.contracts.citations import citations, marker_values, replace_citations, replace_markers, with_refs
 from data_kratos.contracts.errors import KratosError
 from data_kratos.evidence.read_api import (AUDIT_BASIS_LOST, answer_sources, attempt_results, delivery_after_loss,
-                                           execution_coverage, execution_revisions, file_page_available,
+                                           execution_coverage, execution_revisions, file_page_available, published_result_answers,
                                            file_page_sources, read_execution, read_members, read_ref, readable_blocks,
                                            result_files, retained_review_content, review_note_digest, source_preview,
                                            source_refs, source_summaries, visible_delivery_item)
@@ -156,19 +156,37 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     候选漏引时只供本轮登记摘要和实际读取证据。
     """
     candidate = attempt["facts"].get("candidate") or {"body": "", "claimed_new": None}
-    late = set(attempt["facts"].get("late_results") or [])  # 整轮时限用尽后才登记的结果没有正式入口
+    facts = attempt["facts"]
+    late = set(facts.get("late_results") or [])  # 整轮时限用尽后才登记的结果没有正式入口
     own = {item["product_ref"]: item for item in attempt_results(store, session_id, attempt["attempt_id"])
            if item["product_ref"] and item["ref"] not in late}
+    carried = dict(facts.get("carried") or {})
+    requested = set(marker_values(candidate["body"], HISTORY_REF))
+    requested.update(carried[cite] for cite in citations(candidate["body"]) if cite in carried and cite not in own)
+    requested.update(item["ref"] for item in candidate.get("items") or [] if item.get("ref", "").startswith("result:"))
+    prior_answers = published_result_answers(store, session_id, requested - {view["ref"] for view in own.values()})
+    published = {ref for answer in prior_answers for ref in answer["products"] if ref in requested}
+    prior_aliases = defaultdict(set)
+    for original in prior_answers:
+        for cite, ref in original["citations"].items():
+            if ref in published:
+                prior_aliases[cite].add(ref)
+    for cite, refs in prior_aliases.items():
+        if cite in carried:
+            refs.add(carried[cite])
+        if len(refs) == 1 and cite not in (facts.get("carried_conflicts") or []):
+            carried[cite] = next(iter(refs))
+        else:
+            carried.pop(cite, None)
+    reused = _reused(store, session_id, [*(facts.get("reused") or []), *sorted(published)], own)
+    by_ref = {view["ref"]: view for view in reused}
     if any(item["kind"] in PRODUCTS and item.get("ref", "").startswith("result:") and item.get("block")
            for item in candidate.get("items") or []):
         # 同一登记结果可用长 ID 交接、用短号引正文。身份映射沿已有可读结果，不另读登记表。
         aliases = {view["ref"]: cite for cite, view in own.items() if view["status"] == "available"}
+        aliases.update({ref: cite for cite, ref in carried.items() if cite not in own and ref in by_ref})
         candidate, _ = _check_handoff(candidate, align=True, ref_aliases=aliases)
-    carried = attempt["facts"].get("carried") or {}
-    reused = _reused(store, session_id, attempt["facts"].get("reused") or [], own)
-    by_ref = {view["ref"]: view for view in reused}
     body, historical = _history_cites(candidate["body"], own, carried, by_ref)
-    facts = attempt["facts"]
     seen_pages = facts.get("file_pages", [])
     checked_pages = {_file_page_key(page) for page in file_pages}
     blocks = []
@@ -214,6 +232,13 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
         and view["status"] == "available" and view["kind"] == item["kind"] and view["ref"] not in cited_refs
     ]
     summary_only = not (cited_refs or standalone)
+    selected = cited_refs | named
+    old_business = {ref for ref in (selected & published) if by_ref[ref]["kind"] in PRODUCTS}
+    verbatim = bool(old_business) and any(
+        old_business <= set(original["products"])
+        and _blocks(with_refs(body, resolve)) == _blocks(with_refs(original["body"], original["citations"]))
+        for original in prior_answers
+    )
     # 本轮登记的产物：被引的（``used`` 记它是否作为审核依据），以及与依据同源、同父结果而可能改变结论的
     evidence = [{"reused": False, "key": key, "view": view, "cited": key in cited,
                  "used": key in cited or summary_only or view["ref"] in named}
@@ -247,7 +272,8 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
         "file_only": bool(not blocks and items and all(item["kind"] == "file" for item in items)),
         "file_pages": file_pages, "file_pages_lost": bool(lost), "summary_only": summary_only,
         "deliverable": any(view["status"] == "available" for view in own.values()),
-        "needs_audit": bool(facts["data_seen"] or candidate.get("claimed_new") == "new" or standalone
+        "needs_audit": bool(facts["data_seen"] or (candidate.get("claimed_new") == "new" and not verbatim)
+                            or (old_business and items is not None and not verbatim) or standalone
                             or any(cite in own and own[cite]["kind"] in PRODUCTS for block in blocks for cite in block["cites"])),
         "truncated": bool(candidate.get("truncated"))}
 

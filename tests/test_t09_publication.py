@@ -388,6 +388,43 @@ def test_read_back_with_new_claims_is_audited_against_the_carried_products(app):
     assert (view["products"], view["citations"]) == (original["products"], original["citations"])
 
 
+@pytest.mark.parametrize("long_body_refs", [True, False])
+def test_formal_chart_readback_aligns_precise_handoff_and_audits_english_revision(app, long_body_refs):
+    session = orders(app)
+    chart = lambda _: tool(
+        "trend", "run_analysis", mode="python", inputs=[{"name": "t", "ref": "source:orders:v1"}],
+        code="f=data('t').groupby('order_date', as_index=False)['amount'].sum(); "
+             "emit_table('daily', f); emit_chart('trend', table='daily', kind='line', x='order_date', y='amount')")
+    original_body = "原有业务值和表在这里 [[p1]]。\n\n折线见 [[p2]]。"
+    app.transport.steps[:] = [chart, lambda _: final(handoff(original_body, {"kind": "table", "ref": "p1"},
+        {"kind": "chart", "ref": "p2", "block": "b2", "chart_kind": "line"})), lambda _: verdict("b1", "b2")]
+    initial = submit_request(app, session, "交付表和折线")
+    saved = request_answer(app, session, initial["request_id"])
+    table_ref, chart_ref = saved["products"]
+
+    def candidate(body):
+        return handoff(body, {"kind": "table", "ref": table_ref},
+                       {"kind": "chart", "ref": chart_ref, "block": "b1", "chart_kind": "line"}, claim="none")
+
+    app.transport.steps[:] = [
+        lambda _: tool("history", "inspect", kind="answer", ref="answer:" + saved["answer_id"]),
+        lambda _: final(candidate(original_body))]
+    verbatim = submit_request(app, session, "请原样读回")
+    recovered = request_answer(app, session, verbatim["request_id"])
+    assert (verbatim["review"], verbatim["executions"], recovered["delivery"]) == ("none", 0, "full")
+    assert recovered["body"] == saved["body"] and recovered["products"] == saved["products"]
+
+    table_cite, chart_cite = (f"[{table_ref}]", f"[{chart_ref}]") if long_body_refs else ("[[p1]]", "[[p2]]")
+    app.transport.steps[:] = [lambda _: final(candidate(
+        f"See the original table {table_cite}.\n\nSee the unchanged line chart {chart_cite}.")), lambda _: verdict("b1", "b2")]
+    revision = submit_request(app, session, "Restate the result and chart in English.")
+    translated = request_answer(app, session, revision["request_id"])
+    assert (revision["review"], revision["executions"], translated["delivery"]) == ("passed", 0, "full")
+    assert translated["products"] == saved["products"]
+    calls = list_model_calls(app.store, session, request_id=revision["request_id"])
+    assert [call["purpose"] for call in calls] == ["analysis", "review"]
+
+
 def test_web_submits_reads_progress_and_reads_back_the_formal_answer(app):
     session = orders(app)
     app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
@@ -409,7 +446,11 @@ def test_web_submits_reads_progress_and_reads_back_the_formal_answer(app):
         assert answer["answer_id"] == state["answer_id"] and "10/20/30" in answer["body"]
         run = client.get(f"/api/runs/{state['attempt_id']}").json()
         assert (run["stage"], run["dispatches"], run["executions"]) == ("committed", 3, 1)
-        events = client.get(f"/api/sessions/{session}/events", params={"after": "0"}).json()
+        for _ in range(100):
+            events = client.get(f"/api/sessions/{session}/events", params={"after": "0"}).json()
+            if events and events[-1]["kind"] == "turn_ended":
+                break
+            time.sleep(0.02)
         assert [event["kind"] for event in events][-2:] == ["answer_committed", "turn_ended"]
         assert client.get(f"/api/requests/{request_id}/answer").status_code == 400
         assert client.post(f"/api/sessions/{session}/requests", json={"question": " "}).status_code == 400

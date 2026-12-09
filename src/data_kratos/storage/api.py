@@ -22,7 +22,7 @@ __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_
            "append_history", "read_history", "append_event", "read_events",
            "model_dispatch", "finish_model_call", "session_revocation_count",
            "list_model_calls", "count_model_calls", "read_model_request_sha",
-           "commit_answer", "read_answer", "read_request_answer", "list_session_answers",
+           "commit_answer", "read_answer", "read_request_answer", "list_session_answers", "answers_using_results",
            "record_legacy_file_review", "read_legacy_file_reviews",
            "write_card", "read_card", "find_card", "session_cards", "answer_card", "supersede_card",
            "cancel_card", "pending_resumes", "claim_resume"]
@@ -81,6 +81,7 @@ commit_answer = _answers.commit_answer
 read_answer = _answers.read_answer
 read_request_answer = _answers.read_request_answer
 list_session_answers = _answers.list_session_answers
+answers_using_results = _answers.answers_using_results
 record_legacy_file_review = _answers.record_legacy_file_review
 read_legacy_file_reviews = _answers.read_legacy_file_reviews
 write_card = _cards.write_card

@@ -72,6 +72,18 @@ def read_request_answer(store: Store, request_id: str) -> dict | None:
     return _answer(row) if row else None
 
 
+def answers_using_results(store: Store, session_id: str, refs: set[str]) -> list[dict]:
+    if not refs:
+        return []
+    with store._read() as conn:
+        rows = conn.execute(
+            "SELECT a.* FROM answers a WHERE a.session_id = ? AND EXISTS ("
+            " SELECT 1 FROM json_each(a.products) p WHERE p.value IN (SELECT value FROM json_each(?)))"
+            " ORDER BY a.created_at DESC, a.rowid DESC",
+            [session_id, _engine.canonical(sorted(refs))]).fetchall()
+    return [_answer(row) for row in rows]
+
+
 def record_legacy_file_review(store: Store, receipt: dict) -> str:
     """Import an operator-verified file decision without rewriting the original answer or review."""
     keys = ("answer_id", "review_call_id", "review_reply_sha256", "item_id", "result_ref", "format", "file_sha256", "basis")
