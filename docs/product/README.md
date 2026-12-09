@@ -40,6 +40,8 @@ V0.2.x 于 12 月 9 日完成 Windows 正式签收，V03-00 正式接入继续�
 
 ## 文档同步与验收
 
+从[V0.3 开发前试验执行单](../design/v0.3-preflight-experiments.md)接手首批方法、连续历史和多源试验。[版本计划](../design/v0.3-development-plan.md#开发前试验交接)追踪执行与复验，[设计变更表](../design/v0.3-development-design.md#试验反馈与功能设计变更)记录通过试验具体完善了哪些功能。后续各版承接项见[路线图](roadmap.md#v04-至-v10-验证时点)。
+
 [打开 V0.3 独立网页版需求文档](data-kratos-v0.3-prd.html)，可按用户旅程查看本版需求、原型、换盘判据及阶段验收任务。
 V0.3-A 本地日常使用、V0.3-B 连续会话与可信结果、V0.3-C 多源分析与复现分别签收，最终候选联验三段旅程。[A 向 B 交接的答卡与运行断点](../design/v0.3-development-design.md#答卡恢复的断点与见证) · [各阶段范围、依赖与验收](roadmap.md#v03-验收顺序)。已确认的前端技术与本机接入边界沿架构设计。 [客户端 PRD](clients-and-artifacts.md#v03-桌面-web-三条路径) · [开发计划](../design/v0.3-development-plan.md) · [详细设计](../design/v0.3-development-design.md) · [本机部署](../design/architecture-design.md#v03-本机-web-部署与边界)
 每份功能 PRD 用修改记录、背景与价值、用户故事及需求范围、详细功能需求组织内容。用户故事对应具名验收场景，原需求编号和历史资料从各文末追溯。

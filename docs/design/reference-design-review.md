@@ -1,8 +1,8 @@
 # 参考项目对照与设计讨论
 
-**状态：讨论稿 · 2026-12-07 补首链后分期与已确认的语言取舍**
+**状态：讨论稿 · 2026-12-09 补七个参考项目的未排期架构议题**
 
-对照 FreeHand、Pi、Codex、Kimi Code 和 PandasAI 的公开源码及配置文档，分析 Data Agent 当前设计中影响实际分析、交付和迭代的缺口。对照的对象是新项目文档及注明的旧实现路径。参考项目的行为提供设计依据，各项收益仍由 Data Agent 的真实场景验证。
+本次对照 DeepSeek Harness、FreeHand、PandasAI、Pi、Kimi Code、MiniMax Code 与 Data Formulator，保留前期 Codex 相关设计记录。下文将公开实现与 Data Kratos 现行设计、旧项目的具体路径对照，区分已采纳设计、已排期试验与待讨论的架构选择。
 
 | 优先级 | 当前设计的问题 | 参考项目做法及本项目建议 | 如何判定改动是否有效 |
 | --- | --- | --- | --- |
@@ -54,6 +54,22 @@
 | **PandasAI** 把查询交给模型生成代码，再执行并解析真实结果。自然语言图表沿同一聊天入口。 | 采用模型选方法、图种与解释，宿主核实际执行、文件和正式引用。用等义问法及明确要图、主动图、撤回图对照实际值和交付覆盖。 [查询和执行](https://github.com/sinaptik-ai/pandas-ai/blob/main/pandasai/agent/base.py#L247-L268) · [图表用例](https://github.com/sinaptik-ai/pandas-ai#visualize-charts) |
 
 比较范围为公开实现及文档。验收以本项目实际入口为准。V0.2 重点核原问、卡、审材、图文和文件，V0.3 验固定 Web UI 切换。一致的业务证据和产物可用性以独立复算、实际送审关系和可打开的文件为准。 [V0.2 实现与验收](v0.2-development-design.md#开放语言实现与验收方案) · [客户端验收](../product/clients-and-artifacts.md#验收与追溯)
+
+## 待讨论的架构试验
+
+以下只记录超出现有计划的增量，实施版本均待讨论。V0.3 的三入口、单变量提示配对、确定性压缩与多源签名预演已另有[执行单](v0.3-preflight-experiments.md)。V0.4 已排的禁用自由 Python、登记方法组合，以及确定性基线建立后再评估模型摘要，仍按[现行路线图](../product/roadmap.md#已采纳的参考建议)处理。
+
+| 议题与参考做法 | 在什么情况下值得讨论 | 可比较的最小试验、决定依据 |
+| --- | --- | --- |
+| 上下文工程：从事件重建模型可见输入。DeepSeek Harness 约定模型所见可由会话日志重建。[架构](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md) | 现有收据能定位一次错选，但跨版本很难还原当时的目录、权限投影或提示变化时，讨论通用重建和差异查看。 | 选一次正确选择和一次漏召回，从已有事实重建当时的工具、历史、模型配置和请求摘要，与已记录派发逐项对照。撤权后另核诊断读面。按可定位的首次差异与新增存储量定范围。 |
+| 压缩诊断：连续多次压缩与分支摘要。Pi 持久记录保留边界，工具调用与返回成对保留。[压缩设计](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/compaction.md) | V0.3 已能正确回退，但超长分支反复压缩时仍出现高额补读，再讨论按分支维护摘要及其失效条件。 | 在同一分支树连续压缩两次，再晚改窗口、切回兄弟分支、撤去一项读权。对照既有确定性方案，核错分支、漏修订、禁读内容、补读量及累计输入。 |
+| 工具目录与提示词：按业务场景索引的静态方法资料。Kimi Code 使用简短描述及适用条件供模型选择。[Skill 元数据](https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/customization/skills.md) | 当 V0.3 及后续版本的平铺提示过长，或新增同族方法后仍经常混淆，讨论方法族索引与正反例的维护成本。 | 平铺短提示与同预算的分类导航配对；再单独试“适用／排除”样例。留出未参与写提示的业务改写，测标准方法误选、合理 Python、签名补读和整轮用量。素材限于受版本控制的登记方法资料。 |
+| 工具编排：多次只读工具调用的局部筛选。MiniMax Code 用受限编排执行多次读取并向模型返回紧凑结果。[PTC 设计](https://github.com/MiniMax-AI/minimax-code#agentic-harness--programmatic-tool-calling-ptc) | 现有同轮独立调用仍因多次往返占用预算时，讨论是否值得支持跨工具只读编排。 | 对同批来源详情、签名与结果页，对照既有同轮读取和只读批处理。核实际往返、当前权限、每页身份、一项失败保其它合法页，以及正式主张能否回到原件。 |
+| 提示与成本：模型能否从分项用量看出该收尾。FreeHand 逐轮显示上下文、token、时间等计量。[运行设计](https://github.com/microsoft/FreeHand#readme) | 已有 AC-RUN-09 余量提示仍不能解释多次无进展时，讨论给模型显示哪些分项计量。 | 在同一剩余预算下对照现有短提示与加入实测分项的提示，验证能否少做重复调用，同时完成需翻页的正例。记录提示本身的成本、提前收尾和漏交付。 |
+| 系统沙盒：执行后端与分析结果协议解耦。PandasAI 有可选 Docker 后端，Data Formulator 区分本机和 Docker 执行。[PandasAI](https://github.com/sinaptik-ai/pandas-ai#docker-sandbox) · [Data Formulator 执行配置](https://github.com/microsoft/data-formulator/blob/main/DEVELOPMENT.md) | 本地部署或后续服务化提出明确的操作系统级隔离要求时，先讨论需保证的文件、网络、资源和取消边界，以及用户是否接受额外运行时。 | 用合成输入在候选后端执行同一分析，比较只读输入与产物、环境变量、网络策略、资源上限、超时后进程回收、冷启动及依赖。逐项登记实际强制边界与平台。 |
+| 分析工作区：用表图和父结果导航会话。Data Formulator 的 Data Thread 可以从早期结果分支。[Data Thread](https://github.com/microsoft/data-formulator#using-data-formulator) | V0.3 已能按身份回指和分支，但用户仍频繁选错同名结果时，讨论是否加入可视化来源路径。 | 用各有同名表的两个分支，对照现有历史选择和带源版、父结果的路径选择。记录选对次数、用时、撤权后的显示和零重算。 |
+
+讨论时先记录触发证据、候选版本、目标样本、相对现有设计的唯一变量、通过与回退条件。选定后将该项移交对应版本的计划和设计并链接到收据。
 
 ## 下一轮适合先决定的问题
 
