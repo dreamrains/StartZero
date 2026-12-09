@@ -6,18 +6,19 @@ from pathlib import Path
 from hashlib import sha256
 
 from data_kratos.contracts.clock import now
-from data_kratos.contracts.errors import Conflict, Invalid, Unavailable
+from data_kratos.contracts.errors import Conflict, Denied, Invalid, Unavailable
 from data_kratos.contracts.file_refs import file_ref
 from data_kratos.contracts.ids import new_id
 from data_kratos.sources import _table
 from data_kratos.sources.read_api import resolve_source
-from data_kratos.storage.api import (finish_source_import, get_artifact, migrate_source_files, put_artifact,
+from data_kratos.storage.api import (bind_source, bound_source, finish_source_import, get_artifact, migrate_source_files, put_artifact,
+                                     read_file_version, remove_binding, revoke_file_version,
                                      read_pointer, read_source, read_source_authorization, read_source_import,
                                      write_source_authorization, write_source_description, write_source_import,
                                      write_source_version)
 
 __all__ = ["upload", "replace_version", "revoke_access", "confirm_description",
-           "initialize_files", "start_import", "select_sheet"]
+           "initialize_files", "start_import", "select_sheet", "introduce", "remove", "revoke_version"]
 
 
 def initialize_files(store) -> None:
@@ -146,6 +147,50 @@ def revoke_access(store, session_id: str, ref: str) -> dict:
     record = resolve_source(store, session_id, ref)
     write_source_authorization(store, record["source_id"], now())
     return {"ref": f"source:{record['name']}:v{record['version']}", "revoked": True}
+
+
+def _require_identity(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise Invalid("需要非空身份", [field])
+
+
+def introduce(store, session_id, file_id, file_version_id, worksheet, command_id) -> dict:
+    """Materialize the selected sheet of an exact personal file version in the target session."""
+    _require_identity(file_id, "file_id")
+    _require_identity(file_version_id, "file_version_id")
+    _require_identity(command_id, "command_id")
+    if worksheet is not None:
+        _require_identity(worksheet, "worksheet")
+    inputs = {"action": "introduce", "session_id": session_id, "file_id": file_id,
+              "file_version_id": file_version_id, "worksheet": worksheet}
+    record = bound_source(store, command_id, inputs)
+    if record is None:
+        version = read_file_version(store, file_id, file_version_id)
+        if not version:
+            raise Unavailable("没有这个原件版本")
+        if version["revoked"]:
+            raise Denied("revoked", "文件版本已撤销读取")
+        sheets = version["worksheets"]
+        if (sheets and worksheet not in sheets) or (not sheets and worksheet is not None):
+            raise Invalid("工作表须属于该文件版本", ["worksheet"])
+        data = get_artifact(store, version["sha256"])
+        record = _record(session_id, version["filename"], data, version["sha256"], version["format"],
+                         sheets, version["parser"], worksheet)
+        record.update(name=Path(version["filename"]).stem, version=1, file_id=file_id, file_version_id=file_version_id)
+        record = bind_source(store, command_id, inputs, record)
+    return {**_brief(record), "source_id": record["source_id"],
+            "readable": read_source_authorization(store, record["source_id"]) is None}
+
+
+def remove(store, session_id, source_id, command_id) -> dict:
+    _require_identity(source_id, "source_id")
+    _require_identity(command_id, "command_id")
+    return remove_binding(store, command_id, session_id, source_id)
+
+
+def revoke_version(store, file_id, file_version_id, command_id) -> dict:
+    _require_identity(command_id, "command_id")
+    return revoke_file_version(store, command_id, file_id, file_version_id)
 
 
 def confirm_description(store, session_id: str, ref: str, expected_revision: int, form: dict) -> dict:

@@ -9,20 +9,21 @@ import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from time import monotonic
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from data_kratos.clients._access import BrowserAccess, EXCHANGE
+from data_kratos.clients._web_export import resource, resource_path
 from data_kratos.contracts.errors import Conflict, Corrupt, Denied, ExportFailed, Invalid, KratosError, Missing, Unavailable
 from data_kratos.read.api import (file_page, pending_card, personal_file_list, personal_file_preview,
-                                  read_answer, read_run, request_answer, result_file, result_view,
-                                  session_answers, session_events, session_files, session_sources, source_detail)
-from data_kratos.runtime.api import (cancel_attempt, confirm_source_description, get_settings_status, open_session,
+                                  projects, read_answer, read_run, request_answer, result_file, result_view,
+                                  session_answers, session_events, session_files, session_sources, session_turns, sessions,
+                                  source_detail)
+from data_kratos.runtime.api import (assign_project, cancel_attempt, confirm_source_description, create_project,
+                                      get_settings_status, introduce_source, open_session, remove_source_binding,
                                       request_state, resume_confirmation, revoke_source, select_source_sheet, session_unanswered,
-                                      start_request, start_source_import, test_and_save_settings)
+                                      revoke_personal_version, start_request, start_source_import, test_and_save_settings)
 
-STATIC = Path(__file__).resolve().parent / "static"
 _ERROR_STATUS = {Conflict: 409, Denied: 403, Invalid: 400, Unavailable: 404, Missing: 404, ExportFailed: 500}
 _ACCESS_DENIED = (403, {"error": "access_denied", "detail": "请从当前本机启动入口进入。"}, {})
 _REJECT_BODY_LIMIT = 8192
@@ -51,12 +52,24 @@ class Web:
         self._on("GET", "/api/personal-files", lambda m, q, b: personal_file_list(app))
         self._on("GET", "/api/personal-files/{file_id}/versions/{file_version_id}/preview",
                  lambda m, q, b: personal_file_preview(app, m["file_id"], m["file_version_id"], _one(q, "worksheet"), _limit(q)))
+        self._on("POST", "/api/personal-files/{file_id}/versions/{file_version_id}/revoke",
+                 lambda m, q, b: revoke_personal_version(app, m["file_id"], m["file_version_id"], json_body(b).get("command_id")))
         self._on("POST", "/api/settings/test-and-save", lambda m, q, b: _settings_save(app, b))
+        self._on("GET", "/api/sessions", lambda m, q, b: sessions(app))
         self._on("POST", "/api/sessions", lambda m, q, b: {"session_id": open_session(app)})
+        self._on("GET", "/api/projects", lambda m, q, b: projects(app))
+        self._on("POST", "/api/projects", lambda m, q, b: _create_project(app, b))
+        self._on("POST", "/api/sessions/{session_id}/project",
+                 lambda m, q, b: _assign_project(app, m["session_id"], b))
+        self._on("GET", "/api/sessions/{session_id}/turns", lambda m, q, b: session_turns(app, m["session_id"]))
         self._on("POST", "/api/sessions/{session_id}/sources",
                  lambda m, q, b: start_source_import(app, m["session_id"], _one(q, "filename", "upload.csv"), b,
                                                     _one(q, "command_id"), encoding=_one(q, "encoding"),
                                                     delimiter=_one(q, "delimiter")))
+        self._on("POST", "/api/sessions/{session_id}/source-bindings",
+                 lambda m, q, b: introduce_source(app, m["session_id"], json_body(b)))
+        self._on("POST", "/api/sessions/{session_id}/source-bindings/{source_id}/remove",
+                 lambda m, q, b: remove_source_binding(app, m["session_id"], m["source_id"], json_body(b).get("command_id")))
         self._on("POST", "/api/sessions/{session_id}/source-imports/{ticket_id}/select",
                  lambda m, q, b: select_source_sheet(app, m["session_id"], m["ticket_id"],
                                                     json_body(b).get("worksheet")))
@@ -99,6 +112,8 @@ class Web:
         self.routes.append((method, re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$"), fn))
 
     def handle(self, method: str, path: str, query: dict, body: bytes):
+        if method == "GET" and resource_path(path):
+            return resource(path)
         for verb, pattern, fn in self.routes:
             match = pattern.match(path)
             if match is None or verb != method:
@@ -159,6 +174,18 @@ def _settings_save(app, body: bytes) -> dict:
     return (200 if ok else 400), {"ok": ok, "message": message, "settings": status}, {}
 
 
+def _create_project(app, data: bytes) -> dict:
+    body = json_body(data)
+    return create_project(app, body.get("command_id"), body.get("name"))
+
+
+def _assign_project(app, session_id: str, data: bytes) -> dict:
+    body = json_body(data)
+    if "project_id" not in body or "expected_project_id" not in body:
+        raise Invalid("项目调整需要当前归属及目标项目", ["project_id", "expected_project_id"])
+    return assign_project(app, session_id, body.get("command_id"), body["project_id"], body["expected_project_id"])
+
+
 def _replace(app, match, query, data):
     raw = _one(query, "expected_version")
     if raw is not None and (not raw.isdecimal() or int(raw) < 1):
@@ -212,10 +239,7 @@ def _after(query: dict) -> int:
 
 
 def _index():
-    page = STATIC / "index.html"
-    if not page.exists():
-        return 200, b"<!doctype html><title>data_kratos</title>", {"Content-Type": "text/html; charset=utf-8"}
-    return 200, page.read_bytes(), {"Content-Type": "text/html; charset=utf-8"}
+    return resource("/")
 
 
 class _Server(ThreadingHTTPServer):
@@ -272,7 +296,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return _ACCESS_DENIED
             token = access.exchange(entry)
             return (200, {"access": token}, {}) if token else _ACCESS_DENIED
-        public = method == "GET" and path in ("/", "/api/health")
+        public = method == "GET" and (path in ("/", "/api/health") or resource_path(path))
         if not public and not access.admitted(self.headers):
             return self._reject_unread(method)
         query = parse_qs(parts.query, keep_blank_values=path.endswith(("/files", "/files/page")))

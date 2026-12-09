@@ -11,15 +11,18 @@ from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import settings_status, test_and_save
 from data_kratos.runtime import _run
 from data_kratos.runtime._run import Budget, execute, latest, record_request, start, summary
-from data_kratos.sources.api import confirm_description, replace_version, revoke_access, select_sheet, start_import, upload
+from data_kratos.sources.api import (confirm_description, introduce, remove, replace_version, revoke_access,
+                                     revoke_version, select_sheet, start_import, upload)
 from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests,
                                      read_attempt, read_card, read_request, supersede_card, update_attempt)
+from data_kratos.storage.api import assign_project as store_assign_project, create_project as store_create_project
 
 __all__ = ["Budget", "app_status", "get_settings_status", "test_and_save_settings", "open_session",
            "submit_request", "start_request", "request_state", "read_request_state", "session_unanswered", "cancel_attempt",
            "answer_confirmation", "resume_confirmation",
            "upload_source", "replace_source_version", "revoke_source", "confirm_source_description",
-           "start_source_import", "select_source_sheet"]
+           "start_source_import", "select_source_sheet", "create_project", "assign_project",
+           "introduce_source", "remove_source_binding", "revoke_personal_version"]
 
 
 def app_status(app) -> dict:
@@ -37,6 +40,27 @@ def test_and_save_settings(app, draft: dict) -> tuple[bool, str, dict]:
 
 def open_session(app) -> str:
     return create_session(app.store)
+
+
+def create_project(app, command_id: str, name: str) -> dict:
+    _project_command_id(command_id)
+    if not isinstance(name, str) or not name.strip():
+        raise Invalid("项目名称须为非空文本", ["name"])
+    return store_create_project(app.store, command_id, name.strip())
+
+
+def assign_project(app, session_id: str, command_id: str, project_id: str | None,
+                   expected_project_id: str | None) -> dict:
+    _project_command_id(command_id)
+    for field, value in (("project_id", project_id), ("expected_project_id", expected_project_id)):
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise Invalid("项目身份须为非空文本或 null", [field])
+    return store_assign_project(app.store, command_id, session_id, project_id, expected_project_id)
+
+
+def _project_command_id(command_id: str) -> None:
+    if not isinstance(command_id, str) or not command_id.strip():
+        raise Invalid("项目操作需要命令身份", ["command_id"])
 
 
 def _record(app, session_id, question, attachments, request_id):
@@ -257,6 +281,19 @@ def replace_source_version(app, session_id: str, name: str, filename: str, data:
 
 def revoke_source(app, session_id: str, ref: str) -> dict:
     return revoke_access(app.store, session_id, ref)
+
+
+def introduce_source(app, session_id: str, payload: dict) -> dict:
+    return introduce(app.store, session_id, payload.get("file_id"), payload.get("file_version_id"),
+                     payload.get("worksheet"), payload.get("command_id"))
+
+
+def remove_source_binding(app, session_id: str, source_id: str, command_id: str) -> dict:
+    return remove(app.store, session_id, source_id, command_id)
+
+
+def revoke_personal_version(app, file_id: str, file_version_id: str, command_id: str) -> dict:
+    return revoke_version(app.store, file_id, file_version_id, command_id)
 
 
 def confirm_source_description(app, session_id: str, ref: str, expected_revision: int, form: dict) -> dict:

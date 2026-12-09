@@ -7,15 +7,36 @@ from data_kratos.evidence.read_api import (answer_view, download, read_members, 
                                           session_answers as _session_answers)
 from data_kratos.read._files import file_page, session_files
 from data_kratos.sources.read_api import check_read_access, inspect_version, list_sources, personal_files, preview_file_version
-from data_kratos.storage.api import read_attempt, read_card, read_events
+from data_kratos.storage.api import list_projects, list_requests, list_sessions, read_attempt, read_card, read_events, request_attempts
 
 __all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
            "read_answer", "request_answer", "session_answers", "pending_card", "personal_file_list",
-           "personal_file_preview", "file_page", "session_files"]
+           "personal_file_preview", "file_page", "session_files", "sessions", "session_turns", "projects"]
 
 STAGES = ("queued", "processing", "computing", "computed", "execution_failed", "exporting", "exported",
           "export_partial", "export_failed", "awaiting_confirmation",
           "reviewing", "review_failed", "committed", "stopped", "cancelled", "failed", "superseded")
+
+
+def sessions(app) -> list[dict]:
+    return list_sessions(app.store)
+
+
+def projects(app) -> list[dict]:
+    return list_projects(app.store)
+
+
+def session_turns(app, session_id: str) -> list[dict]:
+    """List durable request identities and their latest public status, including pending cards."""
+    turns = []
+    for request in list_requests(app.store, session_id):
+        attempts = request_attempts(app.store, request["request_id"])
+        if not attempts:
+            continue
+        run = _run_view(attempts[-1])
+        turns.append({**run, "question": request["question"], "asked_at": request["created_at"],
+                      "card": pending_card(app, run["attempt_id"]) if run["state"] == "awaiting_confirmation" else None})
+    return turns
 
 
 def session_sources(app, session_id: str) -> list[dict]:
@@ -49,9 +70,13 @@ def read_run(app, attempt_id: str) -> dict:
     attempt = read_attempt(app.store, attempt_id)
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
+    return _run_view(attempt)
+
+
+def _run_view(attempt: dict) -> dict:
     facts = attempt["facts"]
     review = facts.get("review") or {}
-    return {"attempt_id": attempt_id, "request_id": attempt["request_id"], "session_id": attempt["session_id"],
+    return {"attempt_id": attempt["attempt_id"], "request_id": attempt["request_id"], "session_id": attempt["session_id"],
             "state": attempt["state"], "stage": stage_of(attempt), "stop_reason": attempt["stop_reason"],
             "executions": facts["executions"], "dispatches": len(facts["dispatches"]),
             "answer_id": facts.get("answer_id"), "delivery": facts.get("delivery"),
@@ -121,4 +146,12 @@ def card_public(app, card: dict, session_id: str) -> dict:
 
 
 def session_events(app, session_id: str, after_seq: int = 0) -> list[dict]:
-    return read_events(app.store, session_id, after_seq)
+    events = read_events(app.store, session_id, after_seq)
+    for event in events:
+        if event["kind"] != "confirmation_required":
+            continue
+        payload = event["payload"]
+        card = read_card(app.store, payload["card_id"])
+        if not card or not card_public(app, card, session_id)["available"]:
+            event["payload"] = {"card_id": payload["card_id"], "available": False}
+    return events

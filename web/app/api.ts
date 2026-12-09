@@ -1,0 +1,210 @@
+export type Session = { session_id: string; created_at: string; title: string | null; project_id: string | null };
+export type Project = { project_id: string; name: string; created_at: string };
+
+export type Settings = {
+  configured: boolean;
+  model?: string;
+  detail?: string;
+  editable?: Record<string, string | number | null>;
+  fields?: Record<string, { value: string | boolean | number | null; source: string }>;
+};
+
+export type Question = {
+  id: string;
+  question: string;
+  impact: string;
+  options: { id: string; label: string }[];
+};
+
+export type Card = { card_id: string; available: boolean; questions: Question[]; detail?: string };
+export type CardReply = { id: string; text: string } | { id: string; option_id: string };
+export type RequestState = {
+  request_id: string;
+  attempt_id: string;
+  state: string;
+  stop_reason: string | null;
+  answer_id: string | null;
+};
+export type Turn = RequestState & { question: string; asked_at: string; stage: string; card: Card | null };
+export type Event = {
+  seq: number; attempt_id: string; kind: string; payload: { stage?: string }; created_at: string;
+};
+
+export type Page = { columns: string[]; rows: unknown[][]; row_count: number; note?: string };
+export type Description = {
+  revision: number; grain: string; columns: Record<string, { meaning?: string; unit?: string }>;
+};
+export type Source = {
+  ref: string; source_id?: string; name: string; filename: string; version: number; row_count: number;
+  worksheet?: string; readable: boolean; columns: string[];
+};
+export type SourceDetail = Source & Page & {
+  description?: Description;
+  table_info?: { missing_formula_caches?: number };
+};
+export type ImportTicket = Source | {
+  status: "needs_sheet"; ticket_id: string; filename: string; worksheets: string[];
+};
+export type PersonalFile = {
+  file_id: string;
+  versions: { file_version_id: string; filename: string; version: number; status: string; worksheets: string[] }[];
+};
+
+export type Product = {
+  ref: string;
+  kind: string;
+  status: string;
+  reason?: string;
+  meta: {
+    title?: string; label?: string; value?: unknown; unit?: string; scope?: string;
+    row_count?: number; data_ref?: string;
+  };
+  files: { format: string; status: string; reason?: string; filename?: string }[];
+};
+export type Answer = {
+  answer_id: string; body: string; status: string; delivery: string; redacted: boolean;
+  review: { state: string };
+  blocks: { id: string; refs: string[]; text: string }[];
+  notes: string[];
+  items: { id: string; kind: string; label: string; state: string; ref?: string; block?: string; reason?: string }[];
+  product_views: Product[];
+  citations: Record<string, string>;
+  sources: { ref: string; description_revision: number; description: Description | null }[];
+};
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string, readonly reason: string, detail: string) {
+    super(detail || code);
+  }
+}
+
+const accessKey = "kratos.access";
+let entryExchange: Promise<void> | undefined;
+
+async function checked(response: Response) {
+  if (response.ok) return response;
+  const error = await response.json().catch(() => ({}));
+  throw new ApiError(response.status, error.error ?? "http_error", error.reason ?? "",
+    error.detail ?? error.message ?? "");
+}
+
+async function send(path: string, options: RequestInit = {}, authorized = true) {
+  const headers = new Headers(options.headers);
+  const access = authorized ? sessionStorage.getItem(accessKey) : null;
+  if (access) headers.set("X-Kratos-Access", access);
+  try {
+    return await checked(await fetch(path, { ...options, headers, cache: "no-store", redirect: "error" }));
+  } catch (error) {
+    if (authorized && error instanceof ApiError && error.code === "access_denied" &&
+        sessionStorage.getItem(accessKey) === access) sessionStorage.removeItem(accessKey);
+    throw error;
+  }
+}
+
+function post(body?: unknown): RequestInit {
+  return body === undefined ? { method: "POST" } :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+type Shape = "array" | "boolean" | "string" | "object" | "number";
+type Fields = Record<string, Shape>;
+function shape<T>(value: unknown, fields: Fields): T {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid API response");
+  for (const [key, type] of Object.entries(fields)) {
+    const field = (value as Record<string, unknown>)[key];
+    if (type === "array" ? !Array.isArray(field) : typeof field !== type) throw new Error("Invalid API response");
+  }
+  return value as T;
+}
+
+async function object<T>(path: string, fields: Fields, options?: RequestInit) {
+  return shape<T>(await (await send(path, options)).json(), fields);
+}
+
+async function list<T>(path: string, fields: Fields) {
+  const rows: unknown = await (await send(path)).json();
+  if (!Array.isArray(rows)) throw new Error("Invalid API response");
+  return rows.map(row => shape<T>(row, fields));
+}
+
+export function enter(): Promise<void> {
+  const entry = new URLSearchParams(location.hash.slice(1)).get("entry");
+  if (!entry) return entryExchange ?? Promise.resolve();
+  history.replaceState(null, "", location.pathname + location.search);
+  sessionStorage.removeItem(accessKey);
+  entryExchange = send("/api/access/exchange", post({ entry }), false).then(async response => {
+    const grant = shape<{ access: string }>(await response.json(), { access: "string" });
+    sessionStorage.setItem(accessKey, grant.access);
+  }).finally(() => { entryExchange = undefined; });
+  return entryExchange;
+}
+
+const enc = encodeURIComponent;
+const session = (id: string) => `/api/sessions/${enc(id)}`;
+const source = (id: string, ref: string) => `${session(id)}/sources/${enc(ref)}`;
+const result = (id: string, ref: string) => `${session(id)}/results/${enc(ref)}`;
+const page: Fields = { columns: "array", rows: "array", row_count: "number" };
+const request: Fields = { request_id: "string", attempt_id: "string", state: "string" };
+
+export const api = {
+  settings: () => object<Settings>("/api/settings", { configured: "boolean" }),
+  saveSettings: (draft: Record<string, string>) =>
+    object<{ settings: Settings }>("/api/settings/test-and-save", { settings: "object" }, post(draft)),
+  sessions: () => list<Session>("/api/sessions", { session_id: "string", created_at: "string" }),
+  newSession: () => object<{ session_id: string }>("/api/sessions", { session_id: "string" }, post()),
+  projects: () => list<Project>("/api/projects", { project_id: "string", name: "string", created_at: "string" }),
+  createProject: (command_id: string, name: string) =>
+    object<Project>("/api/projects", { project_id: "string", name: "string", created_at: "string" }, post({ command_id, name })),
+  assignProject: (id: string, command_id: string, project_id: string | null, expected_project_id: string | null) =>
+    send(`${session(id)}/project`, post({ command_id, project_id, expected_project_id })),
+  turns: (id: string) => list<Turn>(`${session(id)}/turns`, { ...request, question: "string", stage: "string" }),
+  events: (id: string, after: number) =>
+    list<Event>(`${session(id)}/events?after=${after}`, { seq: "number", kind: "string", attempt_id: "string" }),
+  answer: (id: string, answerId: string) => object<Answer>(`${session(id)}/answers/${enc(answerId)}`, {
+    answer_id: "string", body: "string", delivery: "string", review: "object", redacted: "boolean",
+    blocks: "array", product_views: "array", items: "array", notes: "array", sources: "array", citations: "object",
+  }),
+  request: (requestId: string) => object<RequestState>(`/api/requests/${enc(requestId)}`, request),
+  ask: (id: string, request_id: string, question: string) =>
+    object<RequestState>(`${session(id)}/requests`, request, post({ request_id, question })),
+  confirm: (id: string, card: string, answers: CardReply[], adopt_current: boolean) =>
+    send(`${session(id)}/cards/${enc(card)}/answer`, post({ answers, adopt_current })),
+  stop: (attempt: string) => send(`/api/attempts/${enc(attempt)}/cancel`, post()),
+  sources: (id: string) => list<Source>(`${session(id)}/sources`, {
+    ref: "string", name: "string", version: "number", readable: "boolean",
+  }),
+  source: (id: string, ref: string, limit: number) =>
+    object<SourceDetail>(`${source(id, ref)}?limit=${limit}`, { ...page, ref: "string", version: "number" }),
+  introduce: (id: string, command_id: string, file_id: string, file_version_id: string, worksheet: string | null) =>
+    object<Source>(`${session(id)}/source-bindings`, { ref: "string", readable: "boolean", source_id: "string" },
+      post({ command_id, file_id, file_version_id, worksheet })),
+  removeBinding: (id: string, sourceId: string, command_id: string) =>
+    send(`${session(id)}/source-bindings/${enc(sourceId)}/remove`, post({ command_id })),
+  revokeVersion: (file: string, version: string, command_id: string) =>
+    send(`/api/personal-files/${enc(file)}/versions/${enc(version)}/revoke`, post({ command_id })),
+  description: (id: string, ref: string, body: Omit<Description, "revision"> & { expected_revision: number }) =>
+    send(`${source(id, ref)}/description`, post(body)),
+  async upload(id: string, file: File, options: URLSearchParams, replace?: Source) {
+    options.set("filename", file.name);
+    options.set("command_id", crypto.randomUUID());
+    if (replace) options.set("expected_version", String(replace.version));
+    const path = replace ? `${source(id, replace.name)}/replace` : `${session(id)}/sources`;
+    const data = await (await send(`${path}?${options}`, { method: "POST", body: file })).json();
+    return data.status === "needs_sheet"
+      ? shape<ImportTicket>(data, { ticket_id: "string", worksheets: "array" })
+      : shape<ImportTicket>(data, { ref: "string" });
+  },
+  selectSheet: (id: string, ticket: string, worksheet: string) =>
+    object<Source>(`${session(id)}/source-imports/${enc(ticket)}/select`, { ref: "string" }, post({ worksheet })),
+  personal: () => list<PersonalFile>("/api/personal-files", { file_id: "string", versions: "array" }),
+  async personalPreview(file: string, version: string, worksheet: string, limit: number) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (worksheet) params.set("worksheet", worksheet);
+    const data = await object<Omit<Page, "columns"> & { columns: { name: string }[] }>(
+      `/api/personal-files/${enc(file)}/versions/${enc(version)}/preview?${params}`, page);
+    return { ...data, columns: data.columns.map(column => column.name) };
+  },
+  result: (id: string, ref: string, offset: number) => object<Page>(`${result(id, ref)}?after=${offset}&limit=50`, page),
+  file: (id: string, answerId: string, ref: string, format: string, inline = false) =>
+    send(`${result(id, ref)}/files/${enc(format)}?answer_id=${enc(answerId)}${inline ? "&inline=1" : ""}`),
+};

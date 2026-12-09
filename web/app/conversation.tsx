@@ -1,0 +1,191 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { api, ApiError, type Answer, type Card, type CardReply, type Event, type Source, type Turn } from "./api";
+import { FormalAnswer } from "./answer";
+import { Icon, type Translate } from "./ui";
+
+type Conversation = {
+  session: string;
+  turns: Turn[];
+  events: Event[];
+  sources: Source[];
+  answers: Map<string, Answer>;
+};
+
+export function useConversation(session: string, version: number, onFailure: (error: unknown) => void) {
+  const [data, setData] = useState<Conversation>();
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let cursor = 0;
+    let facts: Event[] = [];
+    let previous = "";
+    let answers = new Map<string, Answer>();
+    let lastRefresh = 0;
+
+    async function poll() {
+      try {
+        const [turns, events, sources] = await Promise.all([api.turns(session), api.events(session, cursor), api.sources(session)]);
+        const identity = JSON.stringify([turns, sources]);
+        if (identity !== previous || events.length || Date.now() - lastRefresh >= 5000) {
+          const ids = turns.flatMap(turn => turn.answer_id ? [turn.answer_id] : []);
+          answers = new Map(await Promise.all(ids.map(async id => [id, await api.answer(session, id)] as const)));
+          lastRefresh = Date.now();
+        }
+        if (!active) return;
+        if (events.length) {
+          facts = facts.concat(events);
+          cursor = events[events.length - 1].seq;
+        }
+        setData({ session, turns, sources, answers, events: facts });
+        previous = identity;
+        if (lastRefresh && answers.size) {
+          for (const id of answers.keys()) {
+            const mark = `startzero:${id}:formal-read`;
+            if (!performance.getEntriesByName(mark).length) performance.mark(mark);
+          }
+        }
+      } catch (error) {
+        if (!active) return;
+        if (error instanceof ApiError && error.code === "access_denied") {
+          setData(undefined);
+          onFailure(error);
+          return;
+        }
+        onFailure(error);
+      }
+      if (active) timer = setTimeout(poll, 700);
+    }
+
+    void poll();
+    return () => { active = false; clearTimeout(timer); };
+  }, [session, version, onFailure]);
+  return data?.session === session ? data : undefined;
+}
+
+function Confirmation({ session, card, refresh, t }: { session: string; card: Card; refresh: () => void; t: Translate }) {
+  const [index, setIndex] = useState(0);
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [text, setText] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [adopt, setAdopt] = useState(false);
+  if (!card.available) return <aside className="sk-ask" role="status">{t("这张确认卡当前不可读", "This confirmation is no longer available")}</aside>;
+  const question = card.questions[index];
+  if (!question) return null;
+  const complete = Boolean(text[question.id]?.trim() || choices[question.id]);
+  async function submit(useCurrent = false) {
+    if (!complete || busy) return;
+    setError("");
+    if (!useCurrent && index + 1 < card.questions.length) { setIndex(index + 1); return; }
+    const answers: CardReply[] = [];
+    for (const q of card.questions) {
+      if (text[q.id]?.trim()) answers.push({ id: q.id, text: text[q.id] });
+      else if (choices[q.id]) answers.push({ id: q.id, option_id: choices[q.id] });
+      else { setIndex(card.questions.indexOf(q)); return; }
+    }
+    setBusy(true);
+    try {
+      await api.confirm(session, card.card_id, answers, useCurrent);
+      refresh();
+    } catch (error) {
+      setError((error as Error).message);
+      setAdopt(error instanceof ApiError && error.reason === "source_version_changed");
+    } finally { setBusy(false); }
+  }
+  return <section className="sk-ask" aria-label={t("提问卡", "Confirmation card")}>
+    <div className="sk-ask__head"><Icon name="help" />{t("需要你确认", "Your input is needed")}
+      <span className="sk-ask__step">{index + 1} / {card.questions.length}</span>
+    </div>
+    <fieldset className="sz-plain-fieldset" key={question.id}>
+      <legend className="sk-ask__q">{question.question}</legend>
+      {question.impact && <p className="sk-ask__why">{question.impact}</p>}
+      {question.options.map(option => <label className="sk-opt" key={option.id}>
+        <input type="radio" className="sk-opt__in" name={`${card.card_id}-${question.id}`} value={option.id}
+          checked={choices[question.id] === option.id} onChange={() => {
+            setChoices({ ...choices, [question.id]: option.id });
+            setText({ ...text, [question.id]: "" });
+          }} />
+        <span className="sk-check" aria-hidden="true" /><span className="sk-opt__body">{option.label}</span>
+      </label>)}
+      <label className="sz-field">{t("用自己的话回答", "Answer in your own words")}
+        <textarea rows={2} className="sk-input" value={text[question.id] || ""} onChange={event => {
+          setText({ ...text, [question.id]: event.target.value });
+          setChoices({ ...choices, [question.id]: "" });
+        }} />
+      </label>
+    </fieldset>
+    {error && <p role="alert" className="sk-ask__err">{error}</p>}
+    <div className="sk-ask__foot">
+      {index > 0 && <button className="sk-btn sk-btn--ghost" onClick={() => setIndex(index - 1)}>{t("上一题", "Back")}</button>}
+      <button className="sk-btn sk-btn--primary" disabled={busy || !complete} onClick={() => void submit()}>
+        {index + 1 < card.questions.length ? t("下一题", "Next") : t("提交答复", "Submit confirmation")}</button>
+      {adopt && <button className="sk-btn sk-btn--secondary" disabled={busy} onClick={() => void submit(true)}>
+        {t("按当前来源版本继续", "Continue with current source versions")}</button>}
+    </div>
+  </section>;
+}
+
+export function isRunning(turn: Turn) {
+  return ["queued", "running", "drafted", "committing"].includes(turn.state);
+}
+
+function stageLabel(stage: string, t: Translate) {
+  const labels: Record<string, string> = {
+    queued: t("排队中", "Queued"), processing: t("处理中", "Processing"), computing: t("计算中", "Computing"),
+    computed: t("计算完成", "Computed"), execution_failed: t("计算失败", "Computation failed"),
+    exporting: t("生成文件", "Preparing files"), exported: t("文件已生成", "Files prepared"),
+    export_partial: t("部分文件已生成", "Some files prepared"), export_failed: t("文件生成失败", "File generation failed"),
+    reviewing: t("审核中", "Reviewing"), review_failed: t("审核未完成", "Review incomplete"),
+    awaiting_confirmation: t("等待确认", "Waiting for confirmation"), committed: t("已提交", "Submitted"),
+    stopped: t("已停止", "Stopped"), cancelled: t("已取消", "Cancelled"), failed: t("失败", "Failed"),
+    superseded: t("已替换", "Superseded"),
+  };
+  return labels[stage] || stage;
+}
+
+function Process({ events, t }: { events: Event[]; t: Translate }) {
+  const stages = events.filter(event => event.kind === "progress" && event.payload.stage);
+  if (!stages.length) return null;
+  return <details className="sz-details sz-process">
+    <summary className="sk-process__btn"><Icon name="activity" />{t("运行过程", "Run timeline")}</summary>
+    <ol>{stages.map((event, i) => {
+      const duration = i > 0 ? (Date.parse(event.created_at) - Date.parse(stages[i - 1].created_at)) / 1000 : 0;
+      return <li key={event.seq}>{stageLabel(event.payload.stage || "", t)} <span>{Math.max(0, duration).toFixed(1)}s</span></li>;
+    })}</ol>
+  </details>;
+}
+
+export function ConversationView({ data, t, refresh, failure }: {
+  data: Conversation; t: Translate; refresh: () => void; failure: (error: unknown) => void;
+}) {
+  const [stopping, setStopping] = useState("");
+  async function stop(turn: Turn) {
+    setStopping(turn.attempt_id);
+    try { await api.stop(turn.attempt_id); refresh(); }
+    catch (error) { failure(error); }
+    finally { setStopping(""); }
+  }
+  return <>{data.turns.map(turn => {
+    const answer = turn.answer_id ? data.answers.get(turn.answer_id) : undefined;
+    const events = data.events.filter(event => event.attempt_id === turn.attempt_id);
+    const running = isRunning(turn);
+    const hasStatus = running || (!answer && !turn.card);
+    return <div className="sk-turn" data-request={turn.request_id} key={turn.request_id}>
+      <div className="sk-user"><div className="sk-bubble sz-lines">{turn.question}</div></div>
+      {hasStatus && <div className="sk-run">
+        <span className="sk-run__label" role="status"><Icon name={running ? "loader" : "stop"}
+          className={running ? "sk-spin" : ""} />{stageLabel(turn.stage, t)}</span>
+        {!running && turn.stop_reason && <span className="sk-run__meta">{turn.stop_reason}</span>}
+        <span className="sk-spacer" />
+        {running && <button className="sk-btn sk-btn--ghost" disabled={stopping === turn.attempt_id}
+          onClick={() => void stop(turn)}>{t("停止分析", "Stop analysis")}</button>}
+      </div>}
+      <Process events={events} t={t} />
+      {turn.card && <Confirmation key={turn.card.card_id} card={turn.card} session={data.session} t={t} refresh={refresh} />}
+      {answer && <FormalAnswer answer={answer} session={data.session} t={t} />}
+    </div>;
+  })}</>;
+}

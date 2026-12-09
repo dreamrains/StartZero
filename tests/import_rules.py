@@ -10,11 +10,12 @@ SOURCE_OPS = {"write_source_version", "read_pointer", "read_source_version", "re
               "list_session_sources", "write_source_authorization", "read_source_authorization",
               "write_source_description", "read_source_description", "put_artifact", "get_artifact", "get_artifact_text",
               "migrate_source_files", "read_file_version", "list_personal_files",
-              "write_source_import", "read_source_import", "finish_source_import"}
+              "write_source_import", "read_source_import", "finish_source_import", "read_file_version",
+              "bound_source", "bind_source", "remove_binding", "revoke_file_version"}
 
 STORAGE_OPS = {
     "app": {"Store"},
-    "runtime": {"Store", "create_session", "count_sessions", "write_request", "read_request",
+    "runtime": {"Store", "create_session", "count_sessions", "write_request", "read_request", "create_project", "assign_project",
                 "list_requests", "put_artifact",
                 "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
                 "append_history", "read_history", "append_event", "read_events",
@@ -22,7 +23,7 @@ STORAGE_OPS = {
                 "list_model_calls", "count_model_calls", "commit_answer", "read_request_answer",
                 "write_card", "read_card", "find_card", "answer_card", "supersede_card", "cancel_card"},
     "read": {"read_attempt", "read_events", "read_answer", "read_request_answer", "read_history", "read_card",
-             "snapshot_session_files"},
+             "snapshot_session_files", "list_sessions", "list_projects", "list_requests", "request_attempts"},
     "context": {"read_history", "session_cards"},
     "sources": SOURCE_OPS,
     "evidence": {"put_artifact", "get_artifact", "get_artifact_text", "register_execution_result", "read_execution",

@@ -38,6 +38,20 @@ CREATE TABLE IF NOT EXISTS sessions(
   session_id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS projects(
+  project_id TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session_projects(
+  session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
+  project_id TEXT NOT NULL REFERENCES projects(project_id)
+);
+CREATE TABLE IF NOT EXISTS project_commands(
+  command_id TEXT PRIMARY KEY,
+  digest     TEXT NOT NULL,
+  response   TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS requests(
   request_id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES sessions(session_id),
@@ -100,6 +114,29 @@ CREATE TABLE IF NOT EXISTS source_files(
   table_info      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS source_files_by_version ON source_files(file_version_id);
+CREATE TABLE IF NOT EXISTS source_binding_revocations(
+  source_id  TEXT PRIMARY KEY REFERENCES sources(source_id),
+  revoked_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS file_version_revocations(
+  file_version_id TEXT PRIMARY KEY REFERENCES file_versions(file_version_id),
+  revoked_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS source_commands(
+  command_id TEXT PRIMARY KEY,
+  digest     TEXT NOT NULL,
+  response   TEXT NOT NULL
+);
+CREATE VIEW IF NOT EXISTS file_read_revocations AS
+  SELECT file_version_id, revoked_at FROM file_version_revocations
+  UNION ALL
+  SELECT b.file_version_id, a.revoked_at FROM source_authorization a JOIN source_files b USING(source_id);
+CREATE VIEW IF NOT EXISTS source_read_revocations AS
+  SELECT source_id, revoked_at FROM source_binding_revocations
+  UNION ALL
+  SELECT source_id, revoked_at FROM source_authorization
+  UNION ALL
+  SELECT b.source_id, a.revoked_at FROM file_read_revocations a JOIN source_files b USING(file_version_id);
 CREATE TABLE IF NOT EXISTS source_imports(
   ticket_id        TEXT PRIMARY KEY,
   session_id       TEXT NOT NULL REFERENCES sessions(session_id),

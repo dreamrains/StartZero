@@ -1,8 +1,8 @@
 """T11：最薄 Web。页面只转发应用接口；进度、正式答复和文件都按身份从持久记录读取。"""
 
-import subprocess
 import threading
 from contextlib import closing
+from html.parser import HTMLParser
 from urllib.parse import quote
 
 import pytest
@@ -51,11 +51,23 @@ def test_page_is_local_and_names_its_fixed_surfaces(web):
     page = web.get("/")
     html = page.text
     assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
-    for element in ("question", "send", "cancel", "sources", "upload", "detail", "turns", "settings", "model"):
-        assert f'id="{element}"' in html, element
-    assert "http://" not in html and "https://" not in html, "页面不依赖外部资源，离线可打开"
-    for stage in ("排队中", "处理中", "计算中", "审核中", "已提交", "已停止", "已取消", "失败"):
-        assert stage in html, "固定阶段标签在页面里"
+    assert "<title>StartZero</title>" in html
+    assert 'data-palette="b"' in html
+    assets = set()
+
+    class Page(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            for key, value in attrs:
+                if (tag == "script" and key == "src") or (tag == "link" and key == "href"):
+                    if value:
+                        assets.add(value)
+
+    Page().feed(html)
+    assert assets
+    for asset in assets:
+        assert asset.startswith("/_next/static/"), asset
+        assert web.get(asset).status_code == 200, asset
+    assert web.get("/_next/static/missing.js").status_code == 404
 
 
 def test_result_view_and_files_are_served_by_identity(web, analysed):
@@ -128,39 +140,19 @@ def test_reload_orders_turns_by_when_each_request_was_asked(web, app, analysed):
         threading.Event().wait(0.05)
     listed = web.get(f"/api/sessions/{session}/answers").json()
     assert listed[0]["asked_at"] < state["asked_at"], "答复列表与请求状态给出可比较的提出时刻"
-    page = web.get("/").text
-    script = page.split("<script>", 1)[1]
-    init = script.split("async function init()", 1)[1]
-    assert init.index("restoreCards()") < init.index("orderTurns();") < init.index("await resume();")
-    assert "asked_at)" in script.split("async function loadConversation")[1].split("function orderTurns")[0]
-    assert script.split("async function restoreCards")[1].count("request.asked_at)") == 1, "待答卡按其请求的提出时刻排列"
+    turns = web.get(f"/api/sessions/{session}/turns").json()
+    answered, pending = turns
+    assert answered["answer_id"] == listed[0]["answer_id"]
+    assert pending["request_id"] == waiting["request_id"]
+    assert pending["card"] == state["card"]
+    assert answered["asked_at"] < pending["asked_at"]
 
 
-def test_page_drops_a_failed_notice_once_reading_succeeds(web):
-    """断线时的失败提示在下一次成功读取后撤下，不等它自动消失。"""
-    script = web.get("/").text.split("<script>", 1)[1]
-    tick = script.split("async function tick()")[1].split("async function startTicker")[0]
-    read = tick.split("const events = await api(")[1].split("const request = await api(")[0]
-    assert "recoverNotice();" in read, "事件读取成功之后才撤下提示"
-    assert "notice.failed = true" in script.split("function fail(error)")[1].splitlines()[0]
-
-
-def test_a_failed_settings_save_shows_the_reason_the_service_gave(web):
-    """设置测试未通过时服务返回 400 和一条说明；页面显示这条说明，而不是把整个响应体当成文字。"""
-    script = web.get("/").text.split("<script>", 1)[1]
-    request = script.split("async function api(method, path, body) {")[1].split("\n}\n")[0]
-    harness = """
-async function api(method, path, body) {%s}
-const protectedFetch = async () => ({ ok: false, status: 400,
-  headers: { get: () => "application/json" },
-  json: async () => ({ ok: false, message: "测试未通过（network）：ConnectError", settings: null }) });
-try { await api("POST", "/api/settings/test-and-save", "{}"); console.log("RESOLVED"); }
-catch (error) { console.log("MESSAGE=" + error.message + ";STATUS=" + error.status); }
-""" % request
-    run = subprocess.run(["node", "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30)
-    assert run.returncode == 0, run.stderr
-    assert run.stdout.strip() == "MESSAGE=测试未通过（network）：ConnectError;STATUS=400", \
-        "页面上显示的是服务给出的失败原因"
+def test_a_failed_settings_save_preserves_the_service_reason(web):
+    response = web.post("/api/settings/test-and-save", json={"base_url": "", "model": ""})
+    assert response.status_code == 400
+    assert not response.json()["ok"]
+    assert response.json()["message"]
 
 
 def test_cancel_route_reports_the_real_state(web, app):

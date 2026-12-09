@@ -192,7 +192,7 @@ def list_sources(store, session_id: str) -> list[dict]:
     items = []
     for record in list_session_sources(store, session_id):
         readable = read_source_authorization(store, record["source_id"]) is None
-        items.append({"ref": source_ref(record["name"], record["version"]), "name": record["name"],
+        items.append({"ref": source_ref(record["name"], record["version"]), "source_id": record["source_id"], "name": record["name"],
                       "version": record["version"], "filename": record["filename"],
                       "row_count": record["row_count"],
                       "columns": [column["name"] for column in record["columns"]],

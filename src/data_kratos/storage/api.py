@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import json
 
-from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _files, _run, _sources
+from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _files, _projects, _run, _sources
 from data_kratos.storage._engine import Store
 
-__all__ = ["Store", "count_sessions", "create_session", "write_request", "read_request",
+__all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_request", "read_request",
+           "list_projects", "create_project", "assign_project",
            "list_requests", "put_artifact", "get_artifact", "get_artifact_text",
            "write_source_version", "read_pointer", "read_source_version", "read_source",
            "list_session_sources", "write_source_authorization", "read_source_authorization", "sources_are_readable",
            "write_source_description", "read_source_description",
            "migrate_source_files", "read_file_version", "list_personal_files", "snapshot_session_files",
            "write_source_import", "read_source_import", "finish_source_import",
+           "bound_source", "bind_source", "remove_binding", "revoke_file_version",
            "register_execution_result", "read_execution", "read_result", "list_attempt_results",
            "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
            "append_history", "read_history", "append_event", "read_events",
@@ -25,6 +27,9 @@ __all__ = ["Store", "count_sessions", "create_session", "write_request", "read_r
            "cancel_card"]
 
 write_source_version = _sources.write_source_version
+list_projects = _projects.list_projects
+create_project = _projects.create_project
+assign_project = _projects.assign_project
 migrate_source_files = _files.migrate_source_files
 read_file_version = _files.read_file_version
 list_personal_files = _files.list_personal_files
@@ -32,6 +37,10 @@ snapshot_session_files = _files.snapshot_session_files
 write_source_import = _sources.write_source_import
 read_source_import = _sources.read_source_import
 finish_source_import = _sources.finish_source_import
+bound_source = _sources.bound_source
+bind_source = _sources.bind_source
+remove_binding = _sources.remove_binding
+revoke_file_version = _sources.revoke_file_version
 read_pointer = _sources.read_pointer
 read_source_version = _sources.read_source_version
 read_source = _sources.read_source
@@ -89,6 +98,17 @@ def create_session(store: Store) -> str:
         conn.execute("INSERT INTO sessions(session_id, created_at) VALUES (?, ?)",
                      [session_id, _engine.now()])
     return session_id
+
+
+def list_sessions(store: Store) -> list[dict]:
+    with store._read() as conn:
+        rows = conn.execute(
+            """SELECT s.session_id, s.created_at, p.project_id,
+                      (SELECT json_extract(r.payload, '$.question') FROM requests r
+                       WHERE r.session_id = s.session_id ORDER BY r.rowid LIMIT 1) AS title
+               FROM sessions s LEFT JOIN session_projects p USING(session_id) ORDER BY s.rowid DESC"""
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def write_request(store: Store, session_id: str, request_id: str, question: str,

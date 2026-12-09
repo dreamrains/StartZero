@@ -120,7 +120,7 @@ def read_events(store: Store, session_id: str, after_seq: int = 0) -> list[dict]
 def session_revocation_count(store: Store, session_id: str) -> int:
     """会话授权变更标记。源版撤权只追加一次，投影跨过撤权时需重建。"""
     with store._read() as conn:
-        return conn.execute("SELECT count(*) FROM source_authorization a JOIN sources s USING(source_id)"
+        return conn.execute("SELECT count(DISTINCT a.source_id) FROM source_read_revocations a JOIN sources s USING(source_id)"
                             " WHERE s.session_id = ?", (session_id,)).fetchone()[0]
 
 

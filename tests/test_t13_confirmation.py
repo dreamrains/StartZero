@@ -369,8 +369,8 @@ def test_web_shows_the_card_and_resumes_through_the_card_entry(app):
         assert repeat.status_code == 200 and repeat.json()["state"] == "committed", "同一答复再提交读回原状态"
         for bad in ({"answers": []}, {"answers": BOTH, "adopt_current": "yes"}):
             assert web.post(entry, json=bad).status_code == 400
-        html = web.get("/").text
-        assert "提交答复" in html and ".confirmation {" in html, "卡由页面按持久记录渲染"
+        [turn] = web.get(f"/api/sessions/{session}/turns").json()
+        assert turn["card"] is None and turn["answer_id"] == answer["answer_id"]
     finally:
         web.close()
         server.shutdown()

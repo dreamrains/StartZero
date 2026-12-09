@@ -50,8 +50,8 @@ def migrate_source_files(store) -> None:
 
 
 _VERSION = (
-    "SELECT v.*, EXISTS(SELECT 1 FROM source_files b JOIN source_authorization a ON a.source_id = b.source_id"
-    " WHERE b.file_version_id = v.file_version_id) AS revoked FROM file_versions v")
+    "SELECT v.*, EXISTS(SELECT 1 FROM file_read_revocations a"
+    " WHERE a.file_version_id = v.file_version_id) AS revoked FROM file_versions v")
 
 
 def _version(row) -> dict:

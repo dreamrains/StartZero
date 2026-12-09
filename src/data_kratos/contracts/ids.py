@@ -6,7 +6,7 @@ import secrets
 
 _PREFIX = {"session": "sess", "request": "req", "attempt": "att", "call": "call", "source": "src",
            "execution": "exec", "answer": "ans", "card": "card", "file": "file", "file_version": "fv",
-           "source_import": "imp"}
+           "source_import": "imp", "project": "proj"}
 
 
 def new_id(kind: str) -> str:

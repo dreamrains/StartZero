@@ -1,0 +1,370 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { api, type ImportTicket, type Page, type PersonalFile, type Project, type Session, type Settings, type Source, type SourceDetail } from "./api";
+import { DataTable, Icon, Modal, scalar, type Translate } from "./ui";
+
+export type Theme = "system" | "light" | "dark";
+export type Language = "system" | "zh" | "en";
+type PanelProps = { close: () => void; t: Translate };
+const fileTypes = ".csv,.tsv,.txt,.xlsx,.xlsm,.json,.jsonl,.ndjson,.md";
+
+export function SettingsPanel({ close, t, settings, onSaved, theme, setTheme, language, setLanguage }: PanelProps & {
+  settings?: Settings; onSaved: (settings: Settings) => void;
+  theme: Theme; setTheme: (theme: Theme) => void;
+  language: Language; setLanguage: (language: Language) => void;
+}) {
+  const [section, setSection] = useState("appearance");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const fields = [
+    ["base_url", t("API 地址", "API base URL")], ["model", t("模型 ID", "Model ID")],
+    ["api_key", t("访问密钥", "API key")], ["reasoning_effort", t("分析推理", "Analysis reasoning")],
+    ["review_reasoning_effort", t("审核推理", "Review reasoning")], ["context_tokens", t("上下文窗口", "Context window")],
+    ["max_input_tokens", t("输入上限", "Input limit")], ["max_output_tokens", t("输出上限", "Output limit")],
+  ];
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    const draft = Object.fromEntries(Array.from(new FormData(event.currentTarget), ([key, value]) => [key, String(value)]));
+    try {
+      onSaved((await api.saveSettings(draft)).settings);
+      setMessage(t("连接测试通过，已保存", "Connection verified and saved"));
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <Modal title={t("设置", "Settings")} close={close} t={t} id="settings">
+    <div className="sz-settings">
+      <nav aria-label={t("设置分类", "Settings sections")}>
+        {[["appearance", t("外观与语言", "Appearance and language")], ["model", t("模型连接", "Model connection")],
+          ["about", t("关于", "About")]].map(([id, label]) =>
+          <button className={`sk-row ${section === id ? "is-active" : ""}`} aria-current={section === id ? "page" : undefined}
+            key={id} onClick={() => setSection(id)}>{label}</button>)}
+      </nav>
+      <section>
+        {section === "appearance" && <>
+          <label className="sz-field">{t("外观", "Appearance")}
+            <select className="sk-input" aria-label={t("外观", "Appearance")} value={theme} onChange={event => setTheme(event.target.value as Theme)}>
+              <option value="system">{t("跟随系统", "System")}</option><option value="light">{t("浅色", "Light")}</option>
+              <option value="dark">{t("深色", "Dark")}</option>
+            </select>
+          </label>
+          <label className="sz-field">{t("界面语言", "Display language")}
+            <select className="sk-input" aria-label={t("界面语言", "Display language")} value={language} onChange={event => setLanguage(event.target.value as Language)}>
+              <option value="system">{t("跟随浏览器", "Browser preference")}</option>
+              <option value="zh">简体中文</option><option value="en">English</option>
+            </select>
+          </label>
+        </>}
+        {section === "model" && <form className="sz-fields" onSubmit={event => void save(event)}>
+          {fields.map(([key, label]) => <label className="sz-field" key={key}>
+            {label}<input name={key} type={key === "api_key" ? "password" : "text"} className="sk-input"
+              autoComplete="off" defaultValue={settings?.editable?.[key] ?? ""} />
+          </label>)}
+          {settings?.fields && <details>
+            <summary>{t("生效配置", "Effective configuration")}</summary>
+            <dl>{Object.entries(settings.fields).map(([key, field]) => <div key={key}>
+              <dt>{fields.find(([id]) => id === key)?.[1] || key}</dt><dd>{scalar(field.value)} · {field.source}</dd>
+            </div>)}</dl>
+          </details>}
+          <button className="sk-btn sk-btn--primary" disabled={busy}>{t("测试并保存", "Test and save")}</button>
+          {message && <p role="status">{message}</p>}
+        </form>}
+        {section === "about" && <p>StartZero · V0.3</p>}
+      </section>
+    </div>
+  </Modal>;
+}
+
+export function UploadPanel({ close, t, session, saved, replace }: PanelProps & {
+  session: string; saved: (ref: string) => void; replace?: Source;
+}) {
+  const [ticket, setTicket] = useState<Extract<ImportTicket, { status: "needs_sheet" }>>();
+  const [fileName, setFileName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const delimited = /\.(csv|tsv|txt)$/i.test(fileName);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      if (ticket) {
+        saved((await api.selectSheet(session, ticket.ticket_id, String(form.get("worksheet")))).ref);
+      } else {
+        const file = form.get("file");
+        if (!(file instanceof File) || !file.name) return;
+        const params = new URLSearchParams();
+        if (delimited) params.set("encoding", String(form.get("encoding")));
+        if (form.get("delimiter")) params.set("delimiter", String(form.get("delimiter")));
+        const imported = await api.upload(session, file, params, replace);
+        if ("ticket_id" in imported) setTicket(imported);
+        else saved(imported.ref);
+      }
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  const title = ticket ? t("选择工作表", "Select worksheet") :
+    replace ? t("上传新版本", "Upload new version") : t("上传文件", "Upload file");
+  return <Modal title={title} id="upload-dialog" close={close} t={t}>
+    <form className="sz-fields" onSubmit={event => void submit(event)}>
+      {ticket ? <>
+        <p>{ticket.filename}</p>
+        <label className="sz-field">{t("工作表", "Worksheet")}
+          <select className="sk-input" name="worksheet" aria-label={t("工作表", "Worksheet")} required defaultValue="">
+            <option value="" disabled>{t("请选择", "Select")}</option>
+            {ticket.worksheets.map(sheet => <option key={sheet}>{sheet}</option>)}
+          </select>
+        </label>
+      </> : <>
+        <label className="sz-field">{t("文件", "File")}<input id="upload" type="file" name="file" accept={fileTypes}
+          required onChange={event => setFileName(event.currentTarget.files?.[0]?.name ?? "")} /></label>
+        {delimited && <><label className="sz-field">{t("文本编码", "Text encoding")}
+          <select className="sk-input" name="encoding"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030</option></select>
+        </label>
+        <label className="sz-field">{t("分隔符", "Delimiter")}
+          <select className="sk-input" name="delimiter">
+            <option value="">{t("自动", "Auto")}</option><option value="comma">{t("逗号", "Comma")}</option>
+            <option value="tab">{t("制表符", "Tab")}</option><option value="semicolon">{t("分号", "Semicolon")}</option>
+            <option value="pipe">{t("竖线", "Pipe")}</option>
+          </select>
+        </label></>}
+      </>}
+      {error && <p role="alert">{error}</p>}
+      <button className="sk-btn sk-btn--primary" disabled={busy}>{t("导入", "Import")}</button>
+    </form>
+  </Modal>;
+}
+
+function DescriptionForm({ data, session, t, saved }: {
+  data: SourceDetail; session: string; t: Translate; saved: () => void;
+}) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const existing = data.description;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const columns = Object.fromEntries(data.columns.map((column, index) => [column, {
+      meaning: String(form.get(`meaning-${index}`) || ""), unit: String(form.get(`unit-${index}`) || ""),
+    }]));
+    setBusy(true);
+    try {
+      await api.description(session, data.ref, { expected_revision: existing?.revision ?? 0, grain: String(form.get("grain")), columns });
+      setMessage(t("已保存说明", "Description saved"));
+      saved();
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <details><summary>{t("编辑来源说明", "Edit source description")}</summary>
+    <form className="sz-fields" key={existing?.revision ?? 0} onSubmit={event => void submit(event)}>
+      <label className="sz-field">{t("数据粒度", "Row grain")}
+        <input className="sk-input" name="grain" defaultValue={existing?.grain || ""} /></label>
+      {data.columns.map((column, index) => <fieldset key={index} className="sz-fields">
+        <legend>{column}</legend>
+        <label className="sz-field">{t("含义", "Meaning")}<input className="sk-input" name={`meaning-${index}`}
+          defaultValue={existing?.columns[column]?.meaning ?? ""} /></label>
+        <label className="sz-field">{t("单位", "Unit")}<input className="sk-input" name={`unit-${index}`}
+          defaultValue={existing?.columns[column]?.unit ?? ""} /></label>
+      </fieldset>)}
+      <button className="sk-btn sk-btn--secondary" disabled={busy}>{t("保存说明", "Save description")}</button>
+      {message && <p role="status">{message}</p>}
+    </form>
+  </details>;
+}
+
+export function SourcesPanel({ close, t, sources, selected, session, changed, replace }: PanelProps & {
+  sources: Source[]; selected: string; session: string; changed: () => void; replace: (source: Source) => void;
+}) {
+  const [ref, select] = useState(selected);
+  const [limit, setLimit] = useState(10);
+  const [revision, reload] = useState(0);
+  const [detail, setDetail] = useState<SourceDetail>();
+  const [error, setError] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [removed, setRemoved] = useState("");
+  const target = sources.find(source => source.ref === ref);
+  const readable = target?.readable && removed !== ref;
+  const command = useRef<{ id: string; source: string } | null>(null);
+  useEffect(() => {
+    setDetail(undefined);
+    setError("");
+    setConfirm(false);
+    if (!ref) return;
+    let current = true;
+    api.source(session, ref, limit).then(value => { if (current) setDetail(value); }).catch(error => {
+      if (current) setError(error.message);
+    });
+    return () => { current = false; };
+  }, [ref, session, limit, revision, readable]);
+  async function revoke() {
+    if (!confirm) return setConfirm(true);
+    if (!target?.source_id) return;
+    if (command.current?.source !== target.source_id) command.current = { id: crypto.randomUUID(), source: target.source_id };
+    setBusy(true);
+    try {
+      await api.removeBinding(session, target.source_id, command.current.id);
+      setRemoved(ref);
+      setDetail(undefined);
+      reload(value => value + 1);
+      changed();
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <Modal title={t("会话来源", "Session sources")} close={close} t={t} id="source-details">
+    {!sources.length && <p>{t("尚无数据来源", "No sources yet")}</p>}
+    {sources.length > 0 && <label className="sz-field">{t("来源版本", "Source version")}
+      <select className="sk-input" aria-label={t("来源版本", "Source version")} value={ref} onChange={event => select(event.target.value)}>
+        <option value="">{t("请选择", "Select")}</option>
+        {sources.map(source => <option value={source.ref} key={source.ref}>
+          {source.name} v{source.version}{source.worksheet && ` · ${source.worksheet}`}
+          {!source.readable && t(" · 已撤销读取", " · Revoked")}
+        </option>)}
+      </select></label>}
+    {detail && detail.ref === ref && readable && <div className="sz-fields">
+      <p>{detail.filename}{detail.worksheet && ` · ${detail.worksheet}`} · {t(`${detail.row_count} 行`, `${detail.row_count} rows`)}</p>
+      <label className="sz-field">{t("预览行数", "Preview rows")}
+        <select className="sk-input" value={limit} onChange={event => setLimit(Number(event.target.value))}>
+          {Array.from({ length: 50 }, (_, i) => <option key={i}>{i + 1}</option>)}
+        </select>
+      </label>
+      {detail.note && <p>{detail.note}</p>}
+      {Boolean(detail.table_info?.missing_formula_caches) && <p>
+        {t("未缓存的公式值在预览中显示为空。", "Formulas with no cached value appear blank in the preview.")}</p>}
+      <DataTable columns={detail.columns} rows={detail.rows} />
+      <DescriptionForm data={detail} session={session} t={t} saved={() => reload(value => value + 1)} />
+      {confirm && <p role="status">{t("移除后，当前会话中依赖此绑定的内容会收窄。", "Content in this session that depends on this binding will be restricted.")}</p>}
+      <div className="sz-actions">
+        <button className="sk-btn sk-btn--secondary" onClick={() => replace(detail)}>{t("上传新版本", "Upload new version")}</button>
+        <button className="sk-btn sk-btn--secondary" disabled={busy || !target?.source_id} onClick={() => void revoke()}>
+          {confirm ? t("确认移除", "Confirm removal") : t("从此会话移除", "Remove from this session")}</button>
+      </div>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+  </Modal>;
+}
+
+type Introduction = {
+  command: string; file: string; version: string; worksheet: string | null; target: string;
+};
+type FileActions = {
+  sessions: Session[]; projects: Project[]; current: string; introduce: (selection: Introduction) => Promise<void>; changed: () => void;
+};
+
+export function DataSpace({ t, upload, files, ...actions }: FileActions & {
+  t: Translate; upload: () => void; files: PersonalFile[];
+}) {
+  const [fileId, select] = useState("");
+  const file = files.find(file => file.file_id === fileId);
+  return <>
+    <header className="sk-head"><span className="sk-head__title">{t("数据空间", "Data space")}</span><span className="sk-spacer" />
+      <button className="sk-btn sk-btn--primary" onClick={upload}><Icon name="upload" />{t("上传文件", "Upload file")}</button>
+    </header>
+    <div className="sk-scroll"><div className="sk-col sz-asset-list">
+      {file ? <PersonalPreview key={file.file_id} file={file} close={() => select("")} t={t} {...actions} /> :
+        !files.length ? <p>{t("尚无文件", "No files yet")}</p> :
+          <table className="sk-table">
+            <thead><tr><th>{t("文件", "File")}</th><th>{t("版本", "Version")}</th><th>{t("状态", "Status")}</th></tr></thead>
+            <tbody>{files.map(file => {
+              const latest = file.versions[0];
+              return <tr key={file.file_id}><td><button className="sk-link" onClick={() => select(file.file_id)}>
+                {latest.filename}</button></td><td>v{latest.version}</td><td>{fileStatus(latest.status, t)}</td></tr>;
+            })}</tbody>
+          </table>}
+    </div></div>
+  </>;
+}
+
+function fileStatus(status: string, t: Translate) {
+  const labels: Record<string, string> = { available: t("可读", "Available"), revoked: t("已撤销读取", "Revoked"),
+    missing: t("原文件缺失", "Original file missing"), corrupt: t("原文件损坏", "Original file damaged") };
+  return labels[status] || status;
+}
+
+function PersonalPreview({ file, close, t, sessions, projects, current, introduce, changed }: PanelProps & FileActions & { file: PersonalFile }) {
+  const [id, setId] = useState(file.versions[0].file_version_id);
+  const [worksheet, setWorksheet] = useState("");
+  const [limit, setLimit] = useState(10);
+  const [page, setPage] = useState<Page>();
+  const [error, setError] = useState("");
+  const [target, setTarget] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [revoked, setRevoked] = useState("");
+  const pending = useRef<{ key: string; command: string } | null>(null);
+  const version = file.versions.find(version => version.file_version_id === id);
+  const sheet = worksheet || version?.worksheets[0] || "";
+  const status = revoked === id ? "revoked" : version?.status;
+  useEffect(() => {
+    setPage(undefined);
+    setError("");
+    if (status !== "available") return;
+    let current = true;
+    api.personalPreview(file.file_id, id, sheet, limit).then(value => { if (current) setPage(value); }).catch(error => {
+      if (current) setError(error.message);
+    });
+    return () => { current = false; };
+  }, [file.file_id, id, sheet, limit, status]);
+
+  async function update(kind: "bind" | "revoke") {
+    if (kind === "revoke" && !confirm) { setConfirm(true); return; }
+    const key = JSON.stringify([kind, id, sheet, target]);
+    if (pending.current?.key !== key) pending.current = { key, command: crypto.randomUUID() };
+    setBusy(true);
+    setError("");
+    try {
+      if (kind === "revoke") {
+        await api.revokeVersion(file.file_id, id, pending.current.command);
+        setRevoked(id);
+        setConfirm(false);
+        changed();
+      } else {
+        await introduce({ command: pending.current.command, file: file.file_id, version: id, worksheet: sheet || null, target });
+      }
+      pending.current = null;
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <div className="sz-fields">
+    <button className="sk-link" onClick={close}>{t("返回文件列表", "Back to files")}</button>
+    <h2>{version?.filename}</h2>
+    <label className="sz-field">{t("版本", "Version")}
+      <select className="sk-input" value={id} onChange={event => { setId(event.target.value); setWorksheet(""); setConfirm(false); }}>
+        {file.versions.map(v => <option value={v.file_version_id} key={v.file_version_id}>v{v.version} · {fileStatus(v.status, t)}</option>)}
+      </select>
+    </label>
+    {Boolean(version?.worksheets.length) && <label className="sz-field">{t("工作表", "Worksheet")}
+      <select className="sk-input" value={sheet} onChange={event => setWorksheet(event.target.value)}>
+        {version?.worksheets.map(name => <option key={name}>{name}</option>)}
+      </select>
+    </label>}
+    <label className="sz-field">{t("预览行数", "Preview rows")}
+      <select className="sk-input" value={limit} onChange={event => setLimit(Number(event.target.value))}>
+        {Array.from({ length: 50 }, (_, i) => <option key={i}>{i + 1}</option>)}
+      </select>
+    </label>
+    {status && status !== "available" && <p role="status">{fileStatus(status, t)}</p>}
+    {page && status === "available" && <><DataTable columns={page.columns} rows={page.rows} />{page.note && <p>{page.note}</p>}</>}
+    {status === "available" && <>
+      <label className="sz-field">{t("目标会话", "Target session")}
+        <select className="sk-input" aria-label={t("目标会话", "Target session")} value={target} onChange={event => setTarget(event.target.value)}>
+          <option value="">{t("新会话", "New session")}</option>
+          {sessions.map(session => {
+            const project = projects.find(project => project.project_id === session.project_id);
+            return <option key={session.session_id} value={session.session_id}>
+              {project ? `${project.name} / ` : ""}{session.title || session.session_id}
+            </option>;
+          })}
+        </select>
+      </label>
+      {confirm && <p role="status">{t("撤销后，所有会话均不能读取该原件版本。", "All sessions will lose access to this file version.")}</p>}
+      <div className="sz-actions">
+        <button className="sk-btn sk-btn--primary" disabled={busy} onClick={() => void update("bind")}>{t("加入会话", "Add to session")}</button>
+        <button className="sk-btn sk-btn--secondary" disabled={busy} onClick={() => void update("revoke")}>
+          {confirm ? t("确认撤销版本读取", "Confirm version revocation") : t("撤销此版本的读取权限", "Revoke this file version")}</button>
+      </div>
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
