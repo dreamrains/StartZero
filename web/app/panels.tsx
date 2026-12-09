@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type ImportTicket, type Page, type PersonalFile, type Project, type Session, type Settings, type Source, type SourceDetail } from "./api";
+import { api, type DataLocation, type ImportTicket, type Page, type PersonalFile, type Project, type Session, type Settings, type Source, type SourceDetail } from "./api";
 import { DataTable, Icon, Modal, scalar, type Translate } from "./ui";
 
 export type Theme = "system" | "light" | "dark";
@@ -36,6 +36,7 @@ export function SettingsPanel({ close, t, settings, onSaved, theme, setTheme, la
     <div className="sz-settings">
       <nav aria-label={t("设置分类", "Settings sections")}>
         {[["appearance", t("外观与语言", "Appearance and language")], ["model", t("模型连接", "Model connection")],
+          ["location", t("数据位置", "Data location")],
           ["about", t("关于", "About")]].map(([id, label]) =>
           <button className={`sk-row ${section === id ? "is-active" : ""}`} aria-current={section === id ? "page" : undefined}
             key={id} onClick={() => setSection(id)}>{label}</button>)}
@@ -69,10 +70,83 @@ export function SettingsPanel({ close, t, settings, onSaved, theme, setTheme, la
           <button className="sk-btn sk-btn--primary" disabled={busy}>{t("测试并保存", "Test and save")}</button>
           {message && <p role="status">{message}</p>}
         </form>}
+        {section === "location" && <DataLocationPanel t={t} />}
         {section === "about" && <p>StartZero · V0.3</p>}
       </section>
     </div>
   </Modal>;
+}
+
+function DataLocationPanel({ t }: { t: Translate }) {
+  const [value, setValue] = useState<DataLocation>();
+  const [path, setPath] = useState("");
+  const [error, setError] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
+  const command = useRef<{ id: string; path: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.dataLocation().then(result => { if (live) setValue(result); }).catch(error => { if (live) setError(error.message); });
+    return () => { live = false; };
+  }, []);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!confirm) { setConfirm(true); return; }
+    if (command.current?.path !== path) command.current = { path, id: crypto.randomUUID() };
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.moveData(path, command.current.id);
+      if (value) setValue({ ...value, can_move: false, ...result });
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function cleanup() {
+    if (!value?.old_copy) return;
+    if (!confirmCleanup) { setConfirmCleanup(true); return; }
+    setBusy(true);
+    setError("");
+    try {
+      await api.cleanupData(value.old_copy.path);
+      setValue(await api.dataLocation());
+      setConfirmCleanup(false);
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  const label = value?.source === "saved" ? t("已选位置", "Saved location") :
+    value?.source === "explicit" ? t("由启动参数指定", "Set by the launcher") :
+    value?.source === "previous_install" ? t("上一版本数据位置", "Location from a previous installation") :
+    t("默认位置", "Default location");
+  return <div className="sz-fields">
+    {value && <>
+      <div><strong>{label}</strong><div className="sz-lines sk-mono">{value.path}</div></div>
+      {value.bytes !== null && <p>{t("预计搬迁数据量", "Estimated data to move")} · {(value.bytes / (1024 * 1024)).toFixed(1)} MiB</p>}
+      {value.restart_required && <p role="status">{t("搬迁完成，请重新启动以使用以下位置。", "Move complete. Restart to use this location.")}
+        <br />{value.target}</p>}
+      {value.old_copy && <div className="sz-fields">
+        <strong>{t("旧数据副本", "Previous data copy")}</strong>
+        <span className="sk-mono sz-lines">{value.old_copy.path}</span>
+        <span>{t("可释放", "Reclaimable")} · {(value.old_copy.bytes / (1024 * 1024)).toFixed(1)} MiB</span>
+        {confirmCleanup && <p role="status">{t("确认后将删除这个路径中的旧数据库和原件副本。", "Confirm to delete the previous database and original-file copies at this path.")}</p>}
+        <button className="sk-btn sk-btn--secondary" disabled={busy} onClick={() => void cleanup()}>
+          {confirmCleanup ? t("确认清理旧副本", "Confirm cleanup") : t("清理旧副本", "Clean up previous copy")}</button>
+      </div>}
+      {value.can_move && <form className="sz-fields" onSubmit={event => void submit(event)}>
+        <label className="sz-field">{t("新位置的绝对路径", "Absolute path to new location")}
+          <input className="sk-input" value={path} required onChange={event => { setPath(event.target.value); setConfirm(false); }} />
+        </label>
+        {value.path !== value.default && <button type="button" className="sk-link" onClick={() => {
+          setPath(value.default); setConfirm(false);
+        }}>{t("使用默认位置", "Use the default location")}</button>}
+        {confirm && <p>{t("现有会话、答复和原件将复制到此目录。运行结束后可以重启使用新位置。", "Sessions, answers, and originals will be copied here. Restart after the move to use the new location.")}</p>}
+        <button className="sk-btn sk-btn--primary" disabled={busy || !path.trim()}>
+          {busy ? t("正在搬迁", "Moving data") : confirm ? t("确认搬迁", "Confirm move") : t("更改数据位置", "Change location")}
+        </button>
+      </form>}
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
 }
 
 export function UploadPanel({ close, t, session, saved, replace }: PanelProps & {

@@ -179,6 +179,59 @@ def test_concurrent_identical_submissions_resume_once(app):
     assert (len(app.transport.sent), len(request_attempts(app.store, waiting["request_id"]))) == (4, 1)
 
 
+def test_reopens_accepted_confirmation_before_its_first_claim(app, monkeypatch):
+    session, waiting = waiting_for(app)
+    before = list_model_calls(app.store, session, request_id=waiting["request_id"])
+    with monkeypatch.context() as stopped:
+        stopped.setattr(runtime, "_start_resume", lambda *args: None)
+        received = resume_confirmation(app, session, waiting["card_id"], BOTH)
+    assert received["state"] == "queued"
+    saved = read_attempt(app.store, waiting["attempt_id"])
+    assert saved["facts"]["resume_pending"] is True and saved["facts"]["resume"]["reply"] == {"answers": BOTH}
+    assert list_model_calls(app.store, session, request_id=waiting["request_id"]) == before
+    reopened = create_app(app.store.root, app.config_dir, transport=app.transport)
+    app.transport.steps[:] = [compute(), FINAL_85, lambda body: verdict("b1")]
+    recovered = read_attempt(reopened.store, waiting["attempt_id"])
+    assert recovered["facts"]["resume_pending"] is True
+    assert resume_confirmation(reopened, session, waiting["card_id"], BOTH)["attempt_id"] == waiting["attempt_id"]
+    with pytest.raises(Conflict):
+        resume_confirmation(reopened, session, waiting["card_id"], COUPON)
+    runtime.recover_pending_resumes(reopened)
+    runtime.recover_pending_resumes(reopened)
+    for _ in range(200):
+        if request_state(reopened, waiting["request_id"])["state"] == "committed":
+            break
+        time.sleep(.05)
+    assert net_value(reopened, session, waiting["request_id"]) == 85
+    calls = list_model_calls(reopened.store, session, request_id=waiting["request_id"])
+    assert [row["purpose"] for row in calls[len(before):]] == ["analysis", "analysis", "review"]
+    assert all(row["attempt_id"] == waiting["attempt_id"] for row in calls)
+
+
+def test_mixed_confirmation_preserves_both_choices_and_verbatim_text(app):
+    session = ledger(app)
+    questions = [
+        {**ASK["questions"][0], "kind": "multi"},
+        {"id": "scope", "kind": "text", "question": "本次的用途？", "impact": "决定展示说明", "options": []},
+    ]
+    app.transport.steps[:] = [lambda _: tool("mixed", "ask_user", subjects=ASK["subjects"], questions=questions)]
+    turn = submit_request(app, session, "先确认扣除项与汇总说明")
+    assert turn["state"] == "awaiting_confirmation"
+    reply = [{"id": "cost", "option_ids": ["both", "coupon"], "text": "  保留我的原话  "},
+             {"id": "scope", "text": "用作财务说明。"}]
+    bad = [{**reply[0], "option_ids": ["both", "both"]}, reply[1]]
+    with pytest.raises(Invalid):
+        answer_confirmation(app, session, turn["card_id"], bad)
+    assert read_card(app.store, turn["card_id"])["state"] == "pending"
+    app.transport.steps[:] = [compute(), FINAL_85, lambda _: verdict("b1")]
+    done = answer_confirmation(app, session, turn["card_id"], reply)
+    assert done["attempt_id"] == turn["attempt_id"] and done["state"] == "committed"
+    assert read_card(app.store, turn["card_id"])["reply"] == {"answers": reply}
+    content = app.transport.sent[1]["body"]["messages"][-1]["content"]
+    assert "option_id=both" in content and "option_id=coupon" in content
+    assert reply[0]["text"] in content and reply[1]["text"] in content
+
+
 BAD_BATCHES = [
     ({"subjects": ["source:ledger:v1"], "questions": []}, "Invalid", ["questions"]),
     ({"subjects": ["source:ledger:v1"], "questions": [ASK["questions"][0]] * 5}, "Invalid", ["questions"]),

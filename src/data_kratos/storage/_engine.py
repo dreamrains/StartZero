@@ -9,14 +9,17 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 
-from data_kratos.contracts.errors import Conflict
+from data_kratos.contracts.errors import Conflict, Denied
 
 
 class Store:
     """数据目录：``kratos.db`` 与 ``artifacts/``。每个操作各开连接，进程内外都可冷读。"""
 
     def __init__(self, root: Path | str):
-        self.root = Path(root)
+        from data_kratos.storage._relocation import require_activated_target
+
+        self.root = Path(root).resolve()
+        require_activated_target(self.root)
         self.root.mkdir(parents=True, exist_ok=True)
         with closing(connect(self.root)) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
@@ -25,15 +28,27 @@ class Store:
     @contextmanager
     def _write(self):
         with closing(connect(self.root)) as conn, transaction(conn):
+            _check_active_root(conn)
             yield conn
 
     @contextmanager
     def _read(self):
         with closing(connect(self.root)) as conn:
+            _check_active_root(conn)
             yield conn
 
 
+def _check_active_root(conn):
+    if conn.execute("SELECT 1 FROM relocation_redirect WHERE id = 1").fetchone():
+        raise Denied("data_root_moved", "此数据位置已迁移，请重新启动使用当前位置")
+
+
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS relocation_redirect(
+  id         INTEGER PRIMARY KEY CHECK(id = 1),
+  operation  TEXT NOT NULL,
+  target     TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions(
   session_id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL

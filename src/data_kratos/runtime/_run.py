@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from time import time
 
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import describe, restore
-from data_kratos.storage.api import (append_event, open_attempt, read_attempt_state, read_request, request_attempts,
-                                     write_attempt, write_request)
+from data_kratos.storage.api import (append_event, claim_resume, open_attempt, read_attempt, read_attempt_state, read_request,
+                                     request_attempts, write_attempt, write_request)
 
 __all__ = ["Budget", "start", "pinned_config", "execute", "summary", "latest", "is_cancelled", "exhausted",
            "readback", "record_request"]
@@ -90,7 +92,7 @@ def pinned_config(app, attempt: dict):
     return restore(descriptor, app.config_dir, app.legacy_env, env_file=app.env_file) if descriptor else app.config()
 
 
-def execute(app, attempt: dict) -> dict:
+def execute(app, attempt: dict, *, resume_clock: Callable[[], float] = time) -> dict:
     """同一会话内一次只运行一个尝试；其余在此排队。未预期的异常也经运行出口留下真实终态。"""
     from data_kratos.runtime import _loop
 
@@ -98,6 +100,14 @@ def execute(app, attempt: dict) -> dict:
     try:
         with _session_lock(attempt["session_id"]):
             try:
+                if attempt["facts"].get("resume_pending"):
+                    outcome = claim_resume(app.store, attempt["attempt_id"], resume_clock())
+                    if outcome != "claimed":
+                        if outcome != "unavailable":
+                            append_event(app.store, attempt["session_id"], attempt["attempt_id"], "turn_ended",
+                                         {"state": "stopped", "reason": outcome})
+                        return summary(app, attempt["request_id"])
+                    attempt = read_attempt(app.store, attempt["attempt_id"])
                 return _loop.run(app, attempt)
             except Exception as error:
                 return _loop.fail(app, attempt["attempt_id"], error)

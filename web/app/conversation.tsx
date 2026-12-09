@@ -49,7 +49,7 @@ export function useConversation(session: string, version: number, onFailure: (er
         }
       } catch (error) {
         if (!active) return;
-        if (error instanceof ApiError && error.code === "access_denied") {
+        if (error instanceof ApiError && (error.code === "access_denied" || error.reason === "data_root_moved")) {
           setData(undefined);
           onFailure(error);
           return;
@@ -68,6 +68,7 @@ export function useConversation(session: string, version: number, onFailure: (er
 function Confirmation({ session, card, refresh, t }: { session: string; card: Card; refresh: () => void; t: Translate }) {
   const [index, setIndex] = useState(0);
   const [choices, setChoices] = useState<Record<string, string>>({});
+  const [multiChoices, setMultiChoices] = useState<Record<string, string[]>>({});
   const [text, setText] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -75,14 +76,17 @@ function Confirmation({ session, card, refresh, t }: { session: string; card: Ca
   if (!card.available) return <aside className="sk-ask" role="status">{t("这张确认卡当前不可读", "This confirmation is no longer available")}</aside>;
   const question = card.questions[index];
   if (!question) return null;
-  const complete = Boolean(text[question.id]?.trim() || choices[question.id]);
+  const complete = Boolean(text[question.id]?.trim() || choices[question.id] || multiChoices[question.id]?.length);
   async function submit(useCurrent = false) {
     if (!complete || busy) return;
     setError("");
     if (!useCurrent && index + 1 < card.questions.length) { setIndex(index + 1); return; }
     const answers: CardReply[] = [];
     for (const q of card.questions) {
-      if (text[q.id]?.trim()) answers.push({ id: q.id, text: text[q.id] });
+      if (q.kind === "multi" && (text[q.id]?.trim() || multiChoices[q.id]?.length)) {
+        answers.push({ id: q.id, option_ids: multiChoices[q.id] || [], ...(text[q.id]?.trim() ? { text: text[q.id] } : {}) });
+      }
+      else if (text[q.id]?.trim()) answers.push({ id: q.id, text: text[q.id] });
       else if (choices[q.id]) answers.push({ id: q.id, option_id: choices[q.id] });
       else { setIndex(card.questions.indexOf(q)); return; }
     }
@@ -103,14 +107,23 @@ function Confirmation({ session, card, refresh, t }: { session: string; card: Ca
       <legend className="sk-ask__q">{question.question}</legend>
       {question.impact && <p className="sk-ask__why">{question.impact}</p>}
       {question.options.map(option => <label className="sk-opt" key={option.id}>
-        <input type="radio" className="sk-opt__in" name={`${card.card_id}-${question.id}`} value={option.id}
-          checked={choices[question.id] === option.id} onChange={() => {
+        <input type={question.kind === "multi" ? "checkbox" : "radio"} className="sk-opt__in"
+          name={`${card.card_id}-${question.id}`} value={option.id}
+          checked={question.kind === "multi" ? Boolean(multiChoices[question.id]?.includes(option.id)) : choices[question.id] === option.id}
+          onChange={event => {
+            if (question.kind === "multi") {
+              const prior = multiChoices[question.id] || [];
+              const next = event.currentTarget.checked ? [...prior, option.id] : prior.filter(id => id !== option.id);
+              setMultiChoices({ ...multiChoices, [question.id]: next });
+              return;
+            }
             setChoices({ ...choices, [question.id]: option.id });
             setText({ ...text, [question.id]: "" });
           }} />
         <span className="sk-check" aria-hidden="true" /><span className="sk-opt__body">{option.label}</span>
       </label>)}
-      <label className="sz-field">{t("用自己的话回答", "Answer in your own words")}
+      <label className="sz-field">{question.kind === "multi" ? t("补充说明", "Additional details") :
+        t("用自己的话回答", "Answer in your own words")}
         <textarea rows={2} className="sk-input" value={text[question.id] || ""} onChange={event => {
           setText({ ...text, [question.id]: event.target.value });
           setChoices({ ...choices, [question.id]: "" });

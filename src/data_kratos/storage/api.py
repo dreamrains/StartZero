@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 
-from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _files, _projects, _run, _sources
+from data_kratos.storage import _answers, _artifacts, _cards, _engine, _evidence, _files, _projects, _relocation, _run, _sources
 from data_kratos.storage._engine import Store
 
 __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_request", "read_request",
+           "relocate", "measure_root", "follow_relocations", "redirect_at", "old_copy_status", "cleanup_old_copy",
            "list_projects", "create_project", "assign_project",
            "list_requests", "put_artifact", "get_artifact", "get_artifact_text",
            "write_source_version", "read_pointer", "read_source_version", "read_source",
@@ -24,9 +25,15 @@ __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_
            "commit_answer", "read_answer", "read_request_answer", "list_session_answers",
            "record_legacy_file_review", "read_legacy_file_reviews",
            "write_card", "read_card", "find_card", "session_cards", "answer_card", "supersede_card",
-           "cancel_card"]
+           "cancel_card", "pending_resumes", "claim_resume"]
 
 write_source_version = _sources.write_source_version
+relocate = _relocation.relocate
+measure_root = _relocation.measure_root
+follow_relocations = _relocation.follow_relocations
+redirect_at = _relocation.redirect_at
+old_copy_status = _relocation.old_copy_status
+cleanup_old_copy = _relocation.cleanup_old_copy
 list_projects = _projects.list_projects
 create_project = _projects.create_project
 assign_project = _projects.assign_project
@@ -83,6 +90,8 @@ session_cards = _cards.session_cards
 answer_card = _cards.answer_card
 supersede_card = _cards.supersede_card
 cancel_card = _cards.cancel_card
+pending_resumes = _cards.pending_resumes
+claim_resume = _cards.claim_resume
 
 
 def count_sessions(store: Store) -> int:

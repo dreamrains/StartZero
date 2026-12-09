@@ -63,16 +63,52 @@ def answer_card(store: Store, card_id: str, reply: dict) -> dict:
             return {"state": "answered", "applied": False}
         if row["state"] != "pending":
             return _settled(row, reply, digest)
-        attempt = conn.execute("SELECT state FROM attempts WHERE attempt_id = ?", [row["attempt_id"]]).fetchone()
+        attempt = conn.execute("SELECT state,facts FROM attempts WHERE attempt_id = ?", [row["attempt_id"]]).fetchone()
         if attempt is None or attempt["state"] != "awaiting_confirmation":
             return {"state": "pending", "applied": False, "reason": "attempt_not_awaiting"}
         problem = _binding_problem(conn, row["session_id"], json.loads(row["bindings"]))
         if problem:
             return {"state": "pending", "applied": False, "reason": problem}
         _settle(conn, row, "answered", reply, digest)
-        conn.execute("UPDATE attempts SET state = 'queued', finished_at = NULL WHERE attempt_id = ?",
-                     [row["attempt_id"]])
+        facts = json.loads(attempt["facts"])
+        facts.pop("awaiting", None)
+        facts.pop("deadline_epoch", None)
+        facts["resume_pending"] = True
+        facts["resume"] = {"card_id": card_id, "questions": json.loads(row["questions"]), "reply": reply, "kind": "resume"}
+        conn.execute("UPDATE attempts SET state = 'queued', finished_at = NULL, facts = ? WHERE attempt_id = ?",
+                     [_engine.canonical(facts), row["attempt_id"]])
     return {"state": "answered", "applied": True}
+
+
+def pending_resumes(store: Store) -> list[str]:
+    with store._read() as conn:
+        return [row["attempt_id"] for row in conn.execute(
+            "SELECT attempt_id FROM attempts WHERE state = 'queued' "
+            "AND json_extract(facts, '$.resume_pending') = 1 ORDER BY rowid"
+        )]
+
+
+def claim_resume(store: Store, attempt_id: str, started_at: float) -> str:
+    """Claim an accepted card once and check its bindings before starting the clock."""
+    with store._write() as conn:
+        attempt = conn.execute("SELECT session_id,state,facts FROM attempts WHERE attempt_id = ?", (attempt_id,)).fetchone()
+        if not attempt or attempt["state"] != "queued":
+            return "unavailable"
+        facts = json.loads(attempt["facts"])
+        if not facts.pop("resume_pending", False):
+            return "unavailable"
+        card = conn.execute("SELECT state,bindings,frozen FROM cards WHERE card_id = ?", (facts["resume"]["card_id"],)).fetchone()
+        if not card or card["state"] != "answered":
+            problem = "attempt_not_awaiting"
+        else:
+            problem = _binding_problem(conn, attempt["session_id"], json.loads(card["bindings"]))
+        if problem:
+            conn.execute("UPDATE attempts SET state = 'stopped', stop_reason = ?, finished_at = ?, facts = ? WHERE attempt_id = ?",
+                         (problem, _engine.now(), _engine.canonical(facts), attempt_id))
+            return problem
+        facts["deadline_epoch"] = started_at + json.loads(card["frozen"])["remaining_seconds"]
+        conn.execute("UPDATE attempts SET facts = ? WHERE attempt_id = ?", (_engine.canonical(facts), attempt_id))
+        return "claimed"
 
 
 def supersede_card(store: Store, card_id: str, reply: dict) -> dict:

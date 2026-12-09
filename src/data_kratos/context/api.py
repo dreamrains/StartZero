@@ -148,6 +148,13 @@ def resume_text(resume: dict) -> str:
             label = next((option["label"] for option in item["options"] if option["id"] == answer["option_id"]),
                          answer["option_id"])
             lines.append(f"- {answer['id']}：选择了「{label}」（option_id={answer['option_id']}）")
+        elif "option_ids" in answer:
+            labels = {option["id"]: option["label"] for option in item["options"]}
+            selections = "、".join(f"「{labels[option]}」（option_id={option}）" for option in answer["option_ids"])
+            if selections:
+                lines.append(f"- {answer['id']}：选择了{selections}")
+            if "text" in answer:
+                lines.append(f"- {answer['id']} 补充原话：{answer['text']}")
         else:
             lines.append(f"- {answer['id']}：{answer['text']}")
     if resume.get("kind") == "superseded":

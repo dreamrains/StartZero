@@ -1,0 +1,276 @@
+"""Snapshot one application data root while its SQLite write transaction is exclusive."""
+
+from contextlib import closing
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+
+from data_kratos.contracts.errors import Conflict, Corrupt, Invalid, Unavailable
+from data_kratos.storage import _engine
+
+MARKER = ".kratos-relocation.json"
+_SHA256 = re.compile(r"[a-f0-9]{64}")
+
+
+def _read_only(root: Path):
+    return sqlite3.connect((root / "kratos.db").as_uri() + "?mode=ro", uri=True, timeout=30)
+
+
+def redirect_at(root: Path) -> dict | None:
+    if not (root / "kratos.db").is_file():
+        return None
+    with closing(_read_only(root.resolve())) as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='relocation_redirect'").fetchone():
+            return None
+        row = conn.execute("SELECT operation,target FROM relocation_redirect WHERE id = 1").fetchone()
+        return {"operation": row[0], "target": row[1]} if row else None
+
+
+def follow_relocations(root: Path) -> Path:
+    visited = set()
+    while True:
+        if root in visited:
+            raise Corrupt("本机数据迁移记录形成循环")
+        visited.add(root)
+        redirect = redirect_at(root)
+        if not redirect:
+            return root
+        target = Path(redirect["target"]).resolve()
+        try:
+            marker = json.loads((target / MARKER).read_bytes())
+        except (OSError, ValueError) as error:
+            raise Unavailable("迁移后的数据位置不可用，请重新接入该位置") from error
+        if (marker.get("operation") != redirect["operation"] or marker.get("origin") != str(root)
+                or not marker.get("ready") or not (target / "kratos.db").is_file()):
+            raise Unavailable("迁移后的数据位置与已发布的身份不符")
+        root = target
+
+
+def require_activated_target(root: Path) -> None:
+    path = root / MARKER
+    if not path.is_file():
+        return
+    try:
+        marker = json.loads(path.read_bytes())
+        origin = Path(marker["origin"]).resolve()
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Unavailable("无法读取此位置的迁移记录") from error
+    if not marker.get("ready"):
+        raise Unavailable("此数据位置尚未完成迁移")
+    if marker.get("activated"):
+        return
+    if marker.get("target") != str(root):
+        raise Unavailable("此数据位置与迁移记录不符")
+    if redirect_at(origin) != {"operation": marker["operation"], "target": str(root)}:
+        raise Unavailable("此数据位置尚未发布为活动位置")
+    _publish_marker(path, {**marker, "activated": True})
+
+
+def artifact_inventory(root: Path) -> list[Path]:
+    paths = []
+    artifact_dir = root / "artifacts"
+    if artifact_dir.exists() and artifact_dir.resolve() != artifact_dir:
+        raise Corrupt("原件目录不在登记的数据位置")
+    for file in sorted(artifact_dir.glob("*/*")):
+        if not _SHA256.fullmatch(file.name):
+            continue
+        if file.parent.name != file.name[:2] or file.resolve() != file or not file.is_file():
+            raise Corrupt("原件路径与登记的摘要不符")
+        paths.append(file)
+    return paths
+
+
+def measure_root(root: Path) -> int:
+    files = artifact_inventory(root)
+    return sum(file.stat().st_size for file in files +
+               [root / name for name in ("kratos.db", "kratos.db-wal") if (root / name).is_file()])
+
+
+def _checksum(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _logical_sha(conn) -> str:
+    digest = hashlib.sha256()
+    for sql in conn.iterdump():
+        if not sql.startswith('INSERT INTO "relocation_redirect"'):
+            digest.update((sql + "\n").encode("utf8"))
+    return digest.hexdigest()
+
+
+def _publish_marker(path: Path, record: dict) -> None:
+    temp = path.with_suffix(".tmp")
+    temp.write_text(_engine.canonical(record), encoding="utf8")
+    temp.replace(path)
+
+
+def _prepare_target(origin: Path, destination: Path, operation: str) -> Path:
+    marker = destination / MARKER
+    expected = {"operation": operation, "origin": str(origin), "target": str(destination)}
+    destination.mkdir(parents=True, exist_ok=True)
+    if marker.is_file():
+        try:
+            record = json.loads(marker.read_bytes())
+        except ValueError as error:
+            raise Conflict("目标位置有无法识别的迁移记录") from error
+        if any(record.get(key) != value for key, value in expected.items()):
+            raise Conflict("目标位置属于其他迁移")
+        if {file.name for file in destination.iterdir()} - {MARKER, "kratos.db", "kratos.db.new", "artifacts", marker.with_suffix(".tmp").name}:
+            raise Conflict("目标位置含其他文件")
+    elif any(destination.iterdir()):
+        raise Conflict("目标位置须为空目录")
+    else:
+        _publish_marker(marker, {**expected, "ready": False})
+    return marker
+
+
+def relocate(store, destination: Path, operation: str) -> dict:
+    origin = store.root.resolve()
+    destination = destination.resolve()
+    if destination == origin or destination in origin.parents or origin in destination.parents:
+        raise Invalid("源数据与目标位置不能相同或相互包含", ["path"])
+    with closing(_engine.connect(origin)) as lock, _engine.transaction(lock):
+        published = lock.execute("SELECT operation,target FROM relocation_redirect WHERE id = 1").fetchone()
+        if published:
+            if published["operation"] != operation or published["target"] != str(destination):
+                raise Conflict("此位置已由另一操作迁移")
+            follow_relocations(origin)
+            return dict(published)
+        if lock.execute("SELECT 1 FROM attempts WHERE state IN ('queued','running','drafted','committing') LIMIT 1").fetchone():
+            raise Conflict("有尚未结算的请求，请等当前运行结束")
+        marker = _prepare_target(origin, destination, operation)
+        required = measure_root(origin)
+        if shutil.disk_usage(destination).free < required:
+            raise Unavailable("目标位置的可用空间不足")
+        copied = []
+        for file in artifact_inventory(origin):
+            relative = file.relative_to(origin)
+            target = destination / relative
+            if target.resolve() != target:
+                raise Conflict("目标原件路径含链接")
+            if target.exists():
+                if _checksum(target) != file.name or _checksum(file) != file.name:
+                    raise Corrupt(f"原件摘要不符：{file.name[:12]}")
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                partial = target.with_suffix(".new")
+                if partial.resolve() != partial:
+                    raise Conflict("目标临时文件路径含链接")
+                shutil.copyfile(file, partial)
+                if _checksum(partial) != file.name:
+                    partial.unlink()
+                    raise Corrupt(f"原件摘要不符：{file.name[:12]}")
+                partial.replace(target)
+            copied.append(relative.as_posix())
+        temporary = destination / "kratos.db.new"
+        final = destination / "kratos.db"
+        if temporary.resolve() != temporary or final.resolve() != final:
+            raise Conflict("目标数据库路径含链接")
+        with closing(_read_only(origin)) as source, closing(sqlite3.connect(temporary)) as snapshot:
+            source.backup(snapshot)
+            if snapshot.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or snapshot.execute("PRAGMA foreign_key_check").fetchone():
+                raise Corrupt("迁移后的数据库未通过一致性核对")
+            baseline = _logical_sha(snapshot)
+        temporary.replace(final)
+        _publish_marker(marker, {"operation": operation, "origin": str(origin), "target": str(destination), "ready": True,
+                                 "artifacts": copied, "snapshot_sha256": _checksum(final), "origin_logical_sha256": baseline})
+        lock.execute("INSERT INTO relocation_redirect VALUES (1, ?, ?)", (operation, str(destination)))
+    require_activated_target(destination)
+    return {"operation": operation, "target": str(destination)}
+
+
+def _old_copy(root: Path) -> tuple[Path, dict] | None:
+    path = root / MARKER
+    if not path.is_file():
+        return None
+    marker = json.loads(path.read_bytes())
+    if marker.get("target") != str(root) or not marker.get("activated") or marker.get("cleaned"):
+        return None
+    origin = Path(marker["origin"]).resolve()
+    if root == origin or root in origin.parents or origin in root.parents:
+        raise Corrupt("旧副本位置与活动位置重叠")
+    return origin, marker
+
+
+def old_copy_status(root: Path) -> dict | None:
+    previous = _old_copy(root)
+    if previous is None:
+        return None
+    origin, marker = previous
+    token = hashlib.sha256(marker["operation"].encode()).hexdigest()[:12]
+    quarantine = origin.with_name(f"{origin.name}.kratos-cleanup-{token}")
+    if origin.exists():
+        size = measure_root(origin)
+    elif quarantine.exists():
+        size = sum(file.stat().st_size for file in quarantine.glob("**/*") if file.is_file())
+    else:
+        size = 0
+    return {"path": str(origin), "bytes": size}
+
+
+def cleanup_old_copy(store, expected: Path) -> dict:
+    root = store.root.resolve()
+    with store._write():
+        previous = _old_copy(root)
+        if previous is None:
+            raise Unavailable("当前数据位置没有可清理的旧副本")
+        origin, marker = previous
+        if expected.resolve() != origin:
+            raise Conflict("当前旧副本位置已改变")
+        token = hashlib.sha256(marker["operation"].encode()).hexdigest()[:12]
+        quarantine = origin.with_name(f"{origin.name}.kratos-cleanup-{token}")
+        state = root / MARKER
+        if origin.exists():
+            redirect = redirect_at(origin)
+            if redirect != {"operation": marker["operation"], "target": str(root)}:
+                raise Conflict("旧副本已重新使用")
+            if quarantine.exists():
+                raise Conflict("旧副本清理目录已占用")
+            with closing(_read_only(origin)) as conn:
+                if _logical_sha(conn) != marker.get("origin_logical_sha256"):
+                    raise Conflict("旧副本数据库在搬迁后已有更改")
+            allowed = _cleanup_members(origin, marker)
+            current = {file.relative_to(origin).as_posix() for file in artifact_inventory(origin)}
+            if current != set(marker["artifacts"]):
+                raise Conflict("旧副本中的原件在搬迁后已有更改")
+            for file in allowed:
+                if file.parent != origin and _checksum(file) != file.name:
+                    raise Corrupt(f"旧副本原件摘要不符：{file.name[:12]}")
+            _publish_marker(state, {**marker, "cleanup_started": True})
+            origin.rename(quarantine)
+            marker["cleanup_started"] = True
+        if quarantine.exists():
+            if not marker.get("cleanup_started") or quarantine.resolve() != quarantine:
+                raise Conflict("无法核对待清理目录")
+            files = _cleanup_members(quarantine, marker)
+            for file in files:
+                file.unlink()
+            artifacts = quarantine / "artifacts"
+            if artifacts.exists():
+                for folder in artifacts.iterdir():
+                    folder.rmdir()
+                artifacts.rmdir()
+            quarantine.rmdir()
+        _publish_marker(state, {**marker, "cleaned": True})
+        return {"path": str(origin), "cleaned": True}
+
+
+def _cleanup_members(root: Path, marker: dict) -> list[Path]:
+    names = set(marker["artifacts"]) | {"kratos.db", "kratos.db-wal", "kratos.db-shm", MARKER}
+    allowed_dirs = {"artifacts"} | {str(Path(name).parent.as_posix()) for name in marker["artifacts"]}
+    files = []
+    for item in root.iterdir():
+        if item.name == "artifacts" and item.is_dir() and item.resolve() == item:
+            for folder in item.iterdir():
+                if folder.relative_to(root).as_posix() not in allowed_dirs or not folder.is_dir() or folder.resolve() != folder:
+                    raise Conflict("旧副本包含其他目录")
+                files.extend(folder.iterdir())
+        else:
+            files.append(item)
+    if any(file.relative_to(root).as_posix() not in names or file.resolve() != file or not file.is_file() for file in files):
+        raise Conflict("旧副本包含其他文件")
+    return files

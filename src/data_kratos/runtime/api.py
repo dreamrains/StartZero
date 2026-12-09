@@ -13,7 +13,7 @@ from data_kratos.runtime import _run
 from data_kratos.runtime._run import Budget, execute, latest, record_request, start, summary
 from data_kratos.sources.api import (confirm_description, introduce, remove, replace_version, revoke_access,
                                      revoke_version, select_sheet, start_import, upload)
-from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests,
+from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests, pending_resumes,
                                      read_attempt, read_card, read_request, supersede_card, update_attempt)
 from data_kratos.storage.api import assign_project as store_assign_project, create_project as store_create_project
 
@@ -22,7 +22,7 @@ __all__ = ["Budget", "app_status", "get_settings_status", "test_and_save_setting
            "answer_confirmation", "resume_confirmation",
            "upload_source", "replace_source_version", "revoke_source", "confirm_source_description",
            "start_source_import", "select_source_sheet", "create_project", "assign_project",
-           "introduce_source", "remove_source_binding", "revoke_personal_version"]
+           "introduce_source", "remove_source_binding", "revoke_personal_version", "recover_pending_resumes"]
 
 
 def app_status(app) -> dict:
@@ -200,22 +200,31 @@ def _answer(app, session_id, card_id, answers, adopt_current, run) -> dict:
 
 
 def _run_now(app, card, reply, new_attempt) -> dict:
-    return execute(app, _resumed(app, card, reply, new_attempt))
+    return execute(app, _resumed(app, card, reply, new_attempt), resume_clock=time)
 
 
 def _run_later(app, card, reply, new_attempt) -> dict:
     attempt = _resumed(app, card, reply, new_attempt)
-    _run.track(attempt["attempt_id"])
-    threading.Thread(target=execute, args=(app, attempt), daemon=True).start()
+    _start_resume(app, attempt)
     return {"request_id": attempt["request_id"], "attempt_id": attempt["attempt_id"], "state": "queued"}
+
+
+def _start_resume(app, attempt):
+    _run.track(attempt["attempt_id"])
+    threading.Thread(target=execute, args=(app, attempt), kwargs={"resume_clock": time}, daemon=True).start()
+
+
+def recover_pending_resumes(app) -> None:
+    """Start only accepted confirmation replies whose durable claim is still pending."""
+    for attempt_id in pending_resumes(app.store):
+        _start_resume(app, read_attempt(app.store, attempt_id))
 
 
 def _resumed(app, card, reply, new_attempt: bool) -> dict:
     """恢复沿冻结的剩余余量：模型次数按请求累计，运行时限从待答时的剩余时间重新起算。"""
-    if new_attempt:
-        attempt, _ = start(app, card["session_id"], read_request(app.store, card["request_id"]), again=True)
-    else:
-        attempt = read_attempt(app.store, card["attempt_id"])
+    if not new_attempt:
+        return read_attempt(app.store, card["attempt_id"])
+    attempt, _ = start(app, card["session_id"], read_request(app.store, card["request_id"]), again=True)
     attempt["facts"].pop("awaiting", None)
     attempt["facts"]["resume"] = {"card_id": card["card_id"], "questions": card["questions"], "reply": reply,
                                   "kind": "superseded" if new_attempt else "resume"}
@@ -225,16 +234,14 @@ def _resumed(app, card, reply, new_attempt: bool) -> dict:
 
 
 def _reply(card: dict, answers) -> dict:
-    """答复形状：每题一项，选项须是本题的选项，或非空的自由回复。
-
-    自由回复按原文本保存并交给模型：宿主不裁剪、不设长度上限，也不从文字推断选项；容量由整轮规则裁决。
-    """
+    """Verify complete responses by question ID and preserve the user's original text."""
     if not isinstance(answers, list):
         raise Invalid("answers 须为列表", ["answers"])
     given = {}
     for index, item in enumerate(answers):
-        if not isinstance(item, dict) or "id" not in item or set(item) - {"id", "option_id", "text"}:
-            raise Invalid("每项答复须为含 id 的对象，只含 option_id 或 text", ["answers", index])
+        if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
+                or set(item) - {"id", "option_id", "option_ids", "text"}):
+            raise Invalid("每项答复须含题位 id，并按题型填写选项或原话", ["answers", index])
         if item["id"] in given:
             raise Invalid(f"同一题重复答复：{item['id']}", ["answers", index])
         given[item["id"]] = item
@@ -243,20 +250,34 @@ def _reply(card: dict, answers) -> dict:
         item = given.pop(question["id"], None)
         if item is None:
             raise Invalid(f"缺少对题 {question['id']} 的答复", ["answers"])
-        option_id, text = item.get("option_id"), item.get("text")
-        if option_id is not None and text is None:
-            if option_id not in {option["id"] for option in question["options"]}:
-                raise Invalid(f"题 {question['id']} 没有选项 {option_id!r}", ["answers", question["id"]])
-            reply.append({"id": question["id"], "option_id": option_id})
-        elif text is not None and option_id is None:
-            if not isinstance(text, str) or not text.strip():
-                raise Invalid(f"题 {question['id']} 的自由回复须为非空文本", ["answers", question["id"]])
-            reply.append({"id": question["id"], "text": text})
-        else:
-            raise Invalid(f"题 {question['id']} 的答复须为选项或自由回复之一", ["answers", question["id"]])
+        reply.append(_reply_item(question, item))
     if given:
         raise Invalid(f"答复里有不存在的题位：{', '.join(given)}", ["answers"])
     return {"answers": reply}
+
+
+def _reply_item(question: dict, item: dict) -> dict:
+    identity = question["id"]
+    path = ["answers", identity]
+    kind = question.get("kind", "single")
+    text = item.get("text")
+    if text is not None and (not isinstance(text, str) or not text.strip()):
+        raise Invalid(f"题 {identity} 的自由回复须为非空文本", path)
+    allowed = {option["id"] for option in question["options"]}
+    if kind == "multi":
+        options = item.get("option_ids")
+        if ("option_id" in item or not isinstance(options, list) or (not options and text is None)
+                or any(not isinstance(value, str) or value not in allowed for value in options)
+                or len(set(options)) != len(options)):
+            raise Invalid(f"题 {identity} 需要本题的非重复选项或自由回复", path)
+        return {"id": identity, "option_ids": options, **({"text": text} if text is not None else {})}
+    option = item.get("option_id")
+    if "option_ids" not in item:
+        if option is None and text is not None:
+            return {"id": identity, "text": text}
+        if kind == "single" and isinstance(option, str) and option in allowed and text is None:
+            return {"id": identity, "option_id": option}
+    raise Invalid(f"题 {identity} 的答复不符合题型或没有匹配选项", path)
 
 
 def upload_source(app, session_id: str, filename: str, data: bytes) -> dict:

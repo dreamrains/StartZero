@@ -14,14 +14,15 @@ SOURCE_OPS = {"write_source_version", "read_pointer", "read_source_version", "re
               "bound_source", "bind_source", "remove_binding", "revoke_file_version"}
 
 STORAGE_OPS = {
-    "app": {"Store"},
+    "app": {"Store", "follow_relocations", "measure_root", "redirect_at", "relocate", "old_copy_status", "cleanup_old_copy"},
     "runtime": {"Store", "create_session", "count_sessions", "write_request", "read_request", "create_project", "assign_project",
                 "list_requests", "put_artifact",
                 "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
                 "append_history", "read_history", "append_event", "read_events",
                 "model_dispatch", "finish_model_call", "session_revocation_count",
                 "list_model_calls", "count_model_calls", "commit_answer", "read_request_answer",
-                "write_card", "read_card", "find_card", "answer_card", "supersede_card", "cancel_card"},
+                "write_card", "read_card", "find_card", "answer_card", "supersede_card", "cancel_card",
+                "pending_resumes", "claim_resume"},
     "read": {"read_attempt", "read_events", "read_answer", "read_request_answer", "read_history", "read_card",
              "snapshot_session_files", "list_sessions", "list_projects", "list_requests", "request_attempts"},
     "context": {"read_history", "session_cards"},

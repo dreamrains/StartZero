@@ -83,9 +83,11 @@ def tool_definitions(modes: tuple[str, ...], hints: list[dict]) -> list[dict]:
                 "questions": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
                     "type": "object", "properties": {
                         "id": {"type": "string", "description": "题位标识，答复按它对应"},
+                        "kind": {"type": "string", "enum": ["single", "multi", "text"],
+                                 "description": "单选（默认）、多选加可选补充、纯文本"},
                         "question": {"type": "string", "description": "具体问题"},
                         "impact": {"type": "string", "description": "不同选择的实际差异"},
-                        "options": {"type": "array", "minItems": 2, "items": {
+                        "options": {"type": "array", "description": "单选和多选至少两个选项，纯文本用空数组", "items": {
                             "type": "object", "properties": {"id": {"type": "string"}, "label": {"type": "string"}},
                             "required": ["id", "label"], "additionalProperties": False}}},
                     "required": ["id", "question", "impact", "options"], "additionalProperties": False}}},
@@ -167,8 +169,11 @@ def _questions(value) -> list[dict]:
     questions, ids = [], set()
     for index, item in enumerate(value):
         here = path + [index]
-        if not isinstance(item, dict) or set(item) - {"id", "question", "impact", "options"}:
-            raise Invalid("每题须为对象，只含 id、question、impact、options", here)
+        if not isinstance(item, dict) or set(item) - {"id", "kind", "question", "impact", "options"}:
+            raise Invalid("每题须为对象，只含 id、kind、question、impact、options", here)
+        kind = item.get("kind", "single")
+        if kind not in ("single", "multi", "text"):
+            raise Invalid("题型须为 single、multi 或 text", here + ["kind"])
         question_id = item.get("id")
         if not isinstance(question_id, str) or not question_id.strip():
             raise Invalid("题位 id 须为非空字符串", here + ["id"])
@@ -180,8 +185,8 @@ def _questions(value) -> list[dict]:
         if not isinstance(item.get("impact"), str):
             raise Invalid("impact 须为文本", here + ["impact"])
         options = item.get("options")
-        if not isinstance(options, list) or len(options) < 2:
-            raise Invalid("每题须有至少 2 个选项", here + ["options"])
+        if not isinstance(options, list) or (bool(options) if kind == "text" else len(options) < 2):
+            raise Invalid("单选和多选须有至少 2 个选项，纯文本的选项须为空", here + ["options"])
         seen = set()
         for option in options:
             if (not isinstance(option, dict) or set(option) != {"id", "label"}

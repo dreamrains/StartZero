@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .runtime/
+/data/
 /web/.next/
 /web/out/
 /web/node_modules/

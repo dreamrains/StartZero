@@ -8,16 +8,23 @@ export type Settings = {
   editable?: Record<string, string | number | null>;
   fields?: Record<string, { value: string | boolean | number | null; source: string }>;
 };
+export type DataLocation = {
+  path: string; default: string; source: string; bytes: number | null; can_move: boolean;
+  restart_required: boolean; target: string | null;
+  old_copy: { path: string; bytes: number } | null;
+};
 
 export type Question = {
   id: string;
+  kind?: "single" | "multi" | "text";
   question: string;
   impact: string;
   options: { id: string; label: string }[];
 };
 
 export type Card = { card_id: string; available: boolean; questions: Question[]; detail?: string };
-export type CardReply = { id: string; text: string } | { id: string; option_id: string };
+export type CardReply = { id: string; text: string } | { id: string; option_id: string } |
+  { id: string; option_ids: string[]; text?: string };
 export type RequestState = {
   request_id: string;
   attempt_id: string;
@@ -148,6 +155,14 @@ const request: Fields = { request_id: "string", attempt_id: "string", state: "st
 
 export const api = {
   settings: () => object<Settings>("/api/settings", { configured: "boolean" }),
+  dataLocation: () => object<DataLocation>("/api/data-location", {
+    path: "string", source: "string", default: "string", can_move: "boolean", restart_required: "boolean",
+  }),
+  moveData: (path: string, command_id: string) =>
+    object<{ restart_required: boolean; target: string }>("/api/data-location", {
+      restart_required: "boolean", target: "string",
+    }, post({ path, command_id })),
+  cleanupData: (path: string) => send("/api/data-location/cleanup", post({ path })),
   saveSettings: (draft: Record<string, string>) =>
     object<{ settings: Settings }>("/api/settings/test-and-save", { settings: "object" }, post(draft)),
   sessions: () => list<Session>("/api/sessions", { session_id: "string", created_at: "string" }),

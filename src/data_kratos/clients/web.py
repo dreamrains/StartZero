@@ -21,7 +21,7 @@ from data_kratos.read.api import (file_page, pending_card, personal_file_list, p
                                   source_detail)
 from data_kratos.runtime.api import (assign_project, cancel_attempt, confirm_source_description, create_project,
                                       get_settings_status, introduce_source, open_session, remove_source_binding,
-                                      request_state, resume_confirmation, revoke_source, select_source_sheet, session_unanswered,
+                                      recover_pending_resumes, request_state, resume_confirmation, revoke_source, select_source_sheet, session_unanswered,
                                       revoke_personal_version, start_request, start_source_import, test_and_save_settings)
 
 _ERROR_STATUS = {Conflict: 409, Denied: 403, Invalid: 400, Unavailable: 404, Missing: 404, ExportFailed: 500}
@@ -49,6 +49,9 @@ class Web:
         self.routes: list[tuple[str, re.Pattern, object]] = []
         self._on("GET", "/api/health", lambda m, q, b: {"ok": True})
         self._on("GET", "/api/settings", lambda m, q, b: get_settings_status(app))
+        self._on("GET", "/api/data-location", lambda m, q, b: app.location_status())
+        self._on("POST", "/api/data-location", lambda m, q, b: app.move_data(json_body(b)))
+        self._on("POST", "/api/data-location/cleanup", lambda m, q, b: app.cleanup_data_copy(json_body(b)))
         self._on("GET", "/api/personal-files", lambda m, q, b: personal_file_list(app))
         self._on("GET", "/api/personal-files/{file_id}/versions/{file_version_id}/preview",
                  lambda m, q, b: personal_file_preview(app, m["file_id"], m["file_version_id"], _one(q, "worksheet"), _limit(q)))
@@ -367,6 +370,7 @@ def serve(app, port: int, *, open_browser: bool = False) -> int:
     except (OSError, OverflowError) as error:
         print(f"无法监听本机回环端口 {port}：{error}", file=sys.stderr, flush=True)
         return 1
+    recover_pending_resumes(app)
     address = server.entry_url()
     print(f"data_kratos 已启动：{address}（数据目录 {app.store.root}）", flush=True)
     if sys.stdin.isatty():
