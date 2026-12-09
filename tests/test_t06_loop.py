@@ -110,7 +110,8 @@ def test_unreadable_or_unsupported_calls_close_with_zero_execution(app):
          "Invalid", ["inputs"]),
         ("c", "no_such_tool", {"x": 1}, "Invalid", None),
         ("c", "inspect", {"kind": "source", "ref": "source:orders:v1", "limit": 51}, "Invalid", ["limit"]),
-        ("c", "inspect", {"kind": "history", "ref": "h1"}, "Invalid", ["kind"]),
+        ("c", "inspect", {"kind": "unsupported", "ref": "h1"}, "Invalid", ["kind"]),
+        ("c", "inspect", {"kind": "history", "ref": "h1"}, "Invalid", ["ref"]),
     ]
     for index, (call_id, name, arguments, error, path) in enumerate(bad_calls):
         script(app, lambda body, a=arguments, n=name, c=call_id: tool(c, n, **a), lambda body: final("无法处理。<!--claims:none-->"))
