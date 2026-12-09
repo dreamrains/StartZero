@@ -1,0 +1,5163 @@
+{
+  "summary": {
+    "prior_wall_s": {
+      "n": 26,
+      "p50": 29.353,
+      "p95_nearest_rank": 55.125,
+      "max": 68.345
+    },
+    "prior_composition_s": {
+      "accept_to_commit_s": 819.972,
+      "analysis_s": 684.945,
+      "review_s": 86.428
+    },
+    "prior_model_interval_fraction": 0.9407,
+    "experiment_calls": 26,
+    "experiment_reviews": 5,
+    "consult_candidate_suffix": "\n纯概念咨询的正文是一项正式文字交付。若只有一个解释性段落，该段为 b1。末行示例：<!--handoff:{\"claim\":\"none\",\"items\":[{\"id\":\"explanation\",\"label\":\"概念解释\",\"kind\":\"text\",\"required\":true,\"block\":\"b1\"}]}-->。按实际正文填写，例子中的虚构数字无需登记为业务产物。"
+  },
+  "prior": [
+    {
+      "name": "01-group-A-network-restored",
+      "case": "group",
+      "arm": "A",
+      "request": "req_7d43666e4a80",
+      "answer": "ans_197c5b4f8724",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 27.242,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.999,
+          "s": 9.359,
+          "request_sha": "2fc91d89f497abe88acb09481ec4caf2b6d302f6211e671d08a1dc1be5f6208b",
+          "tokens": {
+            "completion_tokens": 284,
+            "completion_tokens_details": {
+              "reasoning_tokens": 246
+            },
+            "prompt_tokens": 2472,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2756
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 10.634,
+          "s": 5.717,
+          "request_sha": "5bb306c3cfd1e74069dc0b5ce6d1b5828a606d8dc9cb159131151fea3425321b",
+          "tokens": {
+            "completion_tokens": 119,
+            "completion_tokens_details": {
+              "reasoning_tokens": 39
+            },
+            "prompt_tokens": 3151,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3270
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 16.676,
+          "s": 7.568,
+          "request_sha": "510ec1e4ea9dc82c63a8d2d545ab797ab6977a62eb32ead3d0279616378585b6",
+          "tokens": {
+            "completion_tokens": 149,
+            "completion_tokens_details": {
+              "reasoning_tokens": 37
+            },
+            "prompt_tokens": 3533,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3682
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 24.484,
+          "s": 2.711,
+          "request_sha": "b0d3c1a4fb06d070fda0dbb49259541361169777f8e4de8fc002c0402498fcff",
+          "tokens": {
+            "completion_tokens": 129,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 2328,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2457
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.031
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.066
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 16.377
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 16.425
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 24.485
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 27.258
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 27.268
+        }
+      ],
+      "analysis_s": 22.644,
+      "review_s": 2.711
+    },
+    {
+      "name": "01-group-B",
+      "case": "group",
+      "arm": "B",
+      "request": "req_76f91062c113",
+      "answer": "ans_c0a1b0e8600a",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 29.705,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.268,
+          "s": 9.239,
+          "request_sha": "43b9ca621f2886bcb4c1c8eca2681d036c3ebebe797c59859f84a382b3e30efe",
+          "tokens": {
+            "completion_tokens": 332,
+            "completion_tokens_details": {
+              "reasoning_tokens": 313
+            },
+            "prompt_tokens": 2592,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2924
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 9.77,
+          "s": 5.908,
+          "request_sha": "9978080a7bf52c47bd4a9dfd547cef71006f9e95fc33ff2d5d6d2daf48e43c5f",
+          "tokens": {
+            "completion_tokens": 82,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 3009,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3091
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 16.018,
+          "s": 6.283,
+          "request_sha": "f97b13440b39eb39dbdd6ec776e6c4c747e301804ae2d86831a263a458e66445",
+          "tokens": {
+            "completion_tokens": 142,
+            "completion_tokens_details": {
+              "reasoning_tokens": 32
+            },
+            "prompt_tokens": 3383,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3525
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 22.54,
+          "s": 7.114,
+          "request_sha": "48c39fd7abf169c0b9042221adad48c7f2a861e50f8fe70f411c363655be89c4",
+          "tokens": {
+            "completion_tokens": 314,
+            "completion_tokens_details": {
+              "reasoning_tokens": 103
+            },
+            "prompt_tokens": 2321,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2635
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.048
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 15.704
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 15.762
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 22.54
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 29.723
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 29.738
+        }
+      ],
+      "analysis_s": 21.43,
+      "review_s": 7.114
+    },
+    {
+      "name": "02-group-spoken-A",
+      "case": "group-spoken",
+      "arm": "A",
+      "request": "req_8b60dc0b5ade",
+      "answer": "ans_6d62c4f0d01a",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 51.695,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.265,
+          "s": 6.185,
+          "request_sha": "4381822bfa45ac24af1117a7f18931e0ca1f17172094c403da35ad03149fc3e3",
+          "tokens": {
+            "completion_tokens": 152,
+            "completion_tokens_details": {
+              "reasoning_tokens": 126
+            },
+            "prompt_tokens": 2472,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2624
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 6.707,
+          "s": 10.21,
+          "request_sha": "06a992dc877a98fada0d6488837ee01dac9f2d9da403ec40ebad3a00dc3f02ba",
+          "tokens": {
+            "completion_tokens": 282,
+            "completion_tokens_details": {
+              "reasoning_tokens": 227
+            },
+            "prompt_tokens": 2822,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3104
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 17.206,
+          "s": 4.752,
+          "request_sha": "2e133c67e99477e3faaebb170d08fcbb29f2841e1d718ea553f51ff94e76a782",
+          "tokens": {
+            "completion_tokens": 62,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 2911,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2973
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 22.251,
+          "s": 2.85,
+          "request_sha": "aded32331baa9250f3902f462686c6f237496c31d8291ad2c4818427f42101fa",
+          "tokens": {
+            "completion_tokens": 81,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 3004,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3085
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 25.383,
+          "s": 5.087,
+          "request_sha": "9bd39524ac9be777c07032fa9c07d7d8ce340585e761eb46577255389147988a",
+          "tokens": {
+            "completion_tokens": 30,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 3119,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3149
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 30.69,
+          "s": 7.981,
+          "request_sha": "b7a44232fb59fbabbe091935de7b4839d1d4bca331aac06d1bb272c3774577d4",
+          "tokens": {
+            "completion_tokens": 81,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 3546,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3627
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 39.089,
+          "s": 6.649,
+          "request_sha": "a1a4e467914e3cf1f213426f8123994d25bb430a741448b5a357dc1b0a273d81",
+          "tokens": {
+            "completion_tokens": 276,
+            "completion_tokens_details": {
+              "reasoning_tokens": 81
+            },
+            "prompt_tokens": 3927,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4203
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 46.008,
+          "s": 5.634,
+          "request_sha": "32ee0a1aa1ea969dfeb0830afe6a56fca618667b437e75c0a32d691a5c5833f8",
+          "tokens": {
+            "completion_tokens": 238,
+            "completion_tokens_details": {
+              "reasoning_tokens": 59
+            },
+            "prompt_tokens": 2843,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3081
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.047
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 16.942
+        },
+        {
+          "kind": "progress",
+          "stage": "execution_failed",
+          "s": 16.971
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 21.991
+        },
+        {
+          "kind": "progress",
+          "stage": "execution_failed",
+          "s": 22.018
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 25.124
+        },
+        {
+          "kind": "progress",
+          "stage": "execution_failed",
+          "s": 25.152
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 38.696
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 38.743
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 46.009
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 51.71
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 51.723
+        }
+      ],
+      "analysis_s": 43.714,
+      "review_s": 5.634
+    },
+    {
+      "name": "02-group-spoken-B",
+      "case": "group-spoken",
+      "arm": "B",
+      "request": "req_c3fb387f24b5",
+      "answer": "ans_b525d83e71ce",
+      "delivery": "partial",
+      "executions": 2,
+      "accept_to_commit_s": 39.944,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.315,
+          "s": 11.98,
+          "request_sha": "f786b5775c23eee6fe7ab41f305a7746d2040dd8919800b02e41557a83b2df82",
+          "tokens": {
+            "completion_tokens": 411,
+            "completion_tokens_details": {
+              "reasoning_tokens": 367
+            },
+            "prompt_tokens": 2592,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3003
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 12.55,
+          "s": 7.754,
+          "request_sha": "9666571f35e6eb9cb8e7463953f98b7ac7e47303619b8de2ab4e70b22c52164e",
+          "tokens": {
+            "completion_tokens": 214,
+            "completion_tokens_details": {
+              "reasoning_tokens": 115
+            },
+            "prompt_tokens": 3355,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3569
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 20.668,
+          "s": 9.196,
+          "request_sha": "107874ba123103b2a7161a592f7d0a940311c2ff9fb669ab61d8d3de47fc57b8",
+          "tokens": {
+            "completion_tokens": 249,
+            "completion_tokens_details": {
+              "reasoning_tokens": 169
+            },
+            "prompt_tokens": 3766,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4015
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 30.207,
+          "s": 4.621,
+          "request_sha": "633703576cd19124b75599f388112fc8b7fe4a2910b36dd0212a6415e9f30d34",
+          "tokens": {
+            "completion_tokens": 65,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 4140,
+            "prompt_tokens_details": {
+              "cached_tokens": 3712
+            },
+            "total_tokens": 4205
+          },
+          "tools": []
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 35.064,
+          "s": 4.811,
+          "request_sha": "368a4681945f9f1d87c8e85954079b30c7d2c4c1f18ad894b32d4b80a86a932a",
+          "tokens": {
+            "completion_tokens": 258,
+            "completion_tokens_details": {
+              "reasoning_tokens": 217
+            },
+            "prompt_tokens": 2507,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2765
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.028
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.054
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 20.338
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 20.39
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 29.898
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 29.95
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 39.958
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 39.969
+        }
+      ],
+      "analysis_s": 38.362,
+      "review_s": 0
+    },
+    {
+      "name": "03-group-en-A",
+      "case": "group-en",
+      "arm": "A",
+      "request": "req_32ccf65a2ca0",
+      "answer": "ans_e556c56a097c",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 37.304,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.262,
+          "s": 12.021,
+          "request_sha": "c360eedec5d9768da0c93f36fad94d0f70b0bf60e7df9dca2324a9af2995bfd0",
+          "tokens": {
+            "completion_tokens": 389,
+            "completion_tokens_details": {
+              "reasoning_tokens": 345
+            },
+            "prompt_tokens": 2472,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2861
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 12.559,
+          "s": 8.333,
+          "request_sha": "36cda21ad56368c68554ef3bf3afcd45d33a59f10e14a75ab288139f1b6a9c42",
+          "tokens": {
+            "completion_tokens": 235,
+            "completion_tokens_details": {
+              "reasoning_tokens": 161
+            },
+            "prompt_tokens": 3235,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3470
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 21.175,
+          "s": 5.099,
+          "request_sha": "290f35c76f943272a0a5064766a6e7a56e7d4c91fb8d1b4fc4a4f1ed23c6d760",
+          "tokens": {
+            "completion_tokens": 81,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 3341,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3422
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 26.585,
+          "s": 7.143,
+          "request_sha": "119534ca2f0287cb322da6a887dd50600700da99154996281a37be524aa6e957",
+          "tokens": {
+            "completion_tokens": 170,
+            "completion_tokens_details": {
+              "reasoning_tokens": 43
+            },
+            "prompt_tokens": 3712,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3882
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 33.997,
+          "s": 3.267,
+          "request_sha": "b1e539ea1c60ff64e7b5e97abdd25d9b02ae829cd1478226e655016c0785ad46",
+          "tokens": {
+            "completion_tokens": 169,
+            "completion_tokens_details": {
+              "reasoning_tokens": 8
+            },
+            "prompt_tokens": 2627,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2796
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.048
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 20.919
+        },
+        {
+          "kind": "progress",
+          "stage": "execution_failed",
+          "s": 20.946
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 26.312
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 26.358
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 33.997
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 37.325
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 37.338
+        }
+      ],
+      "analysis_s": 32.596,
+      "review_s": 3.267
+    },
+    {
+      "name": "03-group-en-B",
+      "case": "group-en",
+      "arm": "B",
+      "request": "req_36db0c4d97a3",
+      "answer": "ans_bd513ae4cd34",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 29.502,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.269,
+          "s": 11.058,
+          "request_sha": "475e6ec313a181293e52b37a3dd6635656e6271dd415961976a1f2d08c53e043",
+          "tokens": {
+            "completion_tokens": 366,
+            "completion_tokens_details": {
+              "reasoning_tokens": 340
+            },
+            "prompt_tokens": 2592,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2958
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 11.581,
+          "s": 3.174,
+          "request_sha": "76b352bc1f5e02bc19a22b311364b8985b9ab7c01bb7068c81fcbae11d162d45",
+          "tokens": {
+            "completion_tokens": 117,
+            "completion_tokens_details": {
+              "reasoning_tokens": 98
+            },
+            "prompt_tokens": 2942,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3059
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 14.986,
+          "s": 5.172,
+          "request_sha": "12cc2992cc9cb9b5c7a6e79c5b8bcbbfed09c4b8de6795e76522c51a6ed79088",
+          "tokens": {
+            "completion_tokens": 93,
+            "completion_tokens_details": {
+              "reasoning_tokens": 13
+            },
+            "prompt_tokens": 3359,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3452
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 20.465,
+          "s": 5.292,
+          "request_sha": "3b8657bc8acd53c319f43ad4b29f380c4e7b4492e95b8bf3bd3fe67427c06769",
+          "tokens": {
+            "completion_tokens": 190,
+            "completion_tokens_details": {
+              "reasoning_tokens": 53
+            },
+            "prompt_tokens": 3736,
+            "prompt_tokens_details": {
+              "cached_tokens": 2560
+            },
+            "total_tokens": 3926
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 25.995,
+          "s": 3.463,
+          "request_sha": "95db577c13231cb8675bded612348dc67078c6c94cd90df6481a47ce9f6a7d62",
+          "tokens": {
+            "completion_tokens": 179,
+            "completion_tokens_details": {
+              "reasoning_tokens": 16
+            },
+            "prompt_tokens": 2586,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2765
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.027
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.05
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 20.191
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 20.236
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 25.995
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 29.516
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 29.528
+        }
+      ],
+      "analysis_s": 24.696,
+      "review_s": 3.463
+    },
+    {
+      "name": "04-drop-A",
+      "case": "drop",
+      "arm": "A",
+      "request": "req_e1da6d824ed3",
+      "answer": "ans_dd0e1b3c1d7d",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 37.399,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.293,
+          "s": 7.532,
+          "request_sha": "3286743123017e335482cab0ef5e02519f33bc2bbd1c804b85cf7bb6102d12db",
+          "tokens": {
+            "completion_tokens": 191,
+            "completion_tokens_details": {
+              "reasoning_tokens": 165
+            },
+            "prompt_tokens": 2471,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2662
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 8.082,
+          "s": 4.404,
+          "request_sha": "001dbd195326dfd35750912118d0f91315bd32f535b28ae859b2131cf3336aff",
+          "tokens": {
+            "completion_tokens": 123,
+            "completion_tokens_details": {
+              "reasoning_tokens": 40
+            },
+            "prompt_tokens": 2821,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2944
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 13.527,
+          "s": 20.52,
+          "request_sha": "01ccf600b4b67d9a36dc083e0930ed83ee99de23f016e0af6f711094ba0bb91a",
+          "tokens": {
+            "completion_tokens": 245,
+            "completion_tokens_details": {
+              "reasoning_tokens": 73
+            },
+            "prompt_tokens": 3250,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3495
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 34.333,
+          "s": 3.011,
+          "request_sha": "14f2afe97361c5032dc0175254d823bd9ce50ae13b898c1021ac43e8de805e8b",
+          "tokens": {
+            "completion_tokens": 141,
+            "completion_tokens_details": {
+              "reasoning_tokens": 38
+            },
+            "prompt_tokens": 2627,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2768
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.024
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.05
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 12.516
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 13.291
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 34.333
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 37.413
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 37.424
+        }
+      ],
+      "analysis_s": 32.456,
+      "review_s": 3.011
+    },
+    {
+      "name": "04-drop-B",
+      "case": "drop",
+      "arm": "B",
+      "request": "req_51e6555ddc74",
+      "answer": "ans_3efedb65f08e",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 16.278,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.261,
+          "s": 4.347,
+          "request_sha": "ee761c50794ed5ab575db45160f2244d650e3b05b654c0539f5bbcaa3abaaeac",
+          "tokens": {
+            "completion_tokens": 181,
+            "completion_tokens_details": {
+              "reasoning_tokens": 136
+            },
+            "prompt_tokens": 2591,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2772
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 4.871,
+          "s": 3.375,
+          "request_sha": "4fb8b986446324f869a491f3313b4dc9826cb1116a0cdd3a42a2c95a21c1701f",
+          "tokens": {
+            "completion_tokens": 122,
+            "completion_tokens_details": {
+              "reasoning_tokens": 55
+            },
+            "prompt_tokens": 3236,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3358
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 8.56,
+          "s": 4.553,
+          "request_sha": "cc76cb700a784538db4e7abdae86d21209a512b96c386f3ee73c7e27e8acdf72",
+          "tokens": {
+            "completion_tokens": 136,
+            "completion_tokens_details": {
+              "reasoning_tokens": 31
+            },
+            "prompt_tokens": 3672,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3808
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 13.357,
+          "s": 2.878,
+          "request_sha": "01bcc664210e446deb8164fcb9d42418e4baf9a598ceab7e2d565ebe9d45f36e",
+          "tokens": {
+            "completion_tokens": 127,
+            "completion_tokens_details": {
+              "reasoning_tokens": 39
+            },
+            "prompt_tokens": 2699,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2826
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.048
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 8.27
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 8.33
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 13.357
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 16.292
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 16.305
+        }
+      ],
+      "analysis_s": 12.275,
+      "review_s": 2.878
+    },
+    {
+      "name": "05-product-A",
+      "case": "product",
+      "arm": "A",
+      "request": "req_735c18f824fd",
+      "answer": "ans_9d4a6ed5ff3b",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 29.205,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.266,
+          "s": 8.783,
+          "request_sha": "4210018e80d29934f8af0bc9ebb7f6957f645a03732b332353695722823a235f",
+          "tokens": {
+            "completion_tokens": 256,
+            "completion_tokens_details": {
+              "reasoning_tokens": 213
+            },
+            "prompt_tokens": 2481,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2737
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 9.322,
+          "s": 6.911,
+          "request_sha": "739b3999dfad6ba834fb296bc1f0b1911d936fba298579ef9393535b2dc24be9",
+          "tokens": {
+            "completion_tokens": 164,
+            "completion_tokens_details": {
+              "reasoning_tokens": 67
+            },
+            "prompt_tokens": 3579,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3743
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 17.241,
+          "s": 9.181,
+          "request_sha": "0ead7b19abad4fd68c977e865025a5d76a6641e97fb60dd64b1aca3123fe180e",
+          "tokens": {
+            "completion_tokens": 303,
+            "completion_tokens_details": {
+              "reasoning_tokens": 53
+            },
+            "prompt_tokens": 4000,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4303
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 26.654,
+          "s": 2.499,
+          "request_sha": "46c4384472288713faf40c3d9075517ce04eb998122837d6c65bc7718f13a9a4",
+          "tokens": {
+            "completion_tokens": 134,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 2746,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2880
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.049
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 16.26
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 16.983
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 26.655
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 29.22
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 29.231
+        }
+      ],
+      "analysis_s": 24.875,
+      "review_s": 2.499
+    },
+    {
+      "name": "05-product-B",
+      "case": "product",
+      "arm": "B",
+      "request": "req_a60aab92915f",
+      "answer": "ans_1b73194f9990",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 30.233,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.271,
+          "s": 9.645,
+          "request_sha": "93b62297ca8db154d5dabf40cb9b9839d313bb77445958ca9189187adcb289c1",
+          "tokens": {
+            "completion_tokens": 320,
+            "completion_tokens_details": {
+              "reasoning_tokens": 276
+            },
+            "prompt_tokens": 2601,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2921
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 10.196,
+          "s": 7.365,
+          "request_sha": "5314c50f6120f7ecd4c67232ffeedb4307334562cb62830e8e71fc6d5d824fcb",
+          "tokens": {
+            "completion_tokens": 195,
+            "completion_tokens_details": {
+              "reasoning_tokens": 75
+            },
+            "prompt_tokens": 3292,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3487
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 18.104,
+          "s": 8.426,
+          "request_sha": "cca931f532a4d024895dac84e3c1c2d62afb22373eb4f3428a7603b711a901d9",
+          "tokens": {
+            "completion_tokens": 378,
+            "completion_tokens_details": {
+              "reasoning_tokens": 73
+            },
+            "prompt_tokens": 3803,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4181
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 26.78,
+          "s": 3.399,
+          "request_sha": "063388c2dfefc7f416b3b6d47df63b20eab3a6bb982cc974fa7ae0349c609e30",
+          "tokens": {
+            "completion_tokens": 145,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 3028,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3173
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.024
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.046
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 17.594
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 17.666
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 26.78
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 30.248
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 30.259
+        }
+      ],
+      "analysis_s": 25.436,
+      "review_s": 3.399
+    },
+    {
+      "name": "06-top-A",
+      "case": "top",
+      "arm": "A",
+      "request": "req_d19cb2771131",
+      "answer": "ans_f16870414e37",
+      "delivery": "partial",
+      "executions": 1,
+      "accept_to_commit_s": 25.35,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.278,
+          "s": 5.348,
+          "request_sha": "0bccc3525e9d60c54b4df1ec457616d93a0612ab1b38cb78e248bd10c0a89aa1",
+          "tokens": {
+            "completion_tokens": 219,
+            "completion_tokens_details": {
+              "reasoning_tokens": 175
+            },
+            "prompt_tokens": 2479,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2698
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 5.87,
+          "s": 8.219,
+          "request_sha": "74d561f3e7e6673d0eb06d9c03b7eb49aa2152239fbe3f2fcf368d43b11f9390",
+          "tokens": {
+            "completion_tokens": 247,
+            "completion_tokens_details": {
+              "reasoning_tokens": 152
+            },
+            "prompt_tokens": 3137,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3384
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 14.43,
+          "s": 6.29,
+          "request_sha": "10757f8a378711ef02c12c2aad992e1ba44dd4a2278f83aac2d2fdf3e495f042",
+          "tokens": {
+            "completion_tokens": 294,
+            "completion_tokens_details": {
+              "reasoning_tokens": 80
+            },
+            "prompt_tokens": 3473,
+            "prompt_tokens_details": {
+              "cached_tokens": 64
+            },
+            "total_tokens": 3767
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 20.966,
+          "s": 4.343,
+          "request_sha": "059f2c05e0fadd6e8a8ee55de4ab1300bd2b191eb16a3742996e1bebe6b926df",
+          "tokens": {
+            "completion_tokens": 203,
+            "completion_tokens_details": {
+              "reasoning_tokens": 50
+            },
+            "prompt_tokens": 2466,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2669
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.047
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 14.125
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 14.176
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 20.966
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 25.366
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 25.377
+        }
+      ],
+      "analysis_s": 19.857,
+      "review_s": 4.343
+    },
+    {
+      "name": "06-top-B",
+      "case": "top",
+      "arm": "B",
+      "request": "req_8bb2a2c13b13",
+      "answer": "ans_43c39d611cfb",
+      "delivery": "partial",
+      "executions": 1,
+      "accept_to_commit_s": 30.067,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.292,
+          "s": 8.124,
+          "request_sha": "15daee5a6a38b2007ddd7b52a396cfc6d800bd852b1c2597ee35e3b2d81457d3",
+          "tokens": {
+            "completion_tokens": 228,
+            "completion_tokens_details": {
+              "reasoning_tokens": 184
+            },
+            "prompt_tokens": 2599,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2827
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 8.711,
+          "s": 7.713,
+          "request_sha": "6a5ea9a37afe35cd874a2289a38dcb09305fd76fc9ebbb3fe6fa6662367be518",
+          "tokens": {
+            "completion_tokens": 388,
+            "completion_tokens_details": {
+              "reasoning_tokens": 321
+            },
+            "prompt_tokens": 3257,
+            "prompt_tokens_details": {
+              "cached_tokens": 64
+            },
+            "total_tokens": 3645
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 16.71,
+          "s": 8.43,
+          "request_sha": "4a8f832e99271184088ae75ec687edf94e4dfb74978690cbb1166a05d457e3af",
+          "tokens": {
+            "completion_tokens": 286,
+            "completion_tokens_details": {
+              "reasoning_tokens": 72
+            },
+            "prompt_tokens": 3568,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3854
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 25.379,
+          "s": 4.646,
+          "request_sha": "03f0a6be808ac7d22d2eba11bd28a6e82426a1d7e57d00d39a04f793053725f7",
+          "tokens": {
+            "completion_tokens": 220,
+            "completion_tokens_details": {
+              "reasoning_tokens": 81
+            },
+            "prompt_tokens": 2456,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2676
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.049
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 16.449
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 16.493
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 25.379
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 30.082
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 30.093
+        }
+      ],
+      "analysis_s": 24.267,
+      "review_s": 4.646
+    },
+    {
+      "name": "07-filter-group-A",
+      "case": "filter-group",
+      "arm": "A",
+      "request": "req_b9cdf673076a",
+      "answer": "ans_e3b0bc6538ad",
+      "delivery": "full",
+      "executions": 2,
+      "accept_to_commit_s": 37.475,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.278,
+          "s": 11.45,
+          "request_sha": "930f5431ef30dd8537d128e6c2fcd6233951b8f8b7ead6a190bab43df0b37837",
+          "tokens": {
+            "completion_tokens": 306,
+            "completion_tokens_details": {
+              "reasoning_tokens": 262
+            },
+            "prompt_tokens": 2477,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2783
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 12.019,
+          "s": 8.442,
+          "request_sha": "5289800e2621e9478b1e3a3714c65bd757136d4e2af9b30ba50d21f157a8ef5a",
+          "tokens": {
+            "completion_tokens": 250,
+            "completion_tokens_details": {
+              "reasoning_tokens": 127
+            },
+            "prompt_tokens": 3240,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3490
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 21.661,
+          "s": 6.598,
+          "request_sha": "2d726567e9d62b4a40b00b12b40aebd06657de0f1df59b14767f264216e761af",
+          "tokens": {
+            "completion_tokens": 140,
+            "completion_tokens_details": {
+              "reasoning_tokens": 16
+            },
+            "prompt_tokens": 3595,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3735
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 29.799,
+          "s": 4.363,
+          "request_sha": "cad930ff262c8f46940088cf35b463f9f26b7c3481d8609658536350fb1e7d31",
+          "tokens": {
+            "completion_tokens": 164,
+            "completion_tokens_details": {
+              "reasoning_tokens": 36
+            },
+            "prompt_tokens": 4015,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4179
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 34.525,
+          "s": 2.894,
+          "request_sha": "3a461e6d8aa578303731e5112aba0615b87d81b87b2308551f944d63e937b936",
+          "tokens": {
+            "completion_tokens": 115,
+            "completion_tokens_details": {
+              "reasoning_tokens": 37
+            },
+            "prompt_tokens": 2406,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2521
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.047
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 20.495
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 21.426
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 28.301
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 29.439
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 34.525
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 37.492
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 37.505
+        }
+      ],
+      "analysis_s": 30.853,
+      "review_s": 2.894
+    },
+    {
+      "name": "07-filter-group-B",
+      "case": "filter-group",
+      "arm": "B",
+      "request": "req_7f60d7f2e74f",
+      "answer": "ans_dcffd16e5977",
+      "delivery": "full",
+      "executions": 2,
+      "accept_to_commit_s": 31.5,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.365,
+          "s": 4.135,
+          "request_sha": "4e0d026d97244297acce90adb9de704b5bbf7642d44a87961999896fe26ba24c",
+          "tokens": {
+            "completion_tokens": 127,
+            "completion_tokens_details": {
+              "reasoning_tokens": 101
+            },
+            "prompt_tokens": 2597,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2724
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 4.932,
+          "s": 8.868,
+          "request_sha": "257f9c6d6941e91bc150ea538ae35a0697c010358e5dbc63c48f119c2d2c2cd6",
+          "tokens": {
+            "completion_tokens": 250,
+            "completion_tokens_details": {
+              "reasoning_tokens": 154
+            },
+            "prompt_tokens": 2947,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3197
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 15.288,
+          "s": 2.562,
+          "request_sha": "b78a76d60b028d4f3997f60bbd2a4f89ecac2ac198ec5f2bdd78ab85d085ab22",
+          "tokens": {
+            "completion_tokens": 138,
+            "completion_tokens_details": {
+              "reasoning_tokens": 22
+            },
+            "prompt_tokens": 3242,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3380
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 19.452,
+          "s": 7.751,
+          "request_sha": "e2e3227fc428cd8af180604c3092411273e98bd35ed5d92f1807a3ba55f24712",
+          "tokens": {
+            "completion_tokens": 212,
+            "completion_tokens_details": {
+              "reasoning_tokens": 38
+            },
+            "prompt_tokens": 3624,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3836
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 27.45,
+          "s": 4.0,
+          "request_sha": "fd0b620f094e9a354b74595cd1ae10e9faebfe6c860d44b3bf27f87bc2314987",
+          "tokens": {
+            "completion_tokens": 223,
+            "completion_tokens_details": {
+              "reasoning_tokens": 34
+            },
+            "prompt_tokens": 2377,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2600
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.029
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.054
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 13.84
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 14.874
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 17.898
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 19.012
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 27.451
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 31.515
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 31.524
+        }
+      ],
+      "analysis_s": 23.316,
+      "review_s": 4.0
+    },
+    {
+      "name": "08-diagnose-A",
+      "case": "diagnose",
+      "arm": "A",
+      "request": "req_274c5c024d26",
+      "answer": "ans_5a0eb0f429d6",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 25.94,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.27,
+          "s": 9.402,
+          "request_sha": "249b0875b96eabf2ea6c25e70a624908b2f060732685e2c762e853c219c032ff",
+          "tokens": {
+            "completion_tokens": 372,
+            "completion_tokens_details": {
+              "reasoning_tokens": 328
+            },
+            "prompt_tokens": 2462,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2834
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 9.933,
+          "s": 4.093,
+          "request_sha": "08dc7f5fbfd6240db249b5a20099b62fe9228bce5e5136488891369712803ec1",
+          "tokens": {
+            "completion_tokens": 139,
+            "completion_tokens_details": {
+              "reasoning_tokens": 85
+            },
+            "prompt_tokens": 2942,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3081
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 14.352,
+          "s": 7.831,
+          "request_sha": "3470cc84dba5cc9d5a1db4d273ed99ebe210524f9977f43ea85e0e9401f331da",
+          "tokens": {
+            "completion_tokens": 314,
+            "completion_tokens_details": {
+              "reasoning_tokens": 57
+            },
+            "prompt_tokens": 3348,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3662
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 22.412,
+          "s": 3.478,
+          "request_sha": "74de6b356474c6e59ae13e44bd01a0d1e057666116562383930410a7ef2ee50a",
+          "tokens": {
+            "completion_tokens": 159,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 2518,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2677
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.026
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.05
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 14.06
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 14.104
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 22.412
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 25.954
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 25.965
+        }
+      ],
+      "analysis_s": 21.326,
+      "review_s": 3.478
+    },
+    {
+      "name": "08-diagnose-B",
+      "case": "diagnose",
+      "arm": "B",
+      "request": "req_684c35d75def",
+      "answer": "ans_f096f0af71ec",
+      "delivery": "none",
+      "executions": 1,
+      "accept_to_commit_s": 18.594,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.272,
+          "s": 6.41,
+          "request_sha": "46a04cf639a751bf44a33a052f49fc8f46669f92f07e311ea965713248717f90",
+          "tokens": {
+            "completion_tokens": 220,
+            "completion_tokens_details": {
+              "reasoning_tokens": 174
+            },
+            "prompt_tokens": 2582,
+            "prompt_tokens_details": {
+              "cached_tokens": 256
+            },
+            "total_tokens": 2802
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 6.942,
+          "s": 2.334,
+          "request_sha": "fcb6ed6a076b49420131641e315d0a88ea7191784a9b55dba41b11496bf35adf",
+          "tokens": {
+            "completion_tokens": 114,
+            "completion_tokens_details": {
+              "reasoning_tokens": 58
+            },
+            "prompt_tokens": 3042,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3156
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 9.634,
+          "s": 5.934,
+          "request_sha": "ca19504cef79437337df138fe346a02d32326abd38230f30637c1a1b987cc8fa",
+          "tokens": {
+            "completion_tokens": 305,
+            "completion_tokens_details": {
+              "reasoning_tokens": 104
+            },
+            "prompt_tokens": 3340,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3645
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 15.797,
+          "s": 2.756,
+          "request_sha": "fb8ce31dc2017defe7d908a7c33a0804c777ed4641b757d5460594fa34dc0266",
+          "tokens": {
+            "completion_tokens": 133,
+            "completion_tokens_details": {
+              "reasoning_tokens": 8
+            },
+            "prompt_tokens": 2321,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2454
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.024
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.05
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 9.311
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 9.352
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 15.797
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 18.609
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 18.62
+        }
+      ],
+      "analysis_s": 14.678,
+      "review_s": 2.756
+    },
+    {
+      "name": "09-convert-A",
+      "case": "convert",
+      "arm": "A",
+      "request": "req_a1c363f5ef6d",
+      "answer": "ans_365438bc28d2",
+      "delivery": "full",
+      "executions": 2,
+      "accept_to_commit_s": 24.434,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.297,
+          "s": 4.511,
+          "request_sha": "413f852e64834f7edc6ce22d2ebe24474b67866899e1c7cff3b8afdee58d3513",
+          "tokens": {
+            "completion_tokens": 164,
+            "completion_tokens_details": {
+              "reasoning_tokens": 138
+            },
+            "prompt_tokens": 2460,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2624
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 5.065,
+          "s": 4.87,
+          "request_sha": "993277a810d0ade77c9eb7c7571fd61beb92e51956c78427dfcacaf776dd1a84",
+          "tokens": {
+            "completion_tokens": 188,
+            "completion_tokens_details": {
+              "reasoning_tokens": 72
+            },
+            "prompt_tokens": 2713,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2901
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 10.787,
+          "s": 7.165,
+          "request_sha": "1d94503524527744f872e1a9e30fbbd9bb204679f5adfcf6d240b92855f0288e",
+          "tokens": {
+            "completion_tokens": 158,
+            "completion_tokens_details": {
+              "reasoning_tokens": 28
+            },
+            "prompt_tokens": 3019,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3177
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 18.971,
+          "s": 2.897,
+          "request_sha": "7e48e879243bbbdfda56400601a8729b785b88f29aff7f7e47a80bae0bcb1d4f",
+          "tokens": {
+            "completion_tokens": 124,
+            "completion_tokens_details": {
+              "reasoning_tokens": 32
+            },
+            "prompt_tokens": 3405,
+            "prompt_tokens_details": {
+              "cached_tokens": 2368
+            },
+            "total_tokens": 3529
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 22.101,
+          "s": 2.295,
+          "request_sha": "4ec1610fc3e76b4624b7a8ad71ae4c0a88b9d040aa90ee303f44f0632adf28f8",
+          "tokens": {
+            "completion_tokens": 74,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 2189,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2263
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.023
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.046
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 9.966
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 10.567
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 17.986
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 18.751
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 22.101
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 24.443
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 24.449
+        }
+      ],
+      "analysis_s": 19.443,
+      "review_s": 2.295
+    },
+    {
+      "name": "09-convert-B",
+      "case": "convert",
+      "arm": "B",
+      "request": "req_3603346944d1",
+      "answer": "ans_830abfb0f140",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 20.007,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.252,
+          "s": 6.717,
+          "request_sha": "41f6763d28bd7b154ee60ecee2167d0d52af342273d8362d24121df209a73600",
+          "tokens": {
+            "completion_tokens": 159,
+            "completion_tokens_details": {
+              "reasoning_tokens": 115
+            },
+            "prompt_tokens": 2580,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2739
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 7.214,
+          "s": 4.26,
+          "request_sha": "d3caa21b379250c62ba565fe5a80e3e4f8caaeff14cdba7101c0197480212594",
+          "tokens": {
+            "completion_tokens": 206,
+            "completion_tokens_details": {
+              "reasoning_tokens": 84
+            },
+            "prompt_tokens": 3227,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3433
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 11.823,
+          "s": 4.416,
+          "request_sha": "ef2f5e1f6e84099936187daceefe957b91ae5af5d96b61c7d24070f6b4e7bdb5",
+          "tokens": {
+            "completion_tokens": 227,
+            "completion_tokens_details": {
+              "reasoning_tokens": 79
+            },
+            "prompt_tokens": 3687,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3914
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 16.499,
+          "s": 3.459,
+          "request_sha": "c5330f38fbe0ca14777fed9588e297986c6b898ddc5a899e0d2ee62bf5fc7391",
+          "tokens": {
+            "completion_tokens": 172,
+            "completion_tokens_details": {
+              "reasoning_tokens": 35
+            },
+            "prompt_tokens": 2461,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2633
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.022
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.041
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 11.504
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 11.559
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 16.5
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 20.021
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 20.033
+        }
+      ],
+      "analysis_s": 15.393,
+      "review_s": 3.459
+    },
+    {
+      "name": "10-slope-A",
+      "case": "slope",
+      "arm": "A",
+      "request": "req_3cb3ebb9241d",
+      "answer": "ans_906a1f889c50",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 30.348,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.276,
+          "s": 4.055,
+          "request_sha": "af728e73e803233cbde8d3373b49f70d109fbfe8114456d357f8e5a23e735fa7",
+          "tokens": {
+            "completion_tokens": 129,
+            "completion_tokens_details": {
+              "reasoning_tokens": 103
+            },
+            "prompt_tokens": 2465,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2594
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 4.552,
+          "s": 10.095,
+          "request_sha": "4a67ed08cf23efcb235cd114b666bf39d0491f9303bd327ffd8da97f8056f660",
+          "tokens": {
+            "completion_tokens": 513,
+            "completion_tokens_details": {
+              "reasoning_tokens": 173
+            },
+            "prompt_tokens": 2737,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3250
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 15.568,
+          "s": 8.218,
+          "request_sha": "8b8504d6c9595def59e587034bfc627703e0f9720b353805f62edb0406fbe1e9",
+          "tokens": {
+            "completion_tokens": 451,
+            "completion_tokens_details": {
+              "reasoning_tokens": 92
+            },
+            "prompt_tokens": 3571,
+            "prompt_tokens_details": {
+              "cached_tokens": 192
+            },
+            "total_tokens": 4022
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 24.022,
+          "s": 6.278,
+          "request_sha": "cbad752e0c5d2b1b128a844591b4716c16f6a9be55a86c9139fdbacce46e74e5",
+          "tokens": {
+            "completion_tokens": 345,
+            "completion_tokens_details": {
+              "reasoning_tokens": 42
+            },
+            "prompt_tokens": 2948,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3293
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.033
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.059
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 14.673
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 15.313
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 24.022
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 30.361
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 30.372
+        }
+      ],
+      "analysis_s": 22.368,
+      "review_s": 6.278
+    },
+    {
+      "name": "10-slope-B",
+      "case": "slope",
+      "arm": "B",
+      "request": "req_055124816737",
+      "answer": "ans_9928ea36394c",
+      "delivery": "full",
+      "executions": 4,
+      "accept_to_commit_s": 68.345,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.259,
+          "s": 1.738,
+          "request_sha": "7991e57977eb83e2cebeb5c193d7a8b6b2dd470a59b381cdefe0d51a8f0653d8",
+          "tokens": {
+            "completion_tokens": 77,
+            "completion_tokens_details": {
+              "reasoning_tokens": 51
+            },
+            "prompt_tokens": 2585,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2662
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 2.244,
+          "s": 6.727,
+          "request_sha": "6415e916cb6844b541214a62b3bd62963f6f445627b65e2be93f2adfb0cb54e2",
+          "tokens": {
+            "completion_tokens": 351,
+            "completion_tokens_details": {
+              "reasoning_tokens": 110
+            },
+            "prompt_tokens": 2857,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3208
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 9.872,
+          "s": 11.066,
+          "request_sha": "37fa5bbf0b05cc4d057ebb375de71c83be3de5b182d5bd93eb5525bda5a06495",
+          "tokens": {
+            "completion_tokens": 600,
+            "completion_tokens_details": {
+              "reasoning_tokens": 230
+            },
+            "prompt_tokens": 3522,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4122
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 21.809,
+          "s": 13.253,
+          "request_sha": "a3e74213e7b4d2e3cfe432d53f1cb7ce1e2b348213340c2ce4f1961f380bd18d",
+          "tokens": {
+            "completion_tokens": 602,
+            "completion_tokens_details": {
+              "reasoning_tokens": 224
+            },
+            "prompt_tokens": 4194,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4796
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 36.024,
+          "s": 4.569,
+          "request_sha": "2b1f9c1d72671262e8bf0f13b37268e7b1fd0af8ae3566575439d232bd5dfc36",
+          "tokens": {
+            "completion_tokens": 130,
+            "completion_tokens_details": {
+              "reasoning_tokens": 89
+            },
+            "prompt_tokens": 4879,
+            "prompt_tokens_details": {
+              "cached_tokens": 4160
+            },
+            "total_tokens": 5009
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 40.849,
+          "s": 9.576,
+          "request_sha": "1088579986b32a215f5b07988d5e4e6400d51a5ce1dc7d8c56271c71205611c8",
+          "tokens": {
+            "completion_tokens": 601,
+            "completion_tokens_details": {
+              "reasoning_tokens": 103
+            },
+            "prompt_tokens": 5654,
+            "prompt_tokens_details": {
+              "cached_tokens": 4864
+            },
+            "total_tokens": 6255
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 51.409,
+          "s": 12.284,
+          "request_sha": "720b7fd380dc985fbe911415d34676b1a228a4daa9c08e13a39337e67c0d6d8b",
+          "tokens": {
+            "completion_tokens": 663,
+            "completion_tokens_details": {
+              "reasoning_tokens": 360
+            },
+            "prompt_tokens": 6642,
+            "prompt_tokens_details": {
+              "cached_tokens": 5632
+            },
+            "total_tokens": 7305
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 63.905,
+          "s": 4.387,
+          "request_sha": "e342b795b7cdf104fdeb9d249dbb878c4d29c21642ccf0d99860a728a80a60fb",
+          "tokens": {
+            "completion_tokens": 231,
+            "completion_tokens_details": {
+              "reasoning_tokens": 33
+            },
+            "prompt_tokens": 2645,
+            "prompt_tokens_details": {
+              "cached_tokens": 1536
+            },
+            "total_tokens": 2876
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.024
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.046
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 8.999
+        },
+        {
+          "kind": "progress",
+          "stage": "execution_failed",
+          "s": 9.64
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 20.968
+        },
+        {
+          "kind": "progress",
+          "stage": "execution_failed",
+          "s": 21.583
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 35.092
+        },
+        {
+          "kind": "progress",
+          "stage": "execution_failed",
+          "s": 35.806
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 50.452
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 51.162
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 63.905
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 68.359
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 68.38
+        }
+      ],
+      "analysis_s": 59.213,
+      "review_s": 4.387
+    },
+    {
+      "name": "11-concept-A",
+      "case": "concept",
+      "arm": "A",
+      "request": "req_b36e2c232e1c",
+      "answer": "ans_481a294de531",
+      "delivery": "full",
+      "executions": 0,
+      "accept_to_commit_s": 21.15,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 0.249,
+          "s": 10.995,
+          "request_sha": "2601a4eae71efc41e08ac97869740dda07db9df929cfe79059fecac52b19a732",
+          "tokens": {
+            "completion_tokens": 567,
+            "completion_tokens_details": {
+              "reasoning_tokens": 129
+            },
+            "prompt_tokens": 2431,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2998
+          },
+          "tools": []
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 11.465,
+          "s": 9.642,
+          "request_sha": "c6e1e3946bf81fc80b8943fdd818bd4af10823c5097975aefa2cd4ee0153e995",
+          "tokens": {
+            "completion_tokens": 502,
+            "completion_tokens_details": {
+              "reasoning_tokens": 460
+            },
+            "prompt_tokens": 1307,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 1809
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.023
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.046
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 21.173
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 21.191
+        }
+      ],
+      "analysis_s": 20.637,
+      "review_s": 0
+    },
+    {
+      "name": "11-concept-B",
+      "case": "concept",
+      "arm": "B",
+      "request": "req_21ea6f7ee22c",
+      "answer": "ans_dddf142f0641",
+      "delivery": "full",
+      "executions": 0,
+      "accept_to_commit_s": 55.125,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 0.284,
+          "s": 29.487,
+          "request_sha": "00f2d56451291c71a142dd626d1d478fed3791c37bd854c80a2c65b982077343",
+          "tokens": {
+            "completion_tokens": 1359,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1027
+            },
+            "prompt_tokens": 2551,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3910
+          },
+          "tools": []
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 29.995,
+          "s": 25.094,
+          "request_sha": "a349f864fb63098c7d2365b2165819645c876df5da79dd8bab5e1ebde5defb3e",
+          "tokens": {
+            "completion_tokens": 1382,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1344
+            },
+            "prompt_tokens": 1201,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2583
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.032
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.065
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 55.14
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 55.151
+        }
+      ],
+      "analysis_s": 54.581,
+      "review_s": 0
+    },
+    {
+      "name": "12-drop-A",
+      "case": "drop",
+      "arm": "A",
+      "request": "req_48029a448c4f",
+      "answer": "ans_9cffce3c2378",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 29.119,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.284,
+          "s": 7.771,
+          "request_sha": "3286743123017e335482cab0ef5e02519f33bc2bbd1c804b85cf7bb6102d12db",
+          "tokens": {
+            "completion_tokens": 348,
+            "completion_tokens_details": {
+              "reasoning_tokens": 322
+            },
+            "prompt_tokens": 2471,
+            "prompt_tokens_details": {
+              "cached_tokens": 192
+            },
+            "total_tokens": 2819
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 8.357,
+          "s": 7.555,
+          "request_sha": "1f2ba0f0af2d5d1ba023fcfa8e2e86f7e49bd2db16c838fdb850cbda8e03e6fa",
+          "tokens": {
+            "completion_tokens": 217,
+            "completion_tokens_details": {
+              "reasoning_tokens": 135
+            },
+            "prompt_tokens": 2821,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3038
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 16.957,
+          "s": 9.316,
+          "request_sha": "c0b9f12b81845750d4708b87908fe918bac472c0737d7b57f87ae2f2804770f4",
+          "tokens": {
+            "completion_tokens": 353,
+            "completion_tokens_details": {
+              "reasoning_tokens": 259
+            },
+            "prompt_tokens": 3235,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3588
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 26.541,
+          "s": 2.538,
+          "request_sha": "cdb9d64cb9e121f533d51411f0968bde7a3188042a6571c27946dc0f77a06872",
+          "tokens": {
+            "completion_tokens": 106,
+            "completion_tokens_details": {
+              "reasoning_tokens": 26
+            },
+            "prompt_tokens": 2487,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2593
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.028
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.053
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 15.951
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 16.707
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 26.541
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 29.135
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 29.145
+        }
+      ],
+      "analysis_s": 24.642,
+      "review_s": 2.538
+    },
+    {
+      "name": "12-drop-B",
+      "case": "drop",
+      "arm": "B",
+      "request": "req_d4ab9e682f24",
+      "answer": "ans_18e557112f90",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 21.452,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.255,
+          "s": 5.645,
+          "request_sha": "ee761c50794ed5ab575db45160f2244d650e3b05b654c0539f5bbcaa3abaaeac",
+          "tokens": {
+            "completion_tokens": 219,
+            "completion_tokens_details": {
+              "reasoning_tokens": 161
+            },
+            "prompt_tokens": 2591,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2810
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 6.158,
+          "s": 5.667,
+          "request_sha": "052565217879de102264df05bb877595136567e5f6d4dc2b0bd25aba0f1a8faa",
+          "tokens": {
+            "completion_tokens": 175,
+            "completion_tokens_details": {
+              "reasoning_tokens": 121
+            },
+            "prompt_tokens": 3010,
+            "prompt_tokens_details": {
+              "cached_tokens": 256
+            },
+            "total_tokens": 3185
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 12.052,
+          "s": 1.579,
+          "request_sha": "e10f61d490350069b51591adf6eb02f8820aa80f0766092044e8189baeb2977a",
+          "tokens": {
+            "completion_tokens": 68,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 3343,
+            "prompt_tokens_details": {
+              "cached_tokens": 192
+            },
+            "total_tokens": 3411
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 13.939,
+          "s": 4.646,
+          "request_sha": "c0a318ff1163c27342fa25cdcf0f4ab001dbf0ca961dee617ca8c720054ee59a",
+          "tokens": {
+            "completion_tokens": 207,
+            "completion_tokens_details": {
+              "reasoning_tokens": 69
+            },
+            "prompt_tokens": 3769,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3976
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 18.87,
+          "s": 2.535,
+          "request_sha": "7a59dd595465363ec0a4b67595fd2d3f51b92c9801034622c0a342df5ee77e7c",
+          "tokens": {
+            "completion_tokens": 110,
+            "completion_tokens_details": {
+              "reasoning_tokens": 21
+            },
+            "prompt_tokens": 2721,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2831
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.024
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.046
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 13.657
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 13.707
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 18.871
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 21.467
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 21.477
+        }
+      ],
+      "analysis_s": 17.537,
+      "review_s": 2.535
+    },
+    {
+      "name": "13-filter-group-A",
+      "case": "filter-group",
+      "arm": "A",
+      "request": "req_18895c4a8f9b",
+      "answer": "ans_e0b50ece2a24",
+      "delivery": "full",
+      "executions": 2,
+      "accept_to_commit_s": 28.211,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.306,
+          "s": 3.888,
+          "request_sha": "930f5431ef30dd8537d128e6c2fcd6233951b8f8b7ead6a190bab43df0b37837",
+          "tokens": {
+            "completion_tokens": 207,
+            "completion_tokens_details": {
+              "reasoning_tokens": 163
+            },
+            "prompt_tokens": 2477,
+            "prompt_tokens_details": {
+              "cached_tokens": 192
+            },
+            "total_tokens": 2684
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 4.449,
+          "s": 7.035,
+          "request_sha": "b1318048aab6706711a66b7bc828445fdf8affe8408492230dd485891519f51f",
+          "tokens": {
+            "completion_tokens": 342,
+            "completion_tokens_details": {
+              "reasoning_tokens": 205
+            },
+            "prompt_tokens": 3240,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3582
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 12.423,
+          "s": 3.337,
+          "request_sha": "6290f6fc9f592240038bf5baa8c6bec9291632b326459f4a4629debd66b45052",
+          "tokens": {
+            "completion_tokens": 140,
+            "completion_tokens_details": {
+              "reasoning_tokens": 16
+            },
+            "prompt_tokens": 3605,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3745
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 16.73,
+          "s": 7.083,
+          "request_sha": "63ff612068f8d009c80556c18db5647bc9b915b1049b49a41ceb8016c230d39e",
+          "tokens": {
+            "completion_tokens": 367,
+            "completion_tokens_details": {
+              "reasoning_tokens": 155
+            },
+            "prompt_tokens": 4029,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4396
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 24.035,
+          "s": 4.125,
+          "request_sha": "ee611fb2db5e0bef9364f2ec4e87d5139ac38c9d2c6d3cc696847af699783dab",
+          "tokens": {
+            "completion_tokens": 190,
+            "completion_tokens_details": {
+              "reasoning_tokens": 33
+            },
+            "prompt_tokens": 2520,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2710
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.035
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.067
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 11.512
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 12.194
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 15.785
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 16.42
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 24.035
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 28.225
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 28.236
+        }
+      ],
+      "analysis_s": 21.343,
+      "review_s": 4.125
+    },
+    {
+      "name": "13-filter-group-B",
+      "case": "filter-group",
+      "arm": "B",
+      "request": "req_962ed7347579",
+      "answer": "ans_0967e1595ded",
+      "delivery": "full",
+      "executions": 2,
+      "accept_to_commit_s": 24.348,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.253,
+          "s": 3.939,
+          "request_sha": "4e0d026d97244297acce90adb9de704b5bbf7642d44a87961999896fe26ba24c",
+          "tokens": {
+            "completion_tokens": 143,
+            "completion_tokens_details": {
+              "reasoning_tokens": 117
+            },
+            "prompt_tokens": 2597,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2740
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 4.446,
+          "s": 6.611,
+          "request_sha": "3c823d6fdfb782a30556a717505d355d78fd0502271da84d1dfeebb8129a6034",
+          "tokens": {
+            "completion_tokens": 250,
+            "completion_tokens_details": {
+              "reasoning_tokens": 167
+            },
+            "prompt_tokens": 2947,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3197
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 11.865,
+          "s": 1.834,
+          "request_sha": "5f4dcf310056450510ff086ec475d20e3666d5e5005c15217f7446332ae2e299",
+          "tokens": {
+            "completion_tokens": 84,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 3218,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3302
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 14.646,
+          "s": 4.623,
+          "request_sha": "aca0acededc357069de6ffb4cf0695d4c76ea4d70cb3fddf284c8869cc71b574",
+          "tokens": {
+            "completion_tokens": 201,
+            "completion_tokens_details": {
+              "reasoning_tokens": 61
+            },
+            "prompt_tokens": 3544,
+            "prompt_tokens_details": {
+              "cached_tokens": 192
+            },
+            "total_tokens": 3745
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 19.57,
+          "s": 4.718,
+          "request_sha": "7be9f8c4da2ca582aabd79110a0931d34952f7dfe454aa2e2b713c9ab2c3ad61",
+          "tokens": {
+            "completion_tokens": 194,
+            "completion_tokens_details": {
+              "reasoning_tokens": 49
+            },
+            "prompt_tokens": 2338,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2532
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.029
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.051
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 11.081
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 11.647
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 13.734
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 14.421
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 19.57
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 24.37
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 24.388
+        }
+      ],
+      "analysis_s": 17.007,
+      "review_s": 4.718
+    }
+  ],
+  "browser_pairs": [
+    {
+      "name": "1-concept-A",
+      "case": "concept",
+      "arm": "A",
+      "request": "req_fab779377c48",
+      "answer": "ans_239f9a903b21",
+      "delivery": "unknown",
+      "executions": 0,
+      "accept_to_commit_s": 79.497,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 0.781,
+          "s": 10.164,
+          "request_sha": "2601a4eae71efc41e08ac97869740dda07db9df929cfe79059fecac52b19a732",
+          "tokens": {
+            "completion_tokens": 485,
+            "completion_tokens_details": {
+              "reasoning_tokens": 149
+            },
+            "prompt_tokens": 2431,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2916
+          },
+          "tools": []
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 11.177,
+          "s": 68.29,
+          "request_sha": "c66d783be76375f41352dec5d9cda467e49388fd5f8788b15a188ee0fa943ec3",
+          "tokens": {
+            "completion_tokens": 3495,
+            "completion_tokens_details": {
+              "reasoning_tokens": 3432
+            },
+            "prompt_tokens": 1205,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4700
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.027
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.051
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 79.512
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 79.523
+        }
+      ],
+      "analysis_s": 78.454,
+      "review_s": 0,
+      "browser": {
+        "browser": "158.0.4370.61",
+        "request": "req_fab779377c48",
+        "acceptedProgressMs": 46.80000000447035,
+        "answerDomMs": 79572,
+        "answer": "ans_239f9a903b21",
+        "visible": "分组计数（group-by count）是最基础的一类汇总统计：把数据按某个（或某几个）字段分组，再数每组有多少行。\n\n核心思想\n\n「分组」= 按某列的取值把行归堆。例如按「城市」分组，所有城市为\"北京\"的行归一堆、\"上海\"的归另一堆。\n「计数」= 每堆数一下行数，即该组的记录条数。\n\n例子 一张订单表：\n\n城市\t订单号\n北京\tA001\n上海\tA002\n北京\tA003\n广州\tA004\n\n按「城市」分组计数，结果为：\n\n城市\t行数\n北京\t"
+      },
+      "body": "分组计数（group-by count）是最基础的一类汇总统计：把数据按某个（或某几个）字段分组，再数每组有多少行。\n\n**核心思想**\n- 「分组」= 按某列的取值把行归堆。例如按「城市」分组，所有城市为\"北京\"的行归一堆、\"上海\"的归另一堆。\n- 「计数」= 每堆数一下行数，即该组的记录条数。\n\n**例子**\n一张订单表：\n\n| 城市 | 订单号 |\n|---|---|\n| 北京 | A001 |\n| 上海 | A002 |\n| 北京 | A003 |\n| 广州 | A004 |\n\n按「城市」分组计数，结果为：\n\n| 城市 | 行数 |\n|---|---|\n| 北京 | 2 |\n| 上海 | 1 |\n| 广州 | 1 |\n\nSQL 里对应 `SELECT 城市, COUNT(*) FROM 表 GROUP BY 城市`。\n\n**常见变化与注意点**\n- 多字段分组：如按「城市 + 日期」分组，得到每天每城的行数，粒度更细。\n- `COUNT(*)` vs `COUNT(列)`：前者数所有行；后者只数该列非空的行，含空值的行不计入。\n- 常与其他聚合搭配：分组后除了数行数，还可以求和、求平均，计数只是其中最简单的一种。\n- 典型用途：看各渠道的订单量、各商品类目的记录数、每日活跃用户数等。",
+      "published_items": [],
+      "tables": {},
+      "expected_data_or_consult_zero_execution_zero_review": true,
+      "first_author_items": null,
+      "completed_methods": [],
+      "cohort": "method_hints",
+      "methods": [],
+      "response_sha256": "fd14ab0b67f4f1de68406e574ad8ba996d86bbf0bd7c7ed23cf934ea29303ebf",
+      "tool_hints": "describe.numeric@1（描述数值分布）：按项目口径汇报数值分布、有效数、缺失及分位数；compare.periods@1（两期合计比较）：比较同一表两个闭自然日窗口的可加指标合计、差和相对变化；aggregate.groups@1（基础分组聚合）：按实际分组键计算行数、非空数、唯一值数及有限数值聚合；profile.table@1（基础画像和质量诊断）：按列核对原类型、说明、常量和 IQR。非常量列仍可有重复值；describe.numeric@2（多列数值分布）：在一个结果中描述全部明确选中的数值列；rank.top@1（Top N 原记录排行）：稳定排名，按原精度返回前 N 行；明确要求另存时登记子表；compare.periods@2（两期比较与观测覆盖）：比较闭自然日窗口的合计或分子合计／分母合计，保留时间戳和采集覆盖；python@1（本地 Python 自由计算）：标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+      "first_useful_dom_s": 79.572
+    },
+    {
+      "name": "2-concept-B",
+      "case": "concept",
+      "arm": "B",
+      "request": "req_2882e11d233f",
+      "answer": "ans_8afab291b9a5",
+      "delivery": "full",
+      "executions": 0,
+      "accept_to_commit_s": 43.273,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 0.763,
+          "s": 14.895,
+          "request_sha": "5a95a04c52203859d229442fd78d46f0d455a485e94ae415a2f344a146557690",
+          "tokens": {
+            "completion_tokens": 754,
+            "completion_tokens_details": {
+              "reasoning_tokens": 438
+            },
+            "prompt_tokens": 2482,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3236
+          },
+          "tools": []
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 15.927,
+          "s": 27.302,
+          "request_sha": "64ebf877d70812ee2bca9fd2ff99b5c4772cf93bd657b4d93ca9d2752f56e28a",
+          "tokens": {
+            "completion_tokens": 1550,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1508
+            },
+            "prompt_tokens": 1184,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2734
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.021
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.04
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 43.288
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 43.299
+        }
+      ],
+      "analysis_s": 42.197,
+      "review_s": 0,
+      "browser": {
+        "browser": "158.0.4370.61",
+        "request": "req_2882e11d233f",
+        "acceptedProgressMs": 37.5,
+        "answerDomMs": 43572.30000000447,
+        "answer": "ans_8afab291b9a5",
+        "visible": "分组计数（group count）是数据汇总里最基础的一种统计方式：先按某个（或某几个）字段的取值把表中的行分成若干互不重叠的组，再统计每一组有多少行。\n\n对应 SQL 写法：SELECT 分组字段, COUNT(*) FROM 表 GROUP BY 分组字段\n例子：一张订单表按「城市」分组计数，结果是每个城市一行，旁边列出该城市出现的订单条数，如 北京 120、上海 98……\n常见变体：\nCOUNT(*)：数组内全部行；\nCOUNT("
+      },
+      "body": "**分组计数（group count）**是数据汇总里最基础的一种统计方式：先按某个（或某几个）字段的取值把表中的行分成若干互不重叠的组，再统计每一组有多少行。\n\n- **对应 SQL 写法**：`SELECT 分组字段, COUNT(*) FROM 表 GROUP BY 分组字段`\n- **例子**：一张订单表按「城市」分组计数，结果是每个城市一行，旁边列出该城市出现的订单条数，如 北京 120、上海 98……\n- **常见变体**：\n  - `COUNT(*)`：数组内全部行；\n  - `COUNT(列)`：只数该列**非空**的行，空值不计入；\n  - `COUNT(DISTINCT 列)`：先去重再数，例如统计每个城市的下单客户数而不是订单数。\n- **与求和／平均的区别**：计数只关心\"有多少行\"，不涉及数值大小，所以对文本型字段同样适用。\n- **注意点**：分组字段为 NULL 的行在多数 SQL 方言里会归并成一个 NULL 组；实际使用中常再按计数降序排列，快速看出哪组行最多。\n\n对应到本机工具，这就是 `aggregate.groups@1` 方法里\"按实际分组键计算行数\"的能力：你给出表和分组列，返回各组行数及非空、去重情况。",
+      "published_items": [
+        {
+          "block": "b1",
+          "id": "explain-group-count",
+          "kind": "text",
+          "label": "分组计数定义与用法解释",
+          "required": true,
+          "state": "delivered"
+        }
+      ],
+      "tables": {},
+      "expected_data_or_consult_zero_execution_zero_review": true,
+      "first_author_items": null,
+      "completed_methods": [],
+      "cohort": "method_hints",
+      "methods": [],
+      "response_sha256": "2a092c1737c1d828719c5e071dc05c12eab8a89cc156be72b48dbd1c615fb007",
+      "tool_hints": "describe.numeric@1（描述数值分布）：按项目口径汇报数值分布、有效数、缺失及分位数；compare.periods@1（两期合计比较）：比较同一表两个闭自然日窗口的可加指标合计、差和相对变化；clean.missing@1（缺失值处理）：保留缺失、按列删行或填补；transform.table@1（单源筛选、排序和选列）：在单表上按指定顺序筛选、排序、选列或重命名；aggregate.groups@1（基础分组聚合）：按实际分组键计算行数、非空数、唯一值数及有限数值聚合；profile.table@1（基础画像和质量诊断）：按列核对原类型、说明、常量和 IQR。非常量列仍可有重复值；describe.numeric@2（多列数值分布）：在一个结果中描述全部明确选中的数值列；rank.top@1（Top N 原记录排行）：稳定排名，按原精度返回前 N 行；明确要求另存时登记子表；compare.periods@2（两期比较与观测覆盖）：比较闭自然日窗口的合计或分子合计／分母合计，保留时间戳和采集覆盖；python@1（本地 Python 自由计算）：标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+      "first_useful_dom_s": 43.572
+    },
+    {
+      "name": "3-drop-B",
+      "case": "drop",
+      "arm": "B",
+      "request": "req_069bdd0f9e0f",
+      "answer": "ans_6600cb0525bf",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 16.001,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.818,
+          "s": 2.663,
+          "request_sha": "4fb4214a71a50a1116e1fb0959e67a2b8fd392a0a343f73952dfc3f750a7ab3c",
+          "tokens": {
+            "completion_tokens": 116,
+            "completion_tokens_details": {
+              "reasoning_tokens": 71
+            },
+            "prompt_tokens": 2522,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2638
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 3.737,
+          "s": 3.312,
+          "request_sha": "5d03428777ef51f44ccbba73462ce99adbbc0ce85d543bb9e8e709b7250ce223",
+          "tokens": {
+            "completion_tokens": 108,
+            "completion_tokens_details": {
+              "reasoning_tokens": 41
+            },
+            "prompt_tokens": 3167,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3275
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 7.334,
+          "s": 5.001,
+          "request_sha": "96f47e5f9f60836c5d6faa3433bba23e8fdf8c049971ce214b773a79283ab50d",
+          "tokens": {
+            "completion_tokens": 179,
+            "completion_tokens_details": {
+              "reasoning_tokens": 38
+            },
+            "prompt_tokens": 3597,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3776
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 12.592,
+          "s": 3.362,
+          "request_sha": "5b36e6156e650b4981591610f6c19dec57f8dcc48fd1f7c390763296cb9fb56e",
+          "tokens": {
+            "completion_tokens": 178,
+            "completion_tokens_details": {
+              "reasoning_tokens": 22
+            },
+            "prompt_tokens": 2753,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2931
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.023
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.047
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 7.077
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 7.11
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 12.592
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 16.015
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 16.026
+        }
+      ],
+      "analysis_s": 10.976,
+      "review_s": 3.362,
+      "browser": {
+        "browser": "158.0.4370.61",
+        "request": "req_069bdd0f9e0f",
+        "acceptedProgressMs": 42.600000001490116,
+        "computedProgressMs": 7552.89999999851,
+        "answerDomMs": 16072.89999999851,
+        "answer": "ans_6600cb0525bf",
+        "visible": "已删除「金额」为空的行：原表 4 行，删去 1 行（行键=4，金额为空），结果 3 行，其余列不变。\n\np1\n\n处理明细：金额列原有 1 个缺失，删除后剩余缺失 0，未做任何填补 p2。"
+      },
+      "body": "已删除「金额」为空的行：原表 4 行，删去 1 行（行键=4，金额为空），结果 3 行，其余列不变。\n\n[[p1]]\n\n处理明细：金额列原有 1 个缺失，删除后剩余缺失 0，未做任何填补 [[p2]]。",
+      "published_items": [
+        {
+          "id": "cleaned",
+          "kind": "table",
+          "label": "删除金额为空行后的 orders 表（3 行）",
+          "ref": "result:exec_47f3d57da540:missing_processed",
+          "required": true,
+          "state": "delivered"
+        },
+        {
+          "id": "effects",
+          "kind": "summary",
+          "label": "缺失处理执行明细",
+          "ref": "result:exec_47f3d57da540:missing_processed_effects",
+          "required": false,
+          "state": "delivered"
+        }
+      ],
+      "tables": {
+        "result:exec_47f3d57da540:missing_processed": {
+          "columns": [
+            "行键",
+            "门店",
+            "状态",
+            "数量",
+            "单价",
+            "金额"
+          ],
+          "row_count": 3,
+          "scope": "原表 4 行，结果 3 行，填补 0 个单元格，删除 1 行",
+          "title": "缺失处理结果",
+          "download": [
+            "csv"
+          ],
+          "column_types": {},
+          "rows": [
+            [
+              1,
+              "A",
+              "已付款",
+              2,
+              5,
+              10.0
+            ],
+            [
+              2,
+              "A",
+              "已取消",
+              1,
+              9,
+              9.0
+            ],
+            [
+              3,
+              "A",
+              "已付款",
+              3,
+              4,
+              12.0
+            ]
+          ]
+        }
+      },
+      "expected_data_or_consult_zero_execution_zero_review": true,
+      "first_author_items": [
+        {
+          "id": "cleaned",
+          "label": "删除金额为空行后的 orders 表（3 行）",
+          "kind": "table",
+          "required": true,
+          "ref": "p1"
+        },
+        {
+          "id": "effects",
+          "label": "缺失处理执行明细",
+          "kind": "summary",
+          "required": false,
+          "ref": "p2"
+        }
+      ],
+      "completed_methods": [
+        "clean.missing@1"
+      ],
+      "cohort": "method_hints",
+      "methods": [
+        "clean.missing@1"
+      ],
+      "response_sha256": "a0adcddc587df8c968b15cb6406700e5aec683a20592f9a82922ca4fcaa8e5ca",
+      "tool_hints": "describe.numeric@1（描述数值分布）：按项目口径汇报数值分布、有效数、缺失及分位数；compare.periods@1（两期合计比较）：比较同一表两个闭自然日窗口的可加指标合计、差和相对变化；clean.missing@1（缺失值处理）：保留缺失、按列删行或填补；transform.table@1（单源筛选、排序和选列）：在单表上按指定顺序筛选、排序、选列或重命名；aggregate.groups@1（基础分组聚合）：按实际分组键计算行数、非空数、唯一值数及有限数值聚合；profile.table@1（基础画像和质量诊断）：按列核对原类型、说明、常量和 IQR。非常量列仍可有重复值；describe.numeric@2（多列数值分布）：在一个结果中描述全部明确选中的数值列；rank.top@1（Top N 原记录排行）：稳定排名，按原精度返回前 N 行；明确要求另存时登记子表；compare.periods@2（两期比较与观测覆盖）：比较闭自然日窗口的合计或分子合计／分母合计，保留时间戳和采集覆盖；python@1（本地 Python 自由计算）：标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+      "first_useful_dom_s": 16.073
+    },
+    {
+      "name": "4-drop-A",
+      "case": "drop",
+      "arm": "A",
+      "request": "req_238508ffa869",
+      "answer": "ans_a87be8271d6c",
+      "delivery": "full",
+      "executions": 1,
+      "accept_to_commit_s": 19.163,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.786,
+          "s": 4.063,
+          "request_sha": "3286743123017e335482cab0ef5e02519f33bc2bbd1c804b85cf7bb6102d12db",
+          "tokens": {
+            "completion_tokens": 153,
+            "completion_tokens_details": {
+              "reasoning_tokens": 127
+            },
+            "prompt_tokens": 2471,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2624
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 5.102,
+          "s": 4.845,
+          "request_sha": "3c97ed26f5900fac893dd8be9b952fa73163c696e6c3eed9715e94211d61bdd8",
+          "tokens": {
+            "completion_tokens": 231,
+            "completion_tokens_details": {
+              "reasoning_tokens": 166
+            },
+            "prompt_tokens": 2821,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3052
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 10.894,
+          "s": 6.094,
+          "request_sha": "ebbebadaafa3f2cfad23bf3637644626f44c810cea384aeddfc7941d00cc21bc",
+          "tokens": {
+            "completion_tokens": 112,
+            "completion_tokens_details": {
+              "reasoning_tokens": 31
+            },
+            "prompt_tokens": 3164,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3276
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 17.245,
+          "s": 1.867,
+          "request_sha": "67fd76fc0cbf910f0d086c3721a0fcc8f7351674f67cbf23d877e9a105ce334a",
+          "tokens": {
+            "completion_tokens": 69,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 2425,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2494
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.051
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 9.981
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 10.642
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 17.245
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 19.178
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 19.189
+        }
+      ],
+      "analysis_s": 15.002,
+      "review_s": 1.867,
+      "browser": {
+        "browser": "158.0.4370.61",
+        "request": "req_238508ffa869",
+        "acceptedProgressMs": 45.599999994039536,
+        "computedProgressMs": 11061.89999999851,
+        "answerDomMs": 19574.5,
+        "answer": "ans_a87be8271d6c",
+        "visible": "已删掉金额为空的行：原表 4 行，删除「行键=4（门店 B，金额为空）」1 行，剩余 3 行见 p1。"
+      },
+      "body": "已删掉金额为空的行：原表 4 行，删除「行键=4（门店 B，金额为空）」1 行，剩余 3 行见 [[p1]]。",
+      "published_items": [
+        {
+          "id": "clean",
+          "kind": "table",
+          "label": "金额非空明细表",
+          "ref": "result:exec_df2d55746cb3:orders_clean",
+          "required": true,
+          "state": "delivered"
+        }
+      ],
+      "tables": {
+        "result:exec_df2d55746cb3:orders_clean": {
+          "name": "orders_clean",
+          "kind": "table",
+          "columns": [
+            "行键",
+            "门店",
+            "状态",
+            "数量",
+            "单价",
+            "金额"
+          ],
+          "rows": [
+            [
+              1,
+              "A",
+              "已付款",
+              2,
+              5,
+              10.0
+            ],
+            [
+              2,
+              "A",
+              "已取消",
+              1,
+              9,
+              9.0
+            ],
+            [
+              3,
+              "A",
+              "已付款",
+              3,
+              4,
+              12.0
+            ]
+          ],
+          "row_count": 3,
+          "download": [
+            "csv"
+          ],
+          "title": "orders_clean",
+          "scope": ""
+        }
+      },
+      "expected_data_or_consult_zero_execution_zero_review": true,
+      "first_author_items": [
+        {
+          "id": "clean",
+          "label": "金额非空明细表",
+          "kind": "table",
+          "required": true,
+          "ref": "p1"
+        }
+      ],
+      "completed_methods": [
+        "python"
+      ],
+      "cohort": "method_hints",
+      "methods": [
+        "python"
+      ],
+      "response_sha256": "a8f835dd897e181176b2b15815a447408a34e995747e6be0796b5dbd5316c712",
+      "tool_hints": "describe.numeric@1（描述数值分布）：按项目口径汇报数值分布、有效数、缺失及分位数；compare.periods@1（两期合计比较）：比较同一表两个闭自然日窗口的可加指标合计、差和相对变化；aggregate.groups@1（基础分组聚合）：按实际分组键计算行数、非空数、唯一值数及有限数值聚合；profile.table@1（基础画像和质量诊断）：按列核对原类型、说明、常量和 IQR。非常量列仍可有重复值；describe.numeric@2（多列数值分布）：在一个结果中描述全部明确选中的数值列；rank.top@1（Top N 原记录排行）：稳定排名，按原精度返回前 N 行；明确要求另存时登记子表；compare.periods@2（两期比较与观测覆盖）：比较闭自然日窗口的合计或分子合计／分母合计，保留时间戳和采集覆盖；python@1（本地 Python 自由计算）：标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+      "first_useful_dom_s": 19.575
+    },
+    {
+      "name": "5-filter-group-A",
+      "case": "filter-group",
+      "arm": "A",
+      "request": "req_8950d0d09b82",
+      "answer": "ans_cf1714bed1f1",
+      "delivery": "full",
+      "executions": 2,
+      "accept_to_commit_s": 34.797,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.778,
+          "s": 9.507,
+          "request_sha": "930f5431ef30dd8537d128e6c2fcd6233951b8f8b7ead6a190bab43df0b37837",
+          "tokens": {
+            "completion_tokens": 501,
+            "completion_tokens_details": {
+              "reasoning_tokens": 457
+            },
+            "prompt_tokens": 2477,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2978
+          },
+          "tools": [
+            "inspect",
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 10.597,
+          "s": 9.851,
+          "request_sha": "3e336042da0a5fd92bd04c556fa02b8253ceea69d564b5bd121d2e2e77c10cbe",
+          "tokens": {
+            "completion_tokens": 502,
+            "completion_tokens_details": {
+              "reasoning_tokens": 403
+            },
+            "prompt_tokens": 3240,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3742
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 21.361,
+          "s": 3.209,
+          "request_sha": "ec5363a3eb3c980b4eac3a7a2ab76ae30aff175e7f8b8935cd8cfacdee209891",
+          "tokens": {
+            "completion_tokens": 111,
+            "completion_tokens_details": {
+              "reasoning_tokens": 16
+            },
+            "prompt_tokens": 3560,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3671
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 25.52,
+          "s": 5.743,
+          "request_sha": "60da14dfa7cec0270fe79aa6f908d629bb865fc289e1778ca9da81f2171ffa0c",
+          "tokens": {
+            "completion_tokens": 300,
+            "completion_tokens_details": {
+              "reasoning_tokens": 84
+            },
+            "prompt_tokens": 3965,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 4265
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 31.517,
+          "s": 3.229,
+          "request_sha": "cfe94d981e87031f9c2a2dbcaaa1e307ff6d6f83eb83e5eb582636400337cf49",
+          "tokens": {
+            "completion_tokens": 153,
+            "completion_tokens_details": {
+              "reasoning_tokens": 16
+            },
+            "prompt_tokens": 2535,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2688
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.05
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 20.473
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 21.129
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 24.605
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 25.242
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 31.518
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 34.811
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 34.822
+        }
+      ],
+      "analysis_s": 28.31,
+      "review_s": 3.229,
+      "browser": {
+        "browser": "158.0.4370.61",
+        "request": "req_8950d0d09b82",
+        "acceptedProgressMs": 45.30000000447035,
+        "computedProgressMs": 21552.30000000447,
+        "answerDomMs": 35078.70000000298,
+        "answer": "ans_cf1714bed1f1",
+        "visible": "剔除「已取消」后，各门店订单笔数如下 p1：\n\n门店\t订单数\nA\t2\nB\t1\n口径：按「状态 ≠ 已取消」逐行计数（即订单笔数，非数量、金额合计），其余状态（如已付款）全部保留。\n原表 4 行中剔除了 1 行已取消订单（A 店，行键 2），合计剩 3 笔 p2。\n说明：B 店那笔的「金额」列在源表中为空，但按笔数统计不受影响。"
+      },
+      "body": "剔除「已取消」后，各门店订单笔数如下 [[p1]]：\n\n| 门店 | 订单数 |\n|---|---|\n| A | 2 |\n| B | 1 |\n\n- 口径：按「状态 ≠ 已取消」逐行计数（即订单笔数，非数量、金额合计），其余状态（如已付款）全部保留。\n- 原表 4 行中剔除了 1 行已取消订单（A 店，行键 2），合计剩 3 笔 [[p2]]。\n- 说明：B 店那笔的「金额」列在源表中为空，但按笔数统计不受影响。",
+      "published_items": [
+        {
+          "id": "store_counts",
+          "kind": "table",
+          "label": "各门店剔除已取消后的订单笔数",
+          "ref": "result:exec_7b18a62ce2bd:store_order_counts",
+          "required": true,
+          "state": "delivered"
+        },
+        {
+          "id": "total_kept",
+          "kind": "value",
+          "label": "剔除后合计订单笔数",
+          "ref": "result:exec_7b18a62ce2bd:total_kept_orders",
+          "required": false,
+          "state": "delivered"
+        }
+      ],
+      "tables": {
+        "result:exec_7b18a62ce2bd:store_order_counts": {
+          "name": "store_order_counts",
+          "kind": "table",
+          "columns": [
+            "门店",
+            "order_count"
+          ],
+          "rows": [
+            [
+              "A",
+              2
+            ],
+            [
+              "B",
+              1
+            ]
+          ],
+          "row_count": 2,
+          "download": [
+            "csv"
+          ],
+          "title": "store_order_counts",
+          "scope": ""
+        }
+      },
+      "expected_data_or_consult_zero_execution_zero_review": true,
+      "first_author_items": [
+        {
+          "id": "store_counts",
+          "label": "各门店剔除已取消后的订单笔数",
+          "kind": "table",
+          "required": true,
+          "ref": "p1"
+        },
+        {
+          "id": "total_kept",
+          "label": "剔除后合计订单笔数",
+          "kind": "value",
+          "required": false,
+          "ref": "p2"
+        }
+      ],
+      "completed_methods": [
+        "python",
+        "python"
+      ],
+      "cohort": "method_hints",
+      "methods": [
+        "python",
+        "python"
+      ],
+      "response_sha256": "04347ed48b56f67454b781d5250bd95734e4fb523100450b32a69a1467554055",
+      "tool_hints": "describe.numeric@1（描述数值分布）：按项目口径汇报数值分布、有效数、缺失及分位数；compare.periods@1（两期合计比较）：比较同一表两个闭自然日窗口的可加指标合计、差和相对变化；aggregate.groups@1（基础分组聚合）：按实际分组键计算行数、非空数、唯一值数及有限数值聚合；profile.table@1（基础画像和质量诊断）：按列核对原类型、说明、常量和 IQR。非常量列仍可有重复值；describe.numeric@2（多列数值分布）：在一个结果中描述全部明确选中的数值列；rank.top@1（Top N 原记录排行）：稳定排名，按原精度返回前 N 行；明确要求另存时登记子表；compare.periods@2（两期比较与观测覆盖）：比较闭自然日窗口的合计或分子合计／分母合计，保留时间戳和采集覆盖；python@1（本地 Python 自由计算）：标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+      "first_useful_dom_s": 35.079
+    },
+    {
+      "name": "6-filter-group-B",
+      "case": "filter-group",
+      "arm": "B",
+      "request": "req_c6eb0378be19",
+      "answer": "ans_282d52194991",
+      "delivery": "full",
+      "executions": 2,
+      "accept_to_commit_s": 25.367,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 0.808,
+          "s": 2.646,
+          "request_sha": "10ea920367fa432c5b46be7506a104935ffd4e5949dc726b08c8942c7b451404",
+          "tokens": {
+            "completion_tokens": 91,
+            "completion_tokens_details": {
+              "reasoning_tokens": 65
+            },
+            "prompt_tokens": 2528,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2619
+          },
+          "tools": [
+            "inspect"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 3.718,
+          "s": 8.908,
+          "request_sha": "146b749619a8a118f934298bf03bba4d96e00431d4d0aacfcb283219d73e1e9e",
+          "tokens": {
+            "completion_tokens": 262,
+            "completion_tokens_details": {
+              "reasoning_tokens": 140
+            },
+            "prompt_tokens": 2878,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3140
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "tool_calls",
+          "start_s": 13.538,
+          "s": 2.34,
+          "request_sha": "89e150a1bb255b5d66f216e8b321c28645d347297a06d4a1bed2baae1c12a7b9",
+          "tokens": {
+            "completion_tokens": 138,
+            "completion_tokens_details": {
+              "reasoning_tokens": 21
+            },
+            "prompt_tokens": 3233,
+            "prompt_tokens_details": {
+              "cached_tokens": 2496
+            },
+            "total_tokens": 3371
+          },
+          "tools": [
+            "run_analysis"
+          ]
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 16.83,
+          "s": 3.859,
+          "request_sha": "1f949f3abec18234b90169d1d6a2a3d4436336bd49cd9c60f59fb9f91cc15696",
+          "tokens": {
+            "completion_tokens": 178,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 3668,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3846
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 20.937,
+          "s": 4.384,
+          "request_sha": "5a7a3846b75bfe019d348e624ac00f34f1bdd1081b6563e1996fce92d82aa543",
+          "tokens": {
+            "completion_tokens": 201,
+            "completion_tokens_details": {
+              "reasoning_tokens": 33
+            },
+            "prompt_tokens": 2509,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2710
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.026
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.053
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 12.663
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 13.301
+        },
+        {
+          "kind": "progress",
+          "stage": "computing",
+          "s": 15.912
+        },
+        {
+          "kind": "progress",
+          "stage": "computed",
+          "s": 16.546
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 20.937
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 25.381
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 25.392
+        }
+      ],
+      "analysis_s": 17.753,
+      "review_s": 4.384,
+      "browser": {
+        "browser": "158.0.4370.61",
+        "request": "req_c6eb0378be19",
+        "acceptedProgressMs": 47,
+        "computedProgressMs": 13569.79999999702,
+        "answerDomMs": 25580.79999999702,
+        "answer": "ans_282d52194991",
+        "visible": "剔除「已取消」后各门店剩余订单笔数见 p1，合计 3 笔 p2。\n\n口径：按状态列剔除「已取消」，其余状态（已付款等）均计入；按门店对行计数。\n\n门店\t笔数\nA\t2\nB\t1\n\n注：行键 4（B 店）「金额」为空，但状态为已付款，仍计入笔数。"
+      },
+      "body": "剔除「已取消」后各门店剩余订单笔数见 [[p1]]，合计 3 笔 [[p2]]。\n\n口径：按状态列剔除「已取消」，其余状态（已付款等）均计入；按门店对行计数。\n\n| 门店 | 笔数 |\n|---|---|\n| A | 2 |\n| B | 1 |\n\n注：行键 4（B 店）「金额」为空，但状态为已付款，仍计入笔数。",
+      "published_items": [
+        {
+          "id": "kept_by_store",
+          "kind": "table",
+          "label": "各门店剔除已取消后笔数",
+          "ref": "result:exec_6e54fd736e5c:kept_orders_by_store",
+          "required": true,
+          "state": "delivered"
+        },
+        {
+          "id": "kept_total",
+          "kind": "value",
+          "label": "剩余订单合计笔数",
+          "ref": "result:exec_6e54fd736e5c:total_kept",
+          "required": false,
+          "state": "delivered"
+        }
+      ],
+      "tables": {
+        "result:exec_6e54fd736e5c:kept_orders_by_store": {
+          "name": "kept_orders_by_store",
+          "kind": "table",
+          "columns": [
+            "门店",
+            "笔数"
+          ],
+          "rows": [
+            [
+              "A",
+              2
+            ],
+            [
+              "B",
+              1
+            ]
+          ],
+          "row_count": 2,
+          "download": [
+            "csv"
+          ],
+          "title": "kept_orders_by_store",
+          "scope": ""
+        }
+      },
+      "expected_data_or_consult_zero_execution_zero_review": true,
+      "first_author_items": [
+        {
+          "id": "kept_by_store",
+          "label": "各门店剔除已取消后笔数",
+          "kind": "table",
+          "required": true,
+          "ref": "p1"
+        },
+        {
+          "id": "kept_total",
+          "label": "剩余订单合计笔数",
+          "kind": "value",
+          "required": false,
+          "ref": "p2"
+        }
+      ],
+      "completed_methods": [
+        "python",
+        "python"
+      ],
+      "cohort": "method_hints",
+      "methods": [
+        "python",
+        "python"
+      ],
+      "response_sha256": "9638731251945d2d7c42ee9188078a225c28961c30c7e570d15a61f11c2e5bde",
+      "tool_hints": "describe.numeric@1（描述数值分布）：按项目口径汇报数值分布、有效数、缺失及分位数；compare.periods@1（两期合计比较）：比较同一表两个闭自然日窗口的可加指标合计、差和相对变化；clean.missing@1（缺失值处理）：保留缺失、按列删行或填补；transform.table@1（单源筛选、排序和选列）：在单表上按指定顺序筛选、排序、选列或重命名；aggregate.groups@1（基础分组聚合）：按实际分组键计算行数、非空数、唯一值数及有限数值聚合；profile.table@1（基础画像和质量诊断）：按列核对原类型、说明、常量和 IQR。非常量列仍可有重复值；describe.numeric@2（多列数值分布）：在一个结果中描述全部明确选中的数值列；rank.top@1（Top N 原记录排行）：稳定排名，按原精度返回前 N 行；明确要求另存时登记子表；compare.periods@2（两期比较与观测覆盖）：比较闭自然日窗口的合计或分子合计／分母合计，保留时间戳和采集覆盖；python@1（本地 Python 自由计算）：标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+      "first_useful_dom_s": 25.581
+    },
+    {
+      "name": "7-concept-C",
+      "case": "concept",
+      "arm": "C",
+      "request": "req_807a3701d3f3",
+      "answer": "ans_f4c10b486824",
+      "delivery": "full",
+      "executions": 0,
+      "accept_to_commit_s": 12.386,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 0.797,
+          "s": 11.547,
+          "request_sha": "52b6f474686787e4225ecd0f5a729a7f33df8bef4d943fee70a0e7b43f1ba6e0",
+          "tokens": {
+            "completion_tokens": 569,
+            "completion_tokens_details": {
+              "reasoning_tokens": 365
+            },
+            "prompt_tokens": 2509,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 3078
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.05
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 12.402
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 12.414
+        }
+      ],
+      "analysis_s": 11.547,
+      "review_s": 0,
+      "browser": {
+        "browser": "158.0.4370.61",
+        "request": "req_807a3701d3f3",
+        "acceptedProgressMs": 44.30000000447035,
+        "answerDomMs": 12579,
+        "answer": "ans_f4c10b486824",
+        "visible": "分组计数是指先把数据表中的行按某个（或某些）字段划分成若干组，再统计每一组有多少行的聚合操作，对应 SQL 里常见的 GROUP BY ... COUNT(*)。\n\n举例：订单表有「城市」字段，按城市分组计数就得到「北京 320 单、上海 270 单、广州 190 单」这样的结果——每行输出是一个组的键值和该组行数。可以按多个字段组合分组（如按「城市 + 日期」），也可以只统计组内某字段非空的数量（COUNT(col) 与 COUNT("
+      },
+      "body": "**分组计数**是指先把数据表中的行按某个（或某些）字段划分成若干组，再统计每一组有多少行的聚合操作，对应 SQL 里常见的 `GROUP BY ... COUNT(*)`。\n\n举例：订单表有「城市」字段，按城市分组计数就得到「北京 320 单、上海 270 单、广州 190 单」这样的结果——每行输出是一个组的键值和该组行数。可以按多个字段组合分组（如按「城市 + 日期」），也可以只统计组内某字段非空的数量（COUNT(col) 与 COUNT(*) 在遇到空值时结果不同）。分组计数回答的是「每一类有多少条」的问题，是最基础的分组聚合之一；它只数行数，不对数值列求和、求平均。",
+      "published_items": [
+        {
+          "block": "b1",
+          "id": "explanation",
+          "kind": "text",
+          "label": "分组计数概念解释",
+          "required": true,
+          "state": "delivered"
+        }
+      ],
+      "tables": {},
+      "expected_data_or_consult_zero_execution_zero_review": true,
+      "first_author_items": [
+        {
+          "id": "explanation",
+          "label": "分组计数概念解释",
+          "kind": "text",
+          "required": true,
+          "block": "b1"
+        }
+      ],
+      "completed_methods": [],
+      "cohort": "consult_example",
+      "methods": [],
+      "response_sha256": "7860c6952fb25a8d745dc392cbec2c650280cebb22acdc93241c2179b2f00ef1",
+      "tool_hints": "describe.numeric@1（描述数值分布）：按项目口径汇报数值分布、有效数、缺失及分位数；compare.periods@1（两期合计比较）：比较同一表两个闭自然日窗口的可加指标合计、差和相对变化；aggregate.groups@1（基础分组聚合）：按实际分组键计算行数、非空数、唯一值数及有限数值聚合；profile.table@1（基础画像和质量诊断）：按列核对原类型、说明、常量和 IQR。非常量列仍可有重复值；describe.numeric@2（多列数值分布）：在一个结果中描述全部明确选中的数值列；rank.top@1（Top N 原记录排行）：稳定排名，按原精度返回前 N 行；明确要求另存时登记子表；compare.periods@2（两期比较与观测覆盖）：比较闭自然日窗口的合计或分子合计／分母合计，保留时间戳和采集覆盖；python@1（本地 Python 自由计算）：标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+      "first_useful_dom_s": 12.579
+    },
+    {
+      "name": "8-concept-A",
+      "case": "concept",
+      "arm": "A",
+      "request": "req_aff87c8f0cfb",
+      "answer": "ans_4a062303c170",
+      "delivery": "full",
+      "executions": 0,
+      "accept_to_commit_s": 45.558,
+      "spans": [
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 0.782,
+          "s": 11.08,
+          "request_sha": "2601a4eae71efc41e08ac97869740dda07db9df929cfe79059fecac52b19a732",
+          "tokens": {
+            "completion_tokens": 499,
+            "completion_tokens_details": {
+              "reasoning_tokens": 245
+            },
+            "prompt_tokens": 2431,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2930
+          },
+          "tools": []
+        },
+        {
+          "role": "analysis",
+          "finish": "stop",
+          "start_s": 12.098,
+          "s": 29.44,
+          "request_sha": "40ee35920ec715fc39270a0ee6c338be454cf27b9dd1e6b5c3afcdecadb49fb2",
+          "tokens": {
+            "completion_tokens": 1778,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1737
+            },
+            "prompt_tokens": 1123,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2901
+          },
+          "tools": []
+        },
+        {
+          "role": "review",
+          "finish": "stop",
+          "start_s": 41.825,
+          "s": 3.693,
+          "request_sha": "6793d0b11b545625de6ebd4450cea59ac8779079368a7cb1115b8251ee597cd0",
+          "tokens": {
+            "completion_tokens": 185,
+            "completion_tokens_details": {
+              "reasoning_tokens": 1
+            },
+            "prompt_tokens": 1977,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "total_tokens": 2162
+          },
+          "tools": []
+        }
+      ],
+      "stages": [
+        {
+          "kind": "progress",
+          "stage": "queued",
+          "s": 0.025
+        },
+        {
+          "kind": "progress",
+          "stage": "processing",
+          "s": 0.049
+        },
+        {
+          "kind": "progress",
+          "stage": "reviewing",
+          "s": 41.826
+        },
+        {
+          "kind": "answer_committed",
+          "stage": null,
+          "s": 45.576
+        },
+        {
+          "kind": "turn_ended",
+          "stage": null,
+          "s": 45.587
+        }
+      ],
+      "analysis_s": 40.52,
+      "review_s": 3.693,
+      "browser": {
+        "browser": "158.0.4370.61",
+        "request": "req_aff87c8f0cfb",
+        "acceptedProgressMs": 44.5,
+        "answerDomMs": 45612.60000000149,
+        "answer": "ans_4a062303c170",
+        "visible": "分组计数就是把数据表按某个（或某些）字段分成若干组，再统计每组里有多少行。\n\n核心逻辑相当于 SQL 里的 COUNT(*) + GROUP BY：\n\n分组依据：选定一个分类字段，比如\"城市\"、\"渠道\"、\"状态\"。\n计数：对每一组数一数行数，得到\"每个类别的记录条数\"。\n\n举例：一张订单表有 1000 行，其中\"城市\"字段有北京、上海、广州三种取值。按城市分组计数的结果是：\n\n城市\t行数\n北京\t420\n上海\t350\n广州\t230\n\n三组"
+      },
+      "body": "**分组计数**就是把数据表按某个（或某些）字段分成若干组，再统计每组里有多少行。\n\n核心逻辑相当于 SQL 里的 `COUNT(*)` + `GROUP BY`：\n\n- **分组依据**：选定一个分类字段，比如\"城市\"、\"渠道\"、\"状态\"。\n- **计数**：对每一组数一数行数，得到\"每个类别的记录条数\"。\n\n**举例**：一张订单表有 1000 行，其中\"城市\"字段有北京、上海、广州三种取值。按城市分组计数的结果是：\n\n| 城市 | 行数 |\n|---|---|\n| 北京 | 420 |\n| 上海 | 350 |\n| 广州 | 230 |\n\n三组行数相加等于总行数 1000（前提是城市字段没有缺失或分组口径另行约定）。\n\n**常见用途**：看各品类的订单量、各渠道的用户数、各状态的单据分布等，是了解数据构成和占比的基础操作。与之配套的常是分组求和、分组去重计数等聚合，但分组计数只数行，不涉及数值列的加总。",
+      "published_items": [
+        {
+          "block": "b1",
+          "id": "group_count_explain",
+          "kind": "text",
+          "label": "分组计数概念解释",
+          "required": true,
+          "state": "delivered"
+        }
+      ],
+      "tables": {},
+      "expected_data_or_consult_zero_execution_zero_review": false,
+      "first_author_items": null,
+      "completed_methods": [],
+      "cohort": "consult_example",
+      "methods": [],
+      "response_sha256": "5ae8a79ec4a67fa88f5dc07af8e8d2f9ef7cc24943984f1b16aefcaac978bf48",
+      "tool_hints": "describe.numeric@1（描述数值分布）：按项目口径汇报数值分布、有效数、缺失及分位数；compare.periods@1（两期合计比较）：比较同一表两个闭自然日窗口的可加指标合计、差和相对变化；aggregate.groups@1（基础分组聚合）：按实际分组键计算行数、非空数、唯一值数及有限数值聚合；profile.table@1（基础画像和质量诊断）：按列核对原类型、说明、常量和 IQR。非常量列仍可有重复值；describe.numeric@2（多列数值分布）：在一个结果中描述全部明确选中的数值列；rank.top@1（Top N 原记录排行）：稳定排名，按原精度返回前 N 行；明确要求另存时登记子表；compare.periods@2（两期比较与观测覆盖）：比较闭自然日窗口的合计或分子合计／分母合计，保留时间戳和采集覆盖；python@1（本地 Python 自由计算）：标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图",
+      "first_useful_dom_s": 45.613
+    }
+  ]
+}
