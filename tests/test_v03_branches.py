@@ -244,6 +244,8 @@ def test_branch_reuses_original_history_and_audits_new_language_against_exact_so
         original = request_answer(app, sid, queued["request_id"])
         prefix = fork(client, parent, original["answer_id"], "history")
         child = prefix.rsplit("/", 1)[-1]
+        inherited = client.get(f"{prefix}/turns").json()[-1]
+        assert [(item["text"], item["state"]) for item in inherited["inputs"]] == [(revision, "applied")]
         late = text_answer(app, sid, "父后续原文关键词", "不得进入子分支。")
         after = next(row for row in read_history(app.store, sid) if row["request_id"] == late["request_id"])
         assert client.post(f"{parent}/delete").status_code == 200
