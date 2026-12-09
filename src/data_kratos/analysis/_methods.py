@@ -382,10 +382,17 @@ def get(method_id: str) -> Method | None:
 
 
 def catalog(python: bool = True, *, include_all: bool = False) -> list[dict]:
-    """从同一个登记表取短提示或完整目录；自由计算入口排在后面。"""
+    """从登记表取会话短提示或完整目录。"""
     entries = [{"id": method.id, "title": method.title, "hint": method.hint}
                for method in METHODS.values() if include_all or method.inline_hint]
-    return entries + [_python.hint()] if python else entries
+    if python:
+        entries.append(_python.hint())
+    if not include_all:
+        grouping = next(item for item in entries if item["id"] == "aggregate.groups@1")
+        grouping["hint"] += "。需要先剔除行再分组时，可先执行 transform.table@1，再用其登记表的 result: 引用作本方法的输入。"
+        cleaning = METHODS["clean.missing@1"]
+        entries.append({"id": cleaning.id, "title": cleaning.title, "hint": cleaning.hint})
+    return entries
 
 
 def signature(method_id: str, python: bool = True) -> dict | None:
