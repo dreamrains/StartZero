@@ -198,31 +198,31 @@ def write_source_import(store: Store, session_id: str, ticket_id: str, payload: 
             existing = conn.execute("SELECT digest FROM source_imports WHERE ticket_id=?", [ticket_id]).fetchone()
             if existing:
                 if existing["digest"] != digest:
-                    raise Conflict("导入命令已用不同内容登记", "command_id")
+                    raise Conflict("导入命令已用不同内容登记", "command_id", reason="import_command_conflict")
                 return
             target = None
             replace_name = payload["replace_name"]
             if replace_name is not None:
                 current = _current_source(conn, session_id, replace_name)
                 if current is None:
-                    raise Unavailable(f"当前会话没有名为 {replace_name} 的来源")
+                    raise Unavailable(f"当前会话没有名为 {replace_name} 的来源", reason="import_target_missing")
                 expected = payload["expected_version"]
                 if expected is not None and current["version"] != expected:
-                    raise Conflict("目标已换版，请重新打开当前记录")
+                    raise Conflict("目标已换版，请重新打开当前记录", reason="import_target_changed")
                 target = {"name": replace_name, "source_id": current["source_id"]}
             _engine.claim(conn, "source_imports", "ticket_id", digest, {
                 "ticket_id": ticket_id, "session_id": session_id, "digest": digest,
                 "payload": _engine.canonical({**payload, "target": target}), "created_at": _engine.now(),
             })
     except sqlite3.IntegrityError as error:
-        raise Unavailable("导入的目标会话不存在") from error
+        raise Unavailable("导入的目标会话不存在", reason="session_unavailable") from error
 
 
 def _import_ticket(conn, session_id: str, ticket_id: str) -> dict:
     row = conn.execute("SELECT * FROM source_imports WHERE session_id = ? AND ticket_id = ?",
                        [session_id, ticket_id]).fetchone()
     if row is None:
-        raise Unavailable("当前会话没有这个导入票据")
+        raise Unavailable("当前会话没有这个导入票据", reason="import_ticket_missing")
     return {"ticket_id": ticket_id, "result_source_id": row["result_source_id"], **json.loads(row["payload"])}
 
 
@@ -237,14 +237,14 @@ def finish_source_import(store: Store, session_id: str, ticket_id: str, record: 
         if ticket["result_source_id"] is not None:
             result = _source(conn.execute(_SOURCE + " WHERE s.source_id = ?", [ticket["result_source_id"]]).fetchone())
             if result["worksheet"] != record.get("worksheet"):
-                raise Conflict("此导入票据已选定其他工作表")
+                raise Conflict("此导入票据已选定其他工作表", reason="import_sheet_selected")
             return result
         name = ticket["name"]
         target = ticket["target"]
         if target:
             prior = _current_source(conn, session_id, target["name"])
             if not prior or prior["source_id"] != target["source_id"]:
-                raise Conflict("目标已换版，请重新打开当前记录")
+                raise Conflict("目标已换版，请重新打开当前记录", reason="import_target_changed")
             name = target["name"]
         else:
             prior = None

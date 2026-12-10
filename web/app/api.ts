@@ -95,14 +95,74 @@ export type AnswerUsage = {
 };
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly reason: string, detail: string) {
+  constructor(readonly status: number, readonly code: string, readonly reason: string, detail: string,
+    readonly messageArgs: Record<string, string | number> = {}) {
     super(detail || code);
   }
 }
 
 export function errorText(error: unknown, t: (zh: string, en: string) => string): string {
   if (error instanceof ApiError) {
+    const args = error.messageArgs;
+    const jsonLocation = args.line ? `${args.format} line ${args.line}` : args.format;
     switch (error.reason || error.code) {
+      case "sqlite_file_header": return t(error.message, "Upload a valid SQLite 3 database file.");
+      case "sqlite_wal_backup_required": return t(error.message,
+        "The WAL-mode file alone may omit changes. Use SQLite Backup to create a standalone copy, then upload that copy.");
+      case "import_filename": return t(error.message, "Choose a file with a name.");
+      case "import_format": return t(error.message,
+        `Use CSV, TSV, TXT, Excel .xlsx, JSON, JSONL, or SQLite. Received ${args.suffix || "a file with no extension"}.`);
+      case "import_text_settings": return t(error.message, "Encoding and delimiter settings apply to CSV, TSV, and TXT files.");
+      case "import_encoding": return t(error.message, "Choose UTF-8 or GB18030.");
+      case "import_bom": return t("文件含 UTF-8 BOM，请选择 UTF-8 后重试。", "This file has a UTF-8 BOM. Select UTF-8 and try again.");
+      case "import_decode": return t(error.message, `The file could not be decoded as ${args.encoding}. Check its encoding and try again.`);
+      case "import_legacy_encoding": return t(error.message, "The file is neither UTF-8 nor GB18030 text.");
+      case "import_delimiter": return t(error.message, "Choose a comma, tab, or semicolon delimiter.");
+      case "import_delimiter_ambiguous": {
+        const labels = { comma: t("逗号", "Comma"), tab: t("制表符", "Tab"), semicolon: t("分号", "Semicolon") };
+        const current = labels[args.delimiter as keyof typeof labels];
+        const alternate = labels[args.alternate as keyof typeof labels];
+        return t(`按扩展名使用${current}读出 ${args.width} 列，使用${alternate}可读出 ${args.alternate_width} 列，请明确选择分隔符。`,
+          `The column count is ${args.width} with the file extension's default (${current}) and ${args.alternate_width} with ${alternate}. Choose the delimiter explicitly.`);
+      }
+      case "import_pipe_layout": return t(error.message,
+        "This file appears to use pipes. Save it with commas, tabs, or semicolons and try again.");
+      case "import_delimiter_legacy": return t(error.message,
+        "The file extension's default delimiter gave one column. Check the file's delimiter and try again.");
+      case "import_delimited_parse": return t(error.message,
+        `Could not parse the ${args.format} table with the selected delimiter (${args.diagnostic}).`);
+      case "import_table_parse": return t(error.message, `Could not read the file as a table (${args.diagnostic}).`);
+      case "import_no_columns": return t(error.message, "The file contains no recognizable columns.");
+      case "import_row_width": return t(error.message,
+        `Line ${args.line} has ${args.width} columns. The header has ${args.header_width}.`);
+      case "import_row_parse": return t(error.message, `Line ${args.line} does not match the header (${args.diagnostic}).`);
+      case "import_row_alignment": return t(error.message, "Data rows do not match the header.");
+      case "import_excel_engine": return t(error.message, "The openpyxl Excel reader is unavailable.");
+      case "import_excel_parse": return t(error.message, `Could not read the Excel workbook (${args.diagnostic}).`);
+      case "import_excel_no_sheets": return t(error.message, "The workbook has no sheet with a header in its first row.");
+      case "import_choose_sheet": return t(error.message, "Choose a worksheet.");
+      case "import_excel_sheet_missing": return t(error.message, `Worksheet not found: ${args.sheet}`);
+      case "import_excel_sheet_header": return t(error.message, `The first row has no recognizable header: ${args.sheet}`);
+      case "import_json_utf8": return t(error.message, `${jsonLocation} is not valid UTF-8.`);
+      case "import_json_syntax": return t(error.message, `${jsonLocation}, column ${args.column}: ${args.diagnostic}`);
+      case "import_json_unicode": return t(error.message, `${jsonLocation} contains invalid Unicode.`);
+      case "import_json_depth": return t(error.message, `${jsonLocation} is nested too deeply to read.`);
+      case "import_json_duplicate_key": return t(error.message, `${jsonLocation} repeats the key ${args.key}.`);
+      case "import_json_number": return t(error.message, `${jsonLocation} contains an out-of-range or non-finite number: ${args.value}`);
+      case "import_json_value": return t(error.message, `${jsonLocation}: ${args.diagnostic}`);
+      case "import_json_record": return t(error.message, `JSON record ${args.index} must be an object.`);
+      case "import_jsonl_record": return t(error.message, `JSONL line ${args.line} must be an object.`);
+      case "import_json_exported_table": return t(error.message, "The exported JSON columns and rows do not match.");
+      case "import_json_column": return t(error.message, `JSON column ${args.column} must be an array.`);
+      case "import_json_column_length": return t(error.message,
+        `JSON column ${args.column} has ${args.rows} rows. All columns must have ${args.expected} rows.`);
+      case "import_json_shape": return t(error.message, "Use an array of JSON objects, or an object with equal-length arrays as columns.");
+      case "import_sheet_choice": return t(error.message, "Choose a worksheet from this workbook's list.");
+      case "import_sheet_selected": return t(error.message, "This import already selected a different worksheet. Start a new import to change it.");
+      case "import_command_conflict": return t(error.message, "This import was registered with different settings or content. Start a new import.");
+      case "import_ticket_missing": return t(error.message, "This import is unavailable. Start a new import.");
+      case "import_target_missing": return t(error.message, "The source to replace is unavailable in this session.");
+      case "import_target_changed": return t(error.message, "The source changed. Reopen its current version before replacing it.");
       case "sqlite_parameters_shape": return t("绑定参数须为数组或对象", "Bound parameters must be an array or object.");
       case "sqlite_parameter_value": return t("参数支持 null、文本、有符号 64 位整数和有限实数",
         "Bound values must be null, text, signed 64-bit integers, or finite real numbers.");
@@ -144,7 +204,7 @@ async function checked(response: Response) {
   if (response.ok) return response;
   const error = await response.json().catch(() => ({}));
   throw new ApiError(response.status, error.error ?? "http_error", error.reason ?? "",
-    error.detail ?? error.message ?? "");
+    error.detail ?? error.message ?? "", error.message_args);
 }
 
 async function send(path: string, options: RequestInit = {}, authorized = true) {

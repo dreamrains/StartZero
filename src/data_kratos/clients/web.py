@@ -154,6 +154,8 @@ class Web:
                 detail = {"error": type(error).__name__, "detail": str(error)}
                 if getattr(error, "reason", None):
                     detail["reason"] = error.reason
+                if isinstance(error, Invalid) and error.message_args:
+                    detail["message_args"] = error.message_args
                 return _ERROR_STATUS.get(type(error), 400), detail, {}
             except (ValueError, KeyError) as error:
                 return 400, {"error": "bad_request", "detail": str(error)}, {}

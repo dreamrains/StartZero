@@ -209,7 +209,6 @@ export function UploadPanel({ close, t, session, saved, replace }: PanelProps & 
           <select className="sk-input" name="delimiter">
             <option value="">{t("自动", "Auto")}</option><option value="comma">{t("逗号", "Comma")}</option>
             <option value="tab">{t("制表符", "Tab")}</option><option value="semicolon">{t("分号", "Semicolon")}</option>
-            <option value="pipe">{t("竖线", "Pipe")}</option>
           </select>
         </label></>}
       </>}

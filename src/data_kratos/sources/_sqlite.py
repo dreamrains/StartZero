@@ -32,9 +32,10 @@ _TYPES = {int: "integer", float: "real", str: "text", bytes: "blob", type(None):
 
 def check_file(data: bytes) -> None:
     if len(data) < 100 or not data.startswith(b"SQLite format 3\x00"):
-        raise Unavailable("只支持 SQLite 3 数据库原件")
+        raise Unavailable("只支持 SQLite 3 数据库原件", reason="sqlite_file_header")
     if data[18] != 1 or data[19] != 1:
-        raise Unavailable("无法仅凭上传文件确认 WAL 数据状态，请上传 SQLite Backup 生成的独立副本")
+        raise Unavailable("无法仅凭上传文件确认 WAL 数据状态，请上传 SQLite Backup 生成的独立副本",
+                          reason="sqlite_wal_backup_required")
 
 
 def query_parameters(sql, parameters, max_rows, timeout):

@@ -125,7 +125,7 @@ def start_import(store, session_id: str, filename: str, data: bytes, command_id:
     """创建会话导入票据。单一工作表直接完成，多工作表等用户明确选择。"""
     name = Path(filename).stem
     if not name:
-        raise Invalid("文件名不能为空", ["filename"])
+        raise Invalid("文件名不能为空", ["filename"], reason="import_filename")
     fmt = _table.file_format(filename)
     parser = _table.import_parser(fmt, encoding, delimiter)
     signature = {"filename": filename, "sha256": sha256(data).hexdigest(),
@@ -139,7 +139,7 @@ def start_import(store, session_id: str, filename: str, data: bytes, command_id:
         parser_changed = (prior["parser"] != parser if "parser" in prior else
                           encoding is not None or delimiter is not None)
         if parser_changed or any(prior[key] != value for key, value in signature.items()):
-            raise Conflict("导入命令已用不同内容登记", "command_id")
+            raise Conflict("导入命令已用不同内容登记", "command_id", reason="import_command_conflict")
         return _import_result(store, session_id, prior)
     digest = put_artifact(store, data)
     sheets = _table.worksheets(get_artifact(store, digest), filename)
@@ -162,11 +162,11 @@ def select_sheet(store, session_id: str, ticket_id: str, worksheet: str | None) 
     ticket = read_source_import(store, session_id, ticket_id)
     sheets = ticket["worksheets"]
     if (sheets and worksheet not in sheets) or (not sheets and worksheet is not None):
-        raise Invalid("工作表不在此工作簿的可用列表中", ["worksheet"])
+        raise Invalid("工作表不在此工作簿的可用列表中", ["worksheet"], reason="import_sheet_choice")
     if ticket["result_source_id"] is not None:
         existing = read_source(store, ticket["result_source_id"])
         if existing["worksheet"] != worksheet:
-            raise Conflict("此导入票据已选定其他工作表")
+            raise Conflict("此导入票据已选定其他工作表", reason="import_sheet_selected")
         return _brief(existing)
     data = get_artifact(store, ticket["sha256"])
     fmt = ticket["format"]

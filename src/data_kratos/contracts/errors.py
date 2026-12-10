@@ -27,10 +27,12 @@ class Denied(KratosError):
 class Invalid(KratosError):
     """工具参数不合法，在执行前拒绝。``path`` 指向错误位置。"""
 
-    def __init__(self, message: str, path: list[str] | None = None, *, reason: str = ""):
+    def __init__(self, message: str, path: list[str] | None = None, *, reason: str = "",
+                 message_args: dict[str, str | int] | None = None):
         super().__init__(message)
         self.path = path or []
         self.reason = reason
+        self.message_args = message_args or {}
 
 
 class Unavailable(KratosError):

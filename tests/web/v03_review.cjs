@@ -53,6 +53,137 @@ async function post(page, route, data) {
   }, { route, data });
 }
 
+async function checkImports(page, jump, locale) {
+  const created = await post(page, "/api/sessions", {});
+  assert.equal(created.status, 200);
+  const session = created.body.session_id;
+  await jump(session);
+  const zh = locale === "zh";
+  const dialog = page.locator("#upload-dialog");
+  const detail = page.locator("#source-details");
+  const form = dialog.locator("form");
+  const delimiter = form.locator('select[name="delimiter"]');
+  const route = `/api/sessions/${session}/sources`;
+  await page.evaluate(route => {
+    const fetchResponse = window.fetch.bind(window);
+    window.importReceipts = [];
+    window.fetch = async (input, options) => {
+      const response = await fetchResponse(input, options);
+      if (options?.method === "POST" && new URL(response.url).pathname === route) {
+        window.importReceipts.push({ status: response.status, body: await response.clone().json() });
+      }
+      return response;
+    };
+  }, route);
+  const list = () => page.evaluate(async route => {
+    const response = await fetch(route, { headers: { "X-Kratos-Access": sessionStorage.getItem("kratos.access") } });
+    if (!response.ok) throw new Error(`Source list: ${response.status}`);
+    return response.json();
+  }, route);
+  const open = () => page.locator(".sk-composer").getByRole("button",
+    { name: zh ? "上传文件" : "Upload file", exact: true }).click();
+  const file = (name, content) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(content) });
+  async function submit(input, { encoding, separator } = {}) {
+    if (input) await form.locator("#upload").setInputFiles(input);
+    if (encoding) await form.locator('select[name="encoding"]').selectOption(encoding);
+    if (separator !== undefined) await delimiter.selectOption(separator);
+    await form.locator("button").click();
+    await page.waitForFunction(() => window.importReceipts.length > 0);
+    return page.evaluate(() => window.importReceipts.shift());
+  }
+  const checks = [];
+  let expectedCount = 0;
+  async function reject(result, status, reason, message) {
+    assert.equal(result.status, status, JSON.stringify(result.body));
+    assert.equal(result.body.reason, reason);
+    const notice = form.getByRole("alert").filter({ hasText: message });
+    await notice.waitFor();
+    assert.equal((await list()).length, expectedCount);
+    checks.push({ status, reason, message: await notice.innerText(), sources: expectedCount });
+  }
+  async function save(result, values, columns = ["item", "quantity"]) {
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(result.body.version, 1);
+    await detail.waitFor();
+    const sources = await list();
+    assert.equal(sources.length, ++expectedCount);
+    assert(sources.some(source => source.ref === result.body.ref), JSON.stringify(sources));
+    if (values) {
+      await page.waitForFunction(({ ref, rows }) => {
+        const panel = document.querySelector("#source-details");
+        const actual = Array.from(panel?.querySelectorAll("table tr") ?? [], row =>
+          Array.from(row.cells, cell => cell.innerText));
+        return panel?.querySelector("select")?.value === ref && JSON.stringify(actual) === JSON.stringify(rows);
+      }, { ref: result.body.ref, rows: [columns, ...values] });
+      assert.equal(result.body.row_count, values.length);
+    }
+    await detail.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
+    checks.push({ status: result.status, ref: result.body.ref, values, sources: expectedCount });
+  }
+
+  const pair = [["A", "27"], ["B", "31"]];
+  const textFile = (name, separator, bom = "") => file(name,
+    `${bom}item${separator}quantity\nA${separator}27\nB${separator}31\n`);
+  await open();
+  const seed = textFile("auto.csv", ",");
+  await form.locator("#upload").setInputFiles(seed);
+  const options = await delimiter.locator("option").evaluateAll(options => options.map(option => option.value));
+  assert.deepEqual(options, ["", "comma", "tab", "semicolon"]);
+  await save(await submit(), pair);
+
+  await open();
+  await reject(await submit(path.join(root, "import-wal.sqlite")), 404, "sqlite_wal_backup_required",
+    zh ? /请上传 SQLite Backup 生成的独立副本/ : /Use SQLite Backup to create a standalone copy/);
+  await reject(await submit(file("not-sqlite.sqlite", "not a database")), 404, "sqlite_file_header",
+    zh ? /只支持 SQLite 3 数据库原件/ : /Upload a valid SQLite 3 database file/);
+  const gb = file("gb.csv", Buffer.concat([Buffer.from("item,quantity\n"), Buffer.from([0xd6, 0xd0]), Buffer.from(",27\n")]));
+  await reject(await submit(gb), 400, "import_decode",
+    zh ? /无法按所选 UTF-8 解码/ : /could not be decoded as UTF-8/);
+  await save(await submit(null, { encoding: "gb18030" }), [["中", "27"]]);
+
+  await open();
+  const backup = await submit(path.join(root, "import-backup.sqlite"));
+  await save(backup);
+
+  await open();
+  await reject(await submit(textFile("bom.tsv", ",", "\ufeff"), { encoding: "gb18030" }), 400, "import_bom",
+    zh ? /UTF-8 BOM，请选择 UTF-8/ : /UTF-8 BOM. Select UTF-8/);
+  await save(await submit(null, { encoding: "utf-8", separator: "comma" }), pair);
+
+  await open();
+  await reject(await submit(textFile("pipe.csv", "|")), 400, "import_pipe_layout",
+    zh ? /疑似使用竖线分隔，请另存为/ : /appears to use pipes. Save it with commas, tabs, or semicolons/);
+  await reject(await submit(textFile("semicolon.csv", ";")), 400, "import_delimiter_ambiguous",
+    zh ? /逗号读出 1 列，使用分号可读出 2 列/ : /column count is 1 .*\(Comma\) and 2 with Semicolon/);
+  await save(await submit(null, { separator: "semicolon" }), pair);
+  await open();
+  await save(await submit(textFile("tab.csv", "\t"), { separator: "tab" }), pair);
+
+  await open();
+  await reject(await submit(file("damaged.xlsx", "not a workbook")), 400, "import_excel_parse",
+    zh ? /无法读取 Excel 工作簿（BadZipFile）/ : /Could not read the Excel workbook \(BadZipFile\)/);
+  const badJson = await submit(file("bad.jsonl", '{}\n\n{"amount":\n'));
+  const diagnostic = badJson.body.message_args.diagnostic;
+  await reject(badJson, 400, "import_json_syntax", zh ? /JSONL 第 3 行 第 11 列语法错误/ : /JSONL line 3, column 11/);
+  assert((await form.getByRole("alert").innerText()).includes(diagnostic));
+  await save(await submit(file("valid.jsonl", '{"item":"A","quantity":27}\n{"item":"B","quantity":31}\n')), pair);
+
+  const direct = await page.evaluate(async route => {
+    const response = await fetch(`${route}?filename=pipe.csv&delimiter=pipe`, { method: "POST",
+      headers: { "X-Kratos-Access": sessionStorage.getItem("kratos.access") }, body: "item|quantity\nA|27\nB|31\n" });
+    return { status: response.status, reason: (await response.json()).reason };
+  }, route);
+  assert.deepEqual(direct, { status: 400, reason: "import_delimiter" });
+  assert.equal((await list()).length, expectedCount);
+
+  const query = await post(page, `${route}/${encodeURIComponent(backup.body.ref)}/query`, {
+    command_id: `import-backup-query-${locale}`, name: "verified backup", sql: "SELECT quantity FROM orders", parameters: [],
+  });
+  assert.equal(query.status, 200, JSON.stringify(query.body));
+  assert.deepEqual(query.body.rows, [[27]]);
+  return { options, checks, unsupportedApi: direct, backupRows: query.body.rows };
+}
+
 async function main() {
   const browser = await chromium.launch({ channel: "msedge", headless: !word });
   try {
@@ -580,6 +711,18 @@ async function main() {
     } finally {
       fs.renameSync(withheldCsv, csvPath);
     }
+
+    const importDb = new DatabaseSync(path.join(root, "import-wal.sqlite"));
+    try {
+      importDb.exec("PRAGMA journal_mode=WAL; CREATE TABLE orders(quantity INTEGER); INSERT INTO orders VALUES(27)");
+      importDb.prepare("VACUUM INTO ?").run(path.join(root, "import-backup.sqlite"));
+    } finally { importDb.close(); }
+    const beforeImport = workCounts();
+    report.imports = { en: await checkImports(page, jump, "en") };
+    await language("Display language", "zh", "Settings", "关闭");
+    report.imports.zh = await checkImports(page, jump, "zh");
+    await language("界面语言", "en", "设置", "Close");
+    assert.deepEqual({ ...workCounts() }, { ...beforeImport, queries: beforeImport.queries + 2 });
 
     const empty = await serve(path.join(root, "empty"), true);
     await page.goto(empty.entry);
