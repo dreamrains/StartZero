@@ -563,7 +563,11 @@ def test_empty_prose_file_handoff_uses_actual_data_read_for_one_audit(app, monke
         assert next(entry for entry in basis["evidence"] if entry["kind"] == "export")["sources"] == [expected_ref]
         if case == "unavailable":
             return final("无法解析的审核回报")
-        assert [subject["file"]["format"] for subject in basis["candidate"]] == formats
+        assert [subject["file"]["format"] for subject in basis["candidate"]] == (
+            ["csv"] if case == "format_failed" else formats)
+        if case == "format_failed":
+            failed = next(item for item in basis["items"] if item["format"] == "json")
+            assert "JSON 测试失败" in failed["missing"] and "ref" not in failed
         rulings = []
         for subject in basis["candidate"]:
             refuse = case == "wrong" or (case == "refused_sibling" and subject["file"]["format"] == "json")

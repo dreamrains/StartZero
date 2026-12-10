@@ -1134,17 +1134,18 @@ def test_precise_historical_result_and_new_short_id_do_not_collide(app):
 
 
 @pytest.mark.parametrize("revoke_at_commit", [False, True])
-def test_ac_pub_09_reads_only_consumed_old_results_and_current_counterevidence(app, monkeypatch, revoke_at_commit):
+@pytest.mark.parametrize("files_only", [False, True])
+def test_ac_pub_09_reads_only_consumed_old_results_and_current_counterevidence(app, monkeypatch, revoke_at_commit, files_only):
     session = runtime.open_session(app)
     ledger = upload(app, session, "ledger.csv", b"state,amount\npaid,15\nopen,7\n")["ref"]
     wrong = upload(app, session, "wrong.csv", b"state,amount\npaid,15\n")["ref"]
     independent = upload(app, session, "independent.csv", b"state,amount\npaid,20\n")["ref"]
     driver = upload(app, session, "window.csv", b"days\n7\n")["ref"]
 
-    def result(call_id):
+    def result(call_id, kind="table"):
         packet = last_packet(app.transport.sent, call_id)
         assert packet.get("results"), packet
-        return next(item["ref"] for item in packet["results"] if item["kind"] == "table")
+        return next(item["ref"] for item in packet["results"] if item["kind"] == kind)
 
     app.transport.steps[:] = [
         compute("browsed", wrong, "emit_table('browsed', data('t'))"),
@@ -1166,8 +1167,9 @@ def test_ac_pub_09_reads_only_consumed_old_results_and_current_counterevidence(a
             {"id": "window", "question": "按哪个窗口？", "impact": "会改变比较范围",
              "options": [{"id": "days7", "label": "七天"}, {"id": "days30", "label": "三十天"}]}]),
     ]
-    waiting = runtime.submit_request(app, session, "复用 ledger.csv 的已付款明细并注明范围。"
-                                     "另将独立来源 independent.csv 的表单独交付，保持该表原值。")
+    question = ("只交 ledger.csv 的已付款明细及 independent.csv 的两份 CSV，正文留空。" if files_only else
+                "复用 ledger.csv 的已付款明细并注明范围。另将独立来源 independent.csv 的表单独交付，保持该表原值。")
+    waiting = runtime.submit_request(app, session, question)
     assert waiting["state"] == "awaiting_confirmation"
     parent, selected, unused = (result(call_id) for call_id in ("parent", "selected", "unused"))
     runtime.replace_source_version(app, session, "window", "window.csv", b"days\n30\n")
@@ -1182,9 +1184,12 @@ def test_ac_pub_09_reads_only_consumed_old_results_and_current_counterevidence(a
     if revoke_at_commit:
         app.hooks["before_commit"] = lambda _: runtime.revoke_source(app, session, ledger)
 
+    delivery_kind = "export" if files_only else "table"
+
     def audit(packet):
         basis = review(packet)
-        current, counter, unrelated = (result(call_id) for call_id in ("current", "counter", "independent"))
+        current, unrelated = (result(call_id, delivery_kind) for call_id in ("current", "independent"))
+        counter = result("counter")
         effects = next(item["ref"] for item in last_packet(app.transport.sent, "counter")["results"]
                        if item["kind"] == "summary")
         evidence = {item["ref"]: item for item in basis["evidence"]}
@@ -1195,22 +1200,33 @@ def test_ac_pub_09_reads_only_consumed_old_results_and_current_counterevidence(a
         assert {item["ref"] for item in basis["sources"]} == {ledger, independent}
         assert basis["confirmation"]["reply"][0]["choice"] == "三十天"
         assert set(projected) == {parent, selected}
+        if files_only:
+            assert {subject["file"]["ref"] for subject in basis["candidate"]} == {current, unrelated}
+            return file_review(basis)
         blocks = [{"id": "b1", "action": "limit", "reason": "只统计已付款，另有未付款。", "text": basis["candidate"][0]["text"]},
                   {"id": "b2", "action": "keep", "reason": "独立来源。", "text": ""}]
         return final(json.dumps({"verdicts": blocks, "missing": []}, ensure_ascii=False))
 
+    def export(call_id, ref):
+        return tool(call_id, "run_analysis", mode="export", formats=["csv"], inputs=[{"name": "t", "ref": ref}])
+
+    def author(_):
+        current, unrelated = (result(call_id, delivery_kind) for call_id in ("current", "independent"))
+        if files_only:
+            return final(handoff("", *({"kind": "file", "format": "csv", "ref": ref} for ref in (current, unrelated))))
+        return final(handoff(f"已付款明细只含 ledger:v1 的 1 条 paid 记录，排除 open 状态。"
+                             f"[{current}]\n\n独立表。[{unrelated}]",
+                             {"kind": "table", "ref": current}, {"kind": "table", "ref": unrelated}))
+
     app.transport.steps[:] = [
         lambda _: tool("view_old", "inspect", kind="answer", ref="answer:" + browse["answer_id"]),
-        compute("current", selected, "emit_table('current', data('t'))"),
+        (lambda _: export("current", selected)) if files_only else compute("current", selected, "emit_table('current', data('t'))"),
         lambda _: tool("counter", "run_analysis", mode="method", method="aggregate.groups@1",
                        inputs=[{"name": "t", "ref": ledger}],
                        args={"input": "t", "group_by": ["state"],
                              "aggregations": [{"name": "amount", "op": "SUM", "column": "amount"}]}),
-        compute("independent", independent, "emit_table('independent', data('t'))"),
-        lambda _: final(handoff(f"已付款明细只含 ledger:v1 的 1 条 paid 记录，排除 open 状态。"
-                                f"[{result('current')}]\n\n独立表。[{result('independent')}]",
-                                {"kind": "table", "ref": result("current")},
-                                {"kind": "table", "ref": result("independent")})),
+        (lambda _: export("independent", independent)) if files_only else compute("independent", independent, "emit_table('independent', data('t'))"),
+        author,
         audit,
     ]
     done = runtime.answer_confirmation(app, session, waiting["card_id"], [{"id": "window", "option_id": "days30"}],
@@ -1222,10 +1238,10 @@ def test_ac_pub_09_reads_only_consumed_old_results_and_current_counterevidence(a
     assert result("browsed") not in projected and unused not in projected
     restarted = create_app(app.store.root, app.config_dir)
     cold = request_answer(restarted, session, waiting["request_id"])
-    assert set(cold["products"]) == ({result("independent")} if revoke_at_commit else
-                                    {result("current"), result("independent")})
+    current, unrelated = (result(call_id, delivery_kind) for call_id in ("current", "independent"))
+    assert set(cold["products"]) == ({unrelated} if revoke_at_commit else {current, unrelated})
     assert cold["delivery"] == ("partial" if revoke_at_commit else "full")
-    status, data = call(restarted, session, f"results/{result('independent')}/files/csv",
+    status, data = call(restarted, session, f"results/{unrelated}/files/csv",
                         params={"answer_id": [cold["answer_id"]]})
     assert status == 200 and b"paid,20" in data
 

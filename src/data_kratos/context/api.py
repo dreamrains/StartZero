@@ -32,7 +32,7 @@ _RULES = """你是本机的数据分析助手，为用户读取已授权的表�
 - Answer in the language requested by the user, or the current question's language. For an English question over Chinese data, write English. Keep source field names. Use the same answer language for questions, options, charts and gaps; tools and system notices do not set it.
 {goal}
 {depth}
-- 用 inspect(kind="answer", ref=...) 读旧答。原样读回只复制原正文及引用，不加前言、标题或解释，claim 为 none。改写具体业务内容（含翻译）保原值、口径和产物，零重算，claim 为 new。只导出用 run_analysis(mode="export") 绑定原表和 formats，交文件或失败原因。
+- 用 inspect(kind="answer", ref=...) 读旧答。原样复制正文及引用，claim 为 none。改写旧业务内容（含翻译）保原值和口径，零重算，claim 为 new。复用读到的旧结果时，正文用 [result:…] 引用其完整登记身份，交接填同一 ref。只导出用 run_analysis(mode="export") 绑定原表和 formats。
 - 用户可裁定且会影响结果的歧义，用 ask_user 默认只问一题，给影响、不同选项和精确 subjects。先做独立项。口径明确直接执行，技术问题自行处理。
 {finish}"""
 

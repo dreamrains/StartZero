@@ -283,7 +283,6 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     cited_refs = {ref for block in surviving for ref in block["refs"]}
     views = {view["ref"]: view for view in (*own.values(), *reused)}
     items = candidate.get("items")
-    named = set()
     if items is not None:
         items = [dict(item) for item in items]
         for item in items:
@@ -294,14 +293,17 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
                     actual_kind = views[ref]["kind"]
                     if {item["kind"], actual_kind} == {"value", "summary"}:
                         item["kind"] = actual_kind
-                    named.add(ref)
+    file_gaps = _file_gaps(store, items, views, surviving)
+    named = {item["ref"] for item in items or [] if item.get("ref") in views and "missing" not in item
+             and item["id"] not in file_gaps}
     standalone = [
         item for item in items or []
         if surviving and item["kind"] in ("table", "value", "summary") and not item.get("block")
         and "missing" not in item and (view := views.get(item.get("ref")))
         and view["status"] == "available" and view["kind"] == item["kind"] and view["ref"] not in cited_refs
     ]
-    summary_only = not (cited_refs or standalone)
+    qualified_file = any(item["kind"] == "file" and item["id"] not in file_gaps for item in items or [])
+    summary_only = not (cited_refs or standalone or qualified_file)
     selected = cited_refs | named
     old_business = {ref for ref in (selected & published) if ref in by_ref and by_ref[ref]["kind"] in PRODUCTS}
     verbatim = False
@@ -342,9 +344,9 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
             resolve[cite] = item["view"]["ref"]
             item["cites"] = [cite]
     exports = [view for view in own.values() if view["kind"] == "export" and view["status"] == "available"]
-    prepared = {
+    return {
         "blocks": blocks, "products": own, "evidence": evidence, "broken_blocks": broken,
-        "resolve": resolve, "exports": exports, "items": items, "views": views, "standalone": standalone,
+        "resolve": resolve, "exports": exports, "items": items, "views": views, "standalone": standalone, "file_gaps": file_gaps,
         "author_basis": candidate.get("input_basis"),
         "file_only": bool(not blocks and items and all(item["kind"] == "file" for item in items)),
         "file_pages": file_pages, "file_pages_lost": bool(lost), "summary_only": summary_only,
@@ -353,8 +355,6 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
                             or (old_business and items is not None and not verbatim) or standalone
                             or any(cite in own and own[cite]["kind"] in PRODUCTS for block in blocks for cite in block["cites"])),
         "truncated": bool(candidate.get("truncated"))}
-    prepared["file_gaps"] = _file_gaps(store, prepared)
-    return prepared
 
 
 def withhold_author(store, prepared: dict) -> None:
@@ -377,7 +377,7 @@ def withhold_author(store, prepared: dict) -> None:
             item.pop("block")
         items.append(item)
     prepared["items"] = items
-    prepared["file_gaps"] = _file_gaps(store, prepared)
+    prepared["file_gaps"] = _file_gaps(store, items, prepared["views"], ())
 
 
 def _result_cites(body: str, own: dict, carried: dict, by_ref: dict) -> tuple[str, dict]:
@@ -684,13 +684,12 @@ def _key(block_id: str) -> str:
     return block_id.strip().lower().lstrip("b")
 
 
-def _file_gaps(store, prepared: dict) -> dict:
-    visible = {block["id"]: block for block in prepared["blocks"] if block["id"] not in prepared["broken_blocks"]}
+def _file_gaps(store, items, views, surviving) -> dict:
+    visible = {block["id"]: block for block in surviving}
     gaps = {}
-    for item in prepared["items"] or []:
+    for item in items or []:
         if item["kind"] == "file":
-            available, reason = _item_coverage(store, item, prepared["views"].get(item.get("ref")),
-                                               visible.get(item.get("block")), ())
+            available, reason = _item_coverage(store, item, views.get(item.get("ref")), visible.get(item.get("block")), ())
             if not available:
                 gaps[item["id"]] = reason
     return gaps
