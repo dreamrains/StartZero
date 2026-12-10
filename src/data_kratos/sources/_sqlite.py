@@ -108,29 +108,29 @@ def read(data, sql, parameters, max_rows, timeout, stopped, dispatched):
                 conn.execute("PRAGMA trusted_schema=OFF")
                 conn.execute("PRAGMA query_only=ON")
                 if conn.execute("PRAGMA query_only").fetchone() != (1,):
-                    raise Unavailable("SQLite 只读设置未生效")
+                    raise Unavailable("SQLite 只读设置未生效", reason="sqlite_read_only_unavailable")
                 conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_BYTES)
                 conn.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
                 conn.set_progress_handler(interrupt, 1_000)
                 tables = {name for db, name, kind, *_ in conn.execute("PRAGMA table_list")
                           if db == "main" and kind in {"table", "view"} and not name.startswith("sqlite_")}
                 if _HOST_TABLES <= tables:
-                    raise Unavailable("应用实例数据库不能作为查询来源")
+                    raise Unavailable("应用实例数据库不能作为查询来源", reason="sqlite_application_database")
                 conn.set_authorizer(_authorize(tables))
                 if stopped() or monotonic() >= deadline:
-                    raise Unavailable("查询已停止或超时")
+                    raise Unavailable("查询已停止或超时", reason="sqlite_query_stopped")
                 dispatched()
                 with closing(conn.execute(sql, parameters)) as cursor:
                     labels = [field[0] for field in cursor.description]
                     rows, column_types = _rows(cursor, max_rows, len(labels))
                 if stopped() or monotonic() >= deadline:
-                    raise Unavailable("查询已停止或超时")
+                    raise Unavailable("查询已停止或超时", reason="sqlite_query_stopped")
     except sqlite3.DatabaseError as error:
         if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT:
-            raise Unavailable("查询已停止或超时") from error
+            raise Unavailable("查询已停止或超时", reason="sqlite_query_stopped") from error
         if getattr(error, "sqlite_errorcode", None) in {sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT}:
-            raise Unavailable("SQLite 原件损坏或不可读") from error
-        raise Invalid(f"SQLite 查询未完成：{error}", ["sql", "parameters"]) from error
+            raise Unavailable("SQLite 原件损坏或不可读", reason="sqlite_database_unreadable") from error
+        raise Invalid(str(error), ["sql", "parameters"], reason="sqlite_query_failed") from error
     return {"columns": column_ids(labels), "labels": labels, "rows": rows, "storage_types": column_types,
             "engine": {"sqlite": sqlite3.sqlite_version, "python": python_version(),
                        "platform": platform(), "query_only": True},

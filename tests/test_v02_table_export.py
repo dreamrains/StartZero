@@ -469,6 +469,7 @@ def test_legacy_partial_answer_preserves_only_independently_verified_format(app,
             visible = read_answer(cold.app, session, answer_id)
             assert next(item for item in visible["items"] if item["id"] == "csv")["state"] == "missing"
             assert not visible["product_views"][0]["files"]
+            assert "result_legacy_file_unverified" in visible["note_codes"].values()
     assert list_model_calls(cold.app.store, session) == before
     revoke_source(app, session, source["ref"])
     assert cold.handle("GET", path + "csv", query, b"")[0] == 403

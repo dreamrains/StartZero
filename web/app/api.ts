@@ -78,6 +78,7 @@ export type Product = {
 export type AnswerNoteCode = string | { code: "result_file_unavailable"; label: string };
 export type Answer = {
   answer_id: string; body: string; status: string; delivery: string; redacted: boolean;
+  body_code?: string;
   review: { state: string };
   blocks: { id: string; refs: string[]; text: string }[];
   notes: string[];
@@ -112,6 +113,11 @@ export function errorText(error: unknown, t: (zh: string, en: string) => string)
         "The query returned too many rows. Narrow the query and try again.");
       case "sqlite_byte_limit": return t("查询结果超过字节上限，请缩小读取范围",
         "The query result exceeds the size limit. Narrow the query and try again.");
+      case "sqlite_query_stopped": return t("查询已停止或超时", "The query was stopped or timed out.");
+      case "sqlite_database_unreadable": return t("SQLite 原件损坏或不可读", "The SQLite file is damaged or unreadable.");
+      case "sqlite_read_only_unavailable": return t("SQLite 只读设置未生效", "SQLite read-only mode could not be enabled.");
+      case "sqlite_application_database": return t("应用实例数据库不能作为查询来源",
+        "The application's own database cannot be queried as a data source.");
       case "sqlite_query_unicode": return t("查询和绑定参数须为有效 Unicode", "The query and bound parameters must be valid Unicode.");
       case "sqlite_snapshot_name": return t("快照名称须为 1—128 个字符，且不含路径或引用分隔符",
         "Use a snapshot name of 1 to 128 characters without path or reference separators.");

@@ -126,7 +126,7 @@ def finish_sqlite_query(store: Store, command_id: str, record: dict, expected_ve
         _require_sqlite_parent(conn, record["session_id"], query["parent_source_id"])
         prior = _snapshot_target(conn, record["session_id"], record["name"], expected_version)
         if stopped():
-            raise Unavailable("查询已停止或超时")
+            raise Unavailable("查询已停止或超时", reason="sqlite_query_stopped")
         _insert_version(conn, record, prior)
         conn.execute("UPDATE source_queries SET status='completed',snapshot_source_id=? WHERE command_id=?",
                      [record["source_id"], command_id])

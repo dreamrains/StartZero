@@ -4,13 +4,21 @@ import { copyMaterial, CopyViewChanged } from "./answer-copy";
 import { answerLayout } from "./answer-layout";
 import { DataTable, Icon, IconButton, scalar, type Translate } from "./ui";
 
-function noteText(note: string, code: string | undefined, t: Translate) {
+function noticeText(original: string, code: string | undefined, t: Translate) {
   switch (code) {
+    case "answer_basis_unavailable": return t("答复正文或审核说明所依据的部分材料当前不可核对，相应内容未提供。",
+      "Some material used in this answer or its review can no longer be verified. The affected content has been hidden.");
+    case "answer_content_unavailable": return t("（部分内容依赖的数据已撤销读取或不可读，未提供。）",
+      "The content relies on data that is no longer accessible and has been hidden.");
+    case "result_file_page_unavailable": return t("用于作答的文件页当前不可读，相应内容未提供。",
+      "A file page used in this answer is no longer readable. The affected content has been hidden.");
+    case "result_legacy_file_unverified": return t("原答复的导出文件缺少可核对的逐项交付记录，未提供下载。",
+      "Downloads are unavailable because delivery records for the original files could not be verified.");
     case "result_artifact_corrupt": return t("部分登记结果的原件损坏，相应内容未显示。",
       "Some result files are damaged. The affected results have been hidden.");
     case "result_artifact_missing": return t("部分登记结果的原件缺失，相应内容未显示。",
       "Some result files are missing. The affected results have been hidden.");
-    default: return note;
+    default: return original;
   }
 }
 
@@ -24,7 +32,7 @@ function AnswerNote({ note, code, citations, t }: {
   if (typeof code === "object" && code?.code === "result_file_unavailable") {
     return <p>{code.label} · {fileUnavailable(t)}</p>;
   }
-  return <Text text={noteText(note, typeof code === "string" ? code : undefined, t)} citations={citations} />;
+  return <Text text={noticeText(note, typeof code === "string" ? code : undefined, t)} citations={citations} />;
 }
 
 function inline(text: string, citations: Answer["citations"]) {
@@ -219,7 +227,9 @@ export function FormalAnswer({ answer, session, t, update, branch }: {
     {answer.sources.length > 0 && <p className="sk-source-line">{answer.sources.map(source => source.ref).join(" · ")}</p>}
     {body}
     {!answer.blocks.length && !answer.notes.length && answer.body &&
-      <div data-answer-text data-answer-block=""><Text text={answer.body} citations={citations} /></div>}
+      <div data-answer-text data-answer-block="">
+        <Text text={noticeText(answer.body, answer.body_code, t)} citations={citations} />
+      </div>}
     {trailing.map(view => drawResult(view))}
     {answer.notes.map((note, index) => <div data-answer-text data-answer-note className="sk-notice sk-notice--warn" key={index}>
       <AnswerNote note={note} code={answer.note_codes?.[index]} citations={citations} t={t} /></div>)}

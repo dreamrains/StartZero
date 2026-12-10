@@ -594,6 +594,10 @@ def test_file_page_is_revalidated_in_one_audit_and_in_cold_read(app, revoke_befo
     assert "914259" not in cold["body"] and "文件页当前不可读" in cold["body"]
     assert cold["blocks"] == [] and cold["answer_id"] == answer["answer_id"]
     assert cold["redacted"] is (not revoke_before_audit)
+    if revoke_before_audit:
+        assert "result_file_page_unavailable" not in cold.get("note_codes", {}).values()
+    else:
+        assert cold["note_codes"][0] == "result_file_page_unavailable"
 
 
 def test_revoking_a_read_file_page_withholds_prose_even_when_it_also_cites_a_table(app):

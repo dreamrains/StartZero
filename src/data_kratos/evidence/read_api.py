@@ -933,8 +933,8 @@ def visible_delivery_item(item: dict, refs, blocks: set[str], prose_visible: boo
 
 
 def kept_parts(record: dict, usable, touched: bool = False, file_usable=None,
-               review_visible: bool = True) -> tuple[list[dict], list[str], list[str]]:
-    """一份正式答复在当前权限下仍可读的块、产物和备注。
+               review_visible: bool = True) -> tuple[list[dict], list[str], list[str], bool]:
+    """返回当前可读的块、产物、备注及本次是否因文件页失效而生成说明。
 
     没有引用的块无法证明与失效产物无关，产物里有任何一个不可读时一并扣留。审核缺项备注是审核模型据证据写的，
     同样没有引用，按同一规则处理。答复没有任何产物时无从按依赖判断，``touched`` 给出它成文前是否读到过
@@ -958,7 +958,7 @@ def kept_parts(record: dict, usable, touched: bool = False, file_usable=None,
         notes = [FILE_PAGE_GAP]
     elif FILE_PAGE_GAP in record["notes"] and FILE_PAGE_GAP not in notes:
         notes.append(FILE_PAGE_GAP)
-    return blocks, products, notes
+    return blocks, products, notes, lost_page
 
 
 def readable_blocks(blocks: list[dict], products: list[str], usable) -> list[dict]:
@@ -1047,14 +1047,16 @@ def _project(store, session_id: str, record: dict, *, losses: set[str] | None = 
         return pages[key]
 
     review_visible = _review_visible(store, session_id, record, page_usable)
-    blocks, products, notes = kept_parts(record, usable, touched=not record["products"] and _touched(store, session_id, record),
-                                         file_usable=page_usable, review_visible=review_visible)
+    blocks, products, notes, lost_page = kept_parts(
+        record, usable, touched=not record["products"] and _touched(store, session_id, record),
+        file_usable=page_usable, review_visible=review_visible)
+    note_codes: dict[int, str | dict[str, str]] = {0: "result_file_page_unavailable"} if lost_page else {}
     withheld = (len(record["blocks"]) - len(blocks) + len(record["products"]) - len(products)
                 + max(len(record["notes"]) - len(notes), 0))
     if not review_visible and (record["notes"] or blocks or products) and AUDIT_BASIS_LOST not in notes:
+        note_codes[len(notes)] = "answer_basis_unavailable"
         notes.append(AUDIT_BASIS_LOST)
     states = {cache[ref]["status"] for ref in record["products"]}
-    note_codes = {}
     if "corrupt" in states:
         note_codes[len(notes)] = "result_artifact_corrupt"
         notes.append("部分登记结果的原件损坏，相应内容未显示。")
@@ -1103,6 +1105,7 @@ def _project(store, session_id: str, record: dict, *, losses: set[str] | None = 
     visible_blocks = {block["id"] for block in blocks}
     items = []
     if file_loss:
+        note_codes[len(notes)] = "result_legacy_file_unverified"
         notes.append("原答复的导出文件缺少可核对的逐项交付记录，未提供下载。")
     for original in delivery_items:
         item = visible_delivery_item(original, available_files, visible_blocks, review_visible)
@@ -1128,11 +1131,13 @@ def _project(store, session_id: str, record: dict, *, losses: set[str] | None = 
     for source_id, revision in (facts.get("descriptions") or {}).items():
         adopted.setdefault(source_id, {revision: []})
     body = "\n\n".join([block["text"] for block in blocks] + notes)
-    if not body and not products and (record["blocks"] or record["notes"]):
+    body_withheld = not body and not products and bool(record["blocks"] or record["notes"])
+    if body_withheld:
         body = REDACTED_NOTE  # 原有内容全部扣留、也没有产物可交：说明原因而不是留白
     return {"answer_id": record["answer_id"], "request_id": record["request_id"],
             "attempt_id": record["attempt_id"], "status": record["status"], "delivery": delivery,
             "created_at": record["created_at"], "body": body,
+            **({"body_code": "answer_content_unavailable"} if body_withheld else {}),
             "blocks": blocks, "notes": notes, "products": products, "product_views": views, "items": items,
             **({"note_codes": note_codes} if note_codes else {}),
             "sources": source_summaries(store, session_id, adopted, adopted, overview=False, result_refs=products),
@@ -1400,7 +1405,7 @@ def _redacted(store, session_id: str, row: dict, available, exposed) -> str | No
         return file_page_available(store, session_id, page)
 
     review_visible = _review_visible(store, session_id, record, page_usable)
-    kept, _, notes = kept_parts(record, available, touched=_read_before(exposed, row),
+    kept, _, notes, _ = kept_parts(record, available, touched=_read_before(exposed, row),
                                file_usable=page_usable, review_visible=review_visible)
     if len(kept) == len(record["blocks"]) and len(notes) == len(record["notes"]):
         return None

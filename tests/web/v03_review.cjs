@@ -239,6 +239,16 @@ async function main() {
           await dialog.getByText(message, { exact: true }).waitFor();
         }
         await dialog.getByLabel(bound).fill("[9007199254740993]");
+        await dialog.getByLabel(sql).fill("SELECT quantity FROM orders WHERE id = ?");
+        const failed = queryResponse();
+        await button(submit, dialog).click();
+        const diagnosis = await failed;
+        assert.equal(diagnosis.status(), 400);
+        const error = await diagnosis.json();
+        assert.equal(error.reason, "sqlite_query_failed");
+        assert.equal(error.detail, "no such column: quantity");
+        await dialog.getByText(error.detail, { exact: true }).waitFor();
+        await dialog.getByLabel(sql).fill("SELECT id,label FROM orders WHERE id = ?");
         const valid = queryResponse();
         await button(submit, dialog).click();
         assert.equal((await valid).status(), 200);
@@ -288,7 +298,8 @@ async function main() {
       await button("关闭", dialog).click();
       await language("界面语言", "en", "设置", "Close");
       report.F11 = { sameConflict: ["en", "zh"], scalarBinding: ["en", "zh"], nestedBinding: ["en", "zh"],
-        validArray: ["en", "zh"], rowLimit: { locales: ["en", "zh"], rejectedRows: 10001, limitedRows: [[1]] } };
+        validArray: ["en", "zh"], sqliteDiagnostic: { locales: ["en", "zh"], detail: "no such column: quantity" },
+        rowLimit: { locales: ["en", "zh"], rejectedRows: 10001, limitedRows: [[1]] } };
 
       await page.locator(".sk-head").getByRole("button", { name: /^\d+ sources$/ }).click();
       await version.selectOption("source:rows:v1");
@@ -377,6 +388,12 @@ async function main() {
     await joined.locator("[data-result]").first().waitFor();
     assert.equal(await joined.locator(":scope > section:not([data-result]) [data-result]").count(), 2);
     assert.equal(await joined.locator(":scope > section[data-result]").count(), 0);
+    const original = joined.locator("[data-answer-block]");
+    const originalBlocks = await original.allTextContents();
+    assert.deepEqual(originalBlocks, ["连接表 p1", "独立右表 p3"]);
+    await language("Display language", "zh", "Settings", "关闭");
+    assert.deepEqual(await original.allTextContents(), originalBlocks);
+    await language("界面语言", "en", "设置", "Close");
     await button("Actual usage", joined).click();
     await joined.getByText(/4 actual dispatches/).waitFor();
     await page.route("**/events?*", route => route.fulfill({ json: [] }));
@@ -400,8 +417,25 @@ async function main() {
     await page.bringToFront();
     await joined.getByText("Some content is unavailable", { exact: true }).waitFor();
     const remaining = joined.locator("[data-result]");
-    await remaining.first().waitFor();
-    assert.equal(await remaining.count(), 1);
+    async function checkUnavailableNotice(count, en, zh) {
+      await joined.getByText(en, { exact: true }).waitFor();
+      assert.equal(await joined.getByText(zh, { exact: true }).count(), 0);
+      assert.equal(await remaining.count(), count);
+      await language("Display language", "zh", "Settings", "关闭");
+      await joined.getByText(zh, { exact: true }).waitFor();
+      assert.equal(await remaining.count(), count);
+      await language("界面语言", "en", "设置", "Close");
+      await joined.getByText(en, { exact: true }).waitFor();
+      assert.equal(await remaining.count(), count);
+    }
+    const partialRead = await page.request.get(new URL(`/api/sessions/${setup.tables}/answers/${setup.joined}`, base).href,
+      { headers: { "X-Kratos-Access": token } });
+    assert.equal(partialRead.status(), 200);
+    const partialView = await partialRead.json();
+    assert.equal(partialView.product_views.length, 1);
+    assert(Object.values(partialView.note_codes).includes("answer_basis_unavailable"));
+    await checkUnavailableNotice(1, "Some material used in this answer or its review can no longer be verified. The affected content has been hidden.",
+      "答复正文或审核说明所依据的部分材料当前不可核对，相应内容未提供。");
     await page.reload();
     await remaining.first().waitFor();
     const plain = await copy(joined);
@@ -425,10 +459,15 @@ async function main() {
     assert.equal(further.status, 200);
     await external.close();
     await page.bringToFront();
-    assert.equal((await affectedAnswer).status(), 200);
-    await remaining.first().waitFor({ state: "hidden" });
-    await joined.getByText("Some content is unavailable", { exact: true }).waitFor();
-    assert.equal(await joined.locator("[data-result]").count(), 0);
+    const redactedRead = await affectedAnswer;
+    assert.equal(redactedRead.status(), 200);
+    const redactedView = await redactedRead.json();
+    assert.deepEqual(redactedView.product_views, []);
+    assert.equal(redactedView.body_code, "answer_content_unavailable");
+    await checkUnavailableNotice(0, "The content relies on data that is no longer accessible and has been hidden.",
+      "（部分内容依赖的数据已撤销读取或不可读，未提供。）");
+    assert.deepEqual(workCounts(), beforeCopy);
+    report.F11.revokedReadback = { locales: ["en", "zh"], visibleProducts: [2, 1, 0], newWork: 0 };
     report.F16.crossWindowRevocationWithEventsLost = true;
 
     await jump(setup.mixed);
