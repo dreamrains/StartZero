@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats as scipy_stats
 
-from data_kratos.analysis import _aggregate, _cleaning, _derive, _explore, _multi, _period_detail, _periods, _python, _transform, _types
+from data_kratos.analysis import _aggregate, _cleaning, _derive, _explore, _join, _multi, _period_detail, _periods, _python, _transform, _types
 from data_kratos.contracts.errors import Invalid
 
 SHAPIRO_MAX = 5000
@@ -392,6 +392,16 @@ METHODS: dict[str, Method] = {
                      "交接须各列一项，分别引用实际并列表和说明所求联合量的缺项。",
         example_args=_multi.EXAMPLE, example_inputs=_multi.EXAMPLE_INPUTS, independent_example=_multi.INDEPENDENT_EXAMPLE,
         validate=_multi.validate, run=_multi.align),
+    _join.ID: Method(
+        id=_join.ID, title="两表连接", hint="按真实键连接两份确切表，明确要求时另存并生成指定格式",
+        aliases=("显式连接", "两表连接", "多父连接", "连接", "合并两张表", "join", "merge"),
+        applicable="两个确切源表或已登记表，用共同列或左右键做 inner、left、right、outer",
+        not_applicable="自然日汇总、按行追加或用相似名称自动猜键",
+        params=_join.PARAMS,
+        result_shape="table 与 summary，回执保实际行对、双方覆盖、输出列来源和重复键扩展。",
+        unknown_rule="键的对应空值可以匹配；缺侧保为空。类型不一致时要求先明确转换。"
+                     "只有用户要求另存时填写 save_as，明确替换另给当前确切结果引用。",
+        example_args=_join.EXAMPLE, example_inputs=_join.EXAMPLE_INPUTS, validate=_join.validate, run=_join.join),
 }
 
 

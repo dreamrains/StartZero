@@ -220,6 +220,12 @@ CREATE TABLE IF NOT EXISTS results(
   created_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS results_attempt ON results(session_id, attempt_id);
+CREATE TABLE IF NOT EXISTS named_tables(
+  session_id TEXT NOT NULL REFERENCES sessions(session_id),
+  name TEXT NOT NULL,
+  result_id TEXT NOT NULL REFERENCES results(result_id),
+  PRIMARY KEY(session_id, name)
+);
 CREATE TABLE IF NOT EXISTS attempts(
   attempt_id         TEXT PRIMARY KEY,
   session_id         TEXT NOT NULL,

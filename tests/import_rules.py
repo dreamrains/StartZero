@@ -32,7 +32,7 @@ STORAGE_OPS = {
              "run_inputs", "queued_run_ids", "require_live_session"},
     "context": {"read_history", "read_history_prefix", "save_history_prefix", "session_cards"},
     "sources": SOURCE_OPS,
-    "evidence": {"put_artifact", "get_artifact", "get_artifact_text", "register_execution_result", "read_execution",
+    "evidence": {"put_artifact", "get_artifact", "get_artifact_text", "register_execution_result", "read_execution", "named_table_ref",
                  "read_result", "list_attempt_results", "read_answer", "read_request_answer",
                  "list_session_answers", "answers_using_results", "read_card", "read_attempt", "read_source", "read_source_description",
                  "read_source_authorization", "sources_are_readable", "read_history",

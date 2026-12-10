@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from data_kratos.contracts.errors import Conflict
+from data_kratos.contracts.errors import Conflict, Denied
 from data_kratos.storage import _engine
 from data_kratos.storage._engine import Store
 
@@ -12,9 +12,10 @@ from data_kratos.storage._engine import Store
 PRODUCT_KINDS = ("table", "chart", "value", "summary", "export")
 
 
-def register_execution_result(store: Store, execution: dict, results: list[dict]) -> str:
+def register_execution_result(store: Store, execution: dict, results: list[dict], *, named_table: dict | None = None) -> str:
     """执行回执与全部成员同一事务登记；登记完成后调用方才拿到可用引用。作者引用按尝试内顺序分配。"""
-    digest = _engine.digest_of({"execution": execution, "results": results})
+    digest = _engine.digest_of({"execution": execution, "results": results,
+                               **({"named_table": named_table} if named_table else {})})
     with store._write() as conn:
         row = conn.execute("SELECT digest FROM executions WHERE execution_id = ?",
                            [execution["execution_id"]]).fetchone()
@@ -22,6 +23,16 @@ def register_execution_result(store: Store, execution: dict, results: list[dict]
             if row["digest"] != digest:
                 raise Conflict("同一执行身份已用不同结果登记", execution["execution_id"])
             return "exists"
+        session = execution["session_id"]
+        if named_table:
+            current = _named_table(conn, session, named_table["name"])
+            if current != named_table["replace_ref"]:
+                raise Conflict("另存目标已存在或换版，请核对当前结果", "save_as")
+            if conn.execute(
+                "SELECT 1 FROM effective_source_revocations WHERE source_id IN (SELECT value FROM json_each(?))",
+                [_engine.canonical(named_table["source_ids"])],
+            ).fetchone():
+                raise Denied("revoked", "连接的来源已撤销读取，未更新另存目标")
         highest = conn.execute(
             "SELECT MAX(CAST(substr(product_ref, 2) AS INTEGER)) AS n FROM results WHERE session_id = ?"
             " AND attempt_id = ?", [execution["session_id"], execution["attempt_id"]]).fetchone()
@@ -44,7 +55,22 @@ def register_execution_result(store: Store, execution: dict, results: list[dict]
                  _engine.canonical(item["parents"]), _engine.canonical(item["meta"]),
                  f"p{number}" if citable else None, _engine.now()])
             number += citable
+        if named_table:
+            conn.execute(
+                "INSERT INTO named_tables VALUES (?, ?, ?) ON CONFLICT(session_id,name)"
+                " DO UPDATE SET result_id=excluded.result_id",
+                [session, named_table["name"], named_table["result_id"]])
     return "applied"
+
+
+def _named_table(conn, session_id, name):
+    row = conn.execute("SELECT result_id FROM named_tables WHERE session_id=? AND name=?", [session_id, name]).fetchone()
+    return row["result_id"] if row else None
+
+
+def named_table_ref(store, session_id: str, name: str) -> str | None:
+    with store._read() as conn:
+        return _named_table(conn, session_id, name)
 
 
 def read_execution(store: Store, execution_id: str) -> dict | None:

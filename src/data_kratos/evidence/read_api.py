@@ -14,7 +14,7 @@ from data_kratos.contracts.ids import source_ref
 from data_kratos.evidence import _table_exports
 from data_kratos.sources.read_api import check_read_access, inspect_version, read_source_file, resolve_source
 from data_kratos.storage.api import (answers_using_results, branch_has_answer, branch_has_result,
-                                     get_artifact, get_artifact_text, list_attempt_results, list_session_answers, read_answer,
+                                     get_artifact, get_artifact_text, list_attempt_results, list_session_answers, named_table_ref, read_answer,
                                      read_attempt, read_card, read_execution, read_history, read_legacy_file_reviews, read_request_answer,
                                      read_model_request_sha,
                                      read_result, read_source, read_source_authorization, read_source_description,
@@ -35,7 +35,8 @@ def read_ref(store, session_id: str, ref: str, *, load: bool = True) -> dict:
     """解析结果引用。缺件、损坏、错会话与撤权各以 ``status`` 如实返回，不伪造可用。"""
     if not ref.startswith("result:"):
         raise Invalid(f"不是结果引用：{ref!r}", ["ref"])
-    record = read_result(store, ref)
+    identity = named_table_ref(store, session_id, ref.removeprefix("result:saved:")) if ref.startswith("result:saved:") else ref
+    record = read_result(store, identity) if identity else None
     if record is None:
         raise Unavailable(f"结果不存在：{ref}")
     return _record_view(store, session_id, record, load=load)
@@ -168,6 +169,7 @@ def read_members(store, session_id: str, ref: str, offset: int = 0, limit: int |
     if limit is not None and (type(limit) is not int or not 1 <= limit <= PAGE_MAX):
         raise Invalid(f"limit 须为 1—{PAGE_MAX} 的整数", ["limit"])
     data = view["data"]
+    ref = view["ref"]
     original = file_ref("result", ref.removeprefix("result:"))
     if view["kind"] != "table":
         return {"ref": ref, "kind": view["kind"], "data": data, "file_ref": original}
@@ -202,6 +204,8 @@ def execution_coverage(execution: dict, output: dict, views: dict[str, dict],
     """从执行回执投影实际输入与结果的覆盖摘要。"""
     if execution["spec"].get("method") == "multi.sources@1":
         return execution["receipt"].get("sample")
+    if execution["spec"].get("method") == "join.tables@1":
+        return _join_coverage(execution, output, readable_sources)
     if execution["mode"] != "method" or execution["status"] != "completed" or len(execution["inputs"]) != 1:
         return None
     method = execution["spec"].get("method")
@@ -267,6 +271,34 @@ def execution_coverage(execution: dict, output: dict, views: dict[str, dict],
             "output_groups": output_rows, "input_rows_in_output_groups": returned_rows,
             **({"group_limit": group_limit} if group_limit is not None else {}),
             **({"order_by": args["order_by"]} if args.get("order_by") else {})}
+
+
+def _join_coverage(execution, output, readable_sources):
+    receipt = execution["receipt"]
+    sample = receipt["sample"]
+    pairs = receipt["effects"]["row_pairs"]
+    if len(pairs) != output["row_count"] or execution["spec"]["args"]["how"] != sample["how"]:
+        return None
+    inputs = {item["name"]: item for item in execution["inputs"]}
+    sides = ("left", "right")
+    coverage = {}
+    for index, side in enumerate(sides):
+        bound = inputs[execution["spec"]["args"][side]]
+        if bound.get("source_id") and (bound["source_id"] not in output["depends"]
+                                       or readable_sources.get(bound["source_id"]) != bound["ref"]):
+            return None
+        if bound.get("result_id") and bound["result_id"] not in output["parents"]:
+            return None
+        actual = sample[side]
+        covered = {pair[index] for pair in pairs if pair[index] is not None}
+        if actual["ref"] != bound["ref"] or actual["input_rows"] != bound["row_count"] or any(
+            type(position) is not int or not 1 <= position <= bound["row_count"] for position in covered
+        ):
+            return None
+        coverage[side] = {**actual, "output_input_rows": len(covered),
+                          "excluded_input_rows": bound["row_count"] - len(covered)}
+    return {**sample, **coverage, "result_ref": output["ref"], "result_column_lineage": receipt["effects"]["column_lineage"],
+            "row_pairs_sample": pairs[:10], "row_pairs_omitted": max(0, len(pairs) - 10)}
 
 
 def _transform_filters_and_lineage(steps) -> tuple[list[dict], dict[str, str]] | None:
@@ -366,6 +398,7 @@ def download(store, session_id: str, ref: str, fmt: str, answer_id: str | None =
     if not answer_id and branch_has_result(store, session_id, ref):
         raise Invalid("下载继承文件需要原答复身份", ["answer_id"])
     view = read_ref(store, session_id, ref)
+    ref = view["ref"]
     if view["status"] != "available":
         if view["kind"] == "chart" and view["status"] in ("missing", "corrupt"):
             error = Missing if view["status"] == "missing" else Corrupt
@@ -1147,13 +1180,17 @@ def _scan(store, session_id: str, rows: list[dict]):
                 if isinstance(item, dict) and isinstance(item.get("ref"), str)]
         if isinstance(packet.get("ref"), str):
             refs.append(packet["ref"])
+        snapshot = packet.get("snapshot")
+        if isinstance(snapshot, dict) and isinstance(snapshot.get("ref"), str):
+            refs.append(snapshot["ref"])
         return refs
 
     def problem(packet: dict, owner: str) -> bool:
         """回包依赖的对象里有不可用的。"""
         refs = refs_of(packet)
         if owner != session_id:
-            direct = str(packet.get("ref") or "")
+            snapshot = packet.get("snapshot")
+            direct = str(packet.get("ref") or (snapshot.get("ref") if isinstance(snapshot, dict) else "") or "")
             if direct.startswith(("source:", "file:source:")):
                 return True
             if any(ref.startswith(("result:", "file:result:")) and not available(ref) for ref in refs):

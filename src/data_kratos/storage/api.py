@@ -19,7 +19,7 @@ __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_
            "write_source_import", "read_source_import", "finish_source_import",
            "bound_source", "bind_source", "remove_binding", "revoke_file_version",
            "begin_sqlite_query", "mark_sqlite_query", "finish_sqlite_query",
-           "register_execution_result", "read_execution", "read_result", "list_attempt_results",
+           "register_execution_result", "read_execution", "read_result", "list_attempt_results", "named_table_ref",
            "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
            "session_run_lock", "unfinished_run_sessions", "settle_interrupted_runs", "claim_queued_run",
            "write_run_input", "retrieve_run_input", "run_inputs", "seal_draft",
@@ -71,6 +71,7 @@ sources_are_readable = _sources.sources_are_readable
 write_source_description = _sources.write_source_description
 read_source_description = _sources.read_source_description
 register_execution_result = _evidence.register_execution_result
+named_table_ref = _evidence.named_table_ref
 read_execution = _evidence.read_execution
 read_result = _evidence.read_result
 list_attempt_results = _evidence.list_attempt_results

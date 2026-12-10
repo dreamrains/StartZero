@@ -8,12 +8,12 @@ from __future__ import annotations
 from datetime import datetime
 from hashlib import sha256
 
-from data_kratos.analysis import _methods, _multi, _python, _types, _worker
+from data_kratos.analysis import _join, _methods, _multi, _python, _types, _worker
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Invalid, KratosError
 from data_kratos.contracts.ids import new_id, result_ref
-from data_kratos.evidence.write_api import register_export, register_result
+from data_kratos.evidence.write_api import check_table_target, register_export, register_result
 
 __all__ = ["catalog", "signature", "search_methods", "execute", "modes", "cancel_execution", "python_available",
            "python_note", "PYTHON_ID", "MULTI_ID", "MULTI_MAX_INPUTS"]
@@ -81,6 +81,8 @@ def execute(app, context: dict, args: dict, bound: list[dict], cancelled=None, c
     if mode == "method":
         if not bound:
             raise Invalid("方法调用至少需要一个输入", ["inputs"])
+        if args.get("method") == _join.ID:
+            return _run_join(app, context, args, bound, frames, clock)
         return _run_method(app, context, args, bound, frames, clock)
     if mode == "python":
         if not python_available():
@@ -233,6 +235,27 @@ def _run_multi(app, context, args, bound, cancelled, clock):
     return register_result(app.store, execution, _method_members(result, bound), clock=clock)
 
 
+def _run_join(app, context, args, bound, frames, clock):
+    method = _methods.get(_join.ID)
+    if not isinstance(args.get("args"), dict) or any(key in args for key in ("code", "timeout")):
+        raise Invalid("连接须按方法签名提供 args", ["args"])
+    params = method.validate(args["args"], frames)
+    name, replace = params.get("save_as"), params.get("replace_ref")
+    check_table_target(app.store, context["session_id"], name, replace)
+    execution = _execution(context, "method", {"method": method.id, "args": params}, bound, now())
+    table, sample, effects = method.run(params, frames, bound)
+    scope = (f"{params['how']} 连接，左侧 {sample['left']['input_rows']} 行，右侧 {sample['right']['input_rows']} 行，"
+             f"输出 {sample['output_rows']} 行，其中匹配 {sample['matched_rows']}、"
+             f"左独有 {sample['left_only_rows']}、右独有 {sample['right_only_rows']}。")
+    result = _methods.MethodResult("joined", name or "两表连接结果", scope, sample, sample, table, effects)
+    execution.update(status="completed", finished_at=now(),
+                     receipt={"method": method.id, "params": params, "runtime": "in-process", "sample": sample,
+                              "effects": effects, "limits": sample["limits"]})
+    members = _method_members(result, bound, formats=params["formats"])
+    return register_result(app.store, execution, members, clock=clock,
+                           table_save={"name": name, "replace_ref": replace})
+
+
 def _run_independent(app, context, method_id, bound, entries, failures, cancelled, clock):
     results, receipts, registered = [], [], {}
     for entry in entries:
@@ -266,7 +289,7 @@ def _run_independent(app, context, method_id, bound, entries, failures, cancelle
             **({"execution_id": receipts[0]["execution_id"]} if receipts else {})}
 
 
-def _method_members(result, bound: list[dict]) -> list[dict]:
+def _method_members(result, bound: list[dict], *, formats=None) -> list[dict]:
     lineage = {"depends": _sources(bound), "parents": _consumed(bound)}
     summary = {"name": result.name, "kind": "summary", "data": encode({**result.stats,
                **({"effects": result.effects} if result.effects is not None else {})}), **lineage,
@@ -278,7 +301,7 @@ def _method_members(result, bound: list[dict]) -> list[dict]:
     columns, rows = _worker.jsonable(result.table)
     rows = [[_types.preview_value(cell) for cell in row] for row in rows]
     meta = {"columns": columns, "row_count": len(rows), "scope": result.scope,
-            "title": result.title, "download": ["csv"]}
+            "title": result.title, "download": formats or ["csv"]}
     attrs = {key: result.table.attrs[key] for key in ("column_types", "column_units", "window")
              if key in result.table.attrs}
     if attrs.get("column_units"):

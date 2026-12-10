@@ -296,6 +296,7 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
                               "title": item["meta"].get("title") or item["meta"].get("label")} for item in view["product_views"]],
                 "created_at": view["created_at"]}, False
     view = read_ref(app.store, session_id, ref, load=False)
+    ref = view["ref"]
     if view["kind"] == "chart":
         _browse_results(attempt, [ref])
         return {key: view[key] for key in ("ref", "kind", "status", "meta")}, False
@@ -464,7 +465,7 @@ def _input(app, attempt: dict, ref: str) -> dict:
             raise Denied(view["status"], view["reason"] or f"结果当前不可用（{view['status']}）")
         if view["kind"] != "table":
             raise Invalid("只有表结果可以作为计算输入", ["ref"])
-        return {"ref": ref, "result_id": ref, "row_count": view["row_count"], "table": view["data"]}
+        return {"ref": view["ref"], "result_id": view["ref"], "row_count": view["row_count"], "table": view["data"]}
     view = read_version(app.store, attempt["session_id"], ref, adopted=attempt["facts"].get("descriptions"))
     if view.source_id not in attempt["facts"].get("descriptions", {}):
         _bind(attempt, view.source_id, view.description)
