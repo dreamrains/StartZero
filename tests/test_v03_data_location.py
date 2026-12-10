@@ -1,5 +1,7 @@
 """Move a real SQLite database and its artifacts without permitting writes to the old copy."""
 
+from contextlib import closing
+import json
 from pathlib import Path
 import shutil
 import sqlite3
@@ -7,14 +9,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import final, handoff
+from conftest import final, handoff, verdict
 from data_kratos.app import _locate_data, create_app, run_cli
 from data_kratos.clients import web as web_client
 from data_kratos.clients.web import Web
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Denied, Unavailable
-from data_kratos.runtime.api import open_session, submit_request, upload_source
-from data_kratos.storage.api import relocate
+from data_kratos.runtime.api import answer_confirmation, open_session, submit_request, upload_source
+from data_kratos.storage.api import list_model_calls, read_card, relocate
+from test_t13_confirmation import BOTH, FINAL_85, compute, waiting_for
 
 
 def test_moves_data_and_restarts_with_existing_answer_and_source(app, tmp_path):
@@ -127,6 +130,131 @@ def test_cleanup_preserves_the_old_copy_until_reopened_history_and_artifacts_are
         copied.write_bytes(original_bytes)
         assert web.handle("POST", cleanup, {}, payload)[1]["cleaned"]
         assert not quarantine.exists()
+
+
+@pytest.mark.parametrize(("outcome", "legacy_marker"), [
+    ("missing_card", False), ("missing_card", True), ("missing_attempt", False),
+    ("inconsistent_card", False), ("answered", False), ("answered", True), ("cancelled", False),
+])
+def test_moved_confirmation_must_be_recoverable_before_cleanup(app, tmp_path, outcome, legacy_marker):
+    installation = tmp_path / "installation"
+    origin, location = _locate_data(None, app.config_dir, installation)
+    baseline = create_app(origin, app.config_dir, transport=app.transport)
+    baseline.data_location = location
+    session, waiting = waiting_for(baseline)
+    card_id, attempt_id, request_id = (waiting[key] for key in ("card_id", "attempt_id", "request_id"))
+    original = read_card(baseline.store, card_id)
+    target = tmp_path / "target"
+    baseline.move_data({"command_id": "move-card", "path": str(target)})
+    if legacy_marker:
+        path = target / ".kratos-relocation.json"
+        marker = json.loads(path.read_bytes())
+        for table in ("attempts", "cards"):
+            marker["history"].pop(table, None)
+        path.write_bytes(encode(marker))
+    moved, metadata = _locate_data(None, app.config_dir, installation)
+    base = f"/api/sessions/{session}"
+    reply = f"{base}/cards/{card_id}/answer"
+    cleanup = "/api/data-location/cleanup"
+    payload = encode({"path": str(origin)})
+    answer_payload = encode({"answers": BOTH})
+    after = create_app(moved, app.config_dir, transport=app.transport)
+    after.data_location = metadata
+    web = Web(after)
+    [turn] = web.handle("GET", f"{base}/turns", {}, b"")[1]
+    assert (turn["request_id"], turn["attempt_id"], turn["card"]["card_id"]) == (request_id, attempt_id, card_id)
+    assert read_card(after.store, card_id) == original
+    assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"]["path"] == str(origin)
+
+    if outcome in ("answered", "cancelled"):
+        if outcome == "answered":
+            app.transport.steps[:] = [compute(), FINAL_85, lambda _: verdict("b1")]
+            resumed = answer_confirmation(after, session, card_id, BOTH)
+            assert (resumed["request_id"], resumed["attempt_id"], resumed["state"]) == (request_id, attempt_id, "committed")
+            answer = web.handle("GET", f"{base}/answers/{resumed['answer_id']}", {}, b"")[1]
+            assert answer["product_views"][0]["meta"]["value"] == 85
+        else:
+            status, cancelled, _ = web.handle("POST", f"{base}/runs/{attempt_id}/cancel", {}, b"")
+            assert (status, cancelled["attempt_id"], cancelled["state"]) == (200, attempt_id, "cancelled")
+        assert read_card(after.store, card_id)["state"] == outcome
+        calls = list_model_calls(after.store, session)
+        assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"]["path"] == str(origin)
+        assert web.handle("POST", cleanup, {}, payload)[1]["cleaned"] and not origin.exists()
+        code, replay, _ = web.handle("POST", reply, {}, answer_payload)
+        assert code == 200 and replay["attempt_id"] == attempt_id
+        assert replay["state"] == ("committed" if outcome == "answered" else "cancelled")
+        assert list_model_calls(after.store, session) == calls
+        return
+
+    with closing(sqlite3.connect(target / "kratos.db")) as conn, conn:
+        if outcome == "missing_card":
+            conn.execute("DELETE FROM cards WHERE card_id = ?", (card_id,))
+        elif outcome == "missing_attempt":
+            conn.execute("DELETE FROM attempts WHERE attempt_id = ?", (attempt_id,))
+        else:
+            conn.execute("UPDATE cards SET state = 'cancelled' WHERE card_id = ?", (card_id,))
+        assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    cold = create_app(moved, app.config_dir, transport=app.transport)
+    cold.data_location = metadata
+    web = Web(cold)
+    if outcome == "missing_card":
+        [turn] = web.handle("GET", f"{base}/turns", {}, b"")[1]
+        assert turn["state"] == "awaiting_confirmation" and turn["card"] is None
+        assert web.handle("POST", reply, {}, answer_payload)[0] == 404
+    assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"] is None
+    assert web.handle("POST", cleanup, {}, payload)[0] == 409
+    with closing(sqlite3.connect((origin / "kratos.db").as_uri() + "?mode=ro", uri=True)) as conn:
+        assert conn.execute("SELECT state, attempt_id FROM cards WHERE card_id = ?", (card_id,)).fetchone() == ("pending", attempt_id)
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_interrupted_cleanup_checks_the_remaining_originals(app, tmp_path, monkeypatch, changed):
+    installation = tmp_path / "installation"
+    origin, location = _locate_data(None, app.config_dir, installation)
+    baseline = create_app(origin, app.config_dir)
+    baseline.data_location = location
+    session = open_session(baseline)
+    sources = [upload_source(baseline, session, f"part{n}.csv", f"amount\n{n}\n".encode()) for n in (7, 14)]
+    target = tmp_path / "target"
+    baseline.move_data({"command_id": "move-partial", "path": str(target)})
+    moved, metadata = _locate_data(None, app.config_dir, installation)
+    after = create_app(moved, app.config_dir)
+    after.data_location = metadata
+    cleanup = "/api/data-location/cleanup"
+    payload = encode({"path": str(origin)})
+    unlink = Path.unlink
+    removed = []
+
+    def interrupt(path, *args, **kwargs):
+        if path.is_relative_to(tmp_path) and path.parent.parent.name == "artifacts" and ".kratos-cleanup-" in path.parent.parent.parent.name:
+            if removed:
+                raise OSError("interrupted after first artifact")
+            removed.append(path)
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", interrupt)
+        assert Web(after).handle("POST", cleanup, {}, payload)[0] == 404
+    [deleted] = removed
+    assert not deleted.exists()
+    quarantine = deleted.parent.parent.parent
+    [remaining] = [file for file in (quarantine / "artifacts").glob("*/*") if file.is_file()]
+    original = remaining.read_bytes()
+    if changed:
+        remaining.write_bytes(b"amount\n88\n")
+    cold = create_app(moved, app.config_dir)
+    cold.data_location = metadata
+    web = Web(cold)
+    if changed:
+        assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"] is None
+        assert web.handle("POST", cleanup, {}, payload)[0] >= 400
+        assert remaining.read_bytes() == b"amount\n88\n"
+        remaining.write_bytes(original)
+    assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"]["path"] == str(origin)
+    assert web.handle("POST", cleanup, {}, payload)[1]["cleaned"]
+    assert not quarantine.exists()
+    for source, amount in zip(sources, (7, 14)):
+        assert web.handle("GET", f"/api/sessions/{session}/sources/{source['ref']}", {}, b"")[1]["rows"] == [[amount]]
 
 
 def test_recovers_published_migration_if_locator_write_was_interrupted(app, tmp_path):

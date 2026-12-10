@@ -13,9 +13,14 @@ from data_kratos.storage import _engine
 
 MARKER = ".kratos-relocation.json"
 _SHA256 = re.compile(r"[a-f0-9]{64}")
+_RECOVERY_COLUMNS = {
+    "attempts": "attempt_id, session_id, request_id, number",
+    "cards": "card_id, session_id, request_id, attempt_id, call_id, questions, bindings, frozen",
+}
 _HISTORY_TABLES = (
     "sessions", "requests", "history", "answers", "session_branches", "branch_answers", "branch_results",
     "sources", "source_files", "file_versions", "executions", "results",
+    *_RECOVERY_COLUMNS,
 )
 
 
@@ -107,16 +112,29 @@ def _logical_sha(conn) -> str:
 
 
 def _history_prefix(conn, baseline: dict | None = None) -> dict:
-    """Read the copied rows of append-only history tables, allowing new rows at the target."""
+    """Hash copied history and stable recovery fields, allowing new rows and run progress."""
     prefix = {}
     for table in _HISTORY_TABLES:
         end = (baseline[table]["end"] if baseline is not None else
                conn.execute(f"SELECT coalesce(max(rowid), 0) FROM {table}").fetchone()[0])
         digest = hashlib.sha256()
-        for row in conn.execute(f"SELECT rowid, * FROM {table} WHERE rowid <= ? ORDER BY rowid", (end,)):
+        columns = _RECOVERY_COLUMNS.get(table, "*")
+        for row in conn.execute(f"SELECT rowid, {columns} FROM {table} WHERE rowid <= ? ORDER BY rowid", (end,)):
             digest.update((_engine.canonical(list(row)) + "\n").encode("utf8"))
         prefix[table] = {"end": end, "sha256": digest.hexdigest()}
     return prefix
+
+
+def _verify_pending_cards(conn, history: dict) -> None:
+    # A copied attempt can progress or open a new card. Its live pending card must still agree with it.
+    mismatch = conn.execute(
+        """SELECT 1 FROM attempts a LEFT JOIN cards c ON c.card_id = json_extract(a.facts, '$.card_id')
+           WHERE a.rowid <= ? AND a.state = 'awaiting_confirmation'
+             AND (c.state IS NOT 'pending' OR c.attempt_id IS NOT a.attempt_id
+                  OR c.request_id IS NOT a.request_id OR c.session_id IS NOT a.session_id)
+           LIMIT 1""", (history["attempts"]["end"],)).fetchone()
+    if mismatch:
+        raise Conflict("活动数据位置中的待答卡与原尝试不一致")
 
 
 def _publish_marker(path: Path, record: dict) -> None:
@@ -233,37 +251,31 @@ def old_copy_status(root: Path) -> dict | None:
 def _verify_cleanup(root: Path, origin: Path, marker: dict, target_conn) -> tuple[Path, dict, list[Path]]:
     token = hashlib.sha256(marker["operation"].encode()).hexdigest()[:12]
     quarantine = origin.with_name(f"{origin.name}.kratos-cleanup-{token}")
-    history = marker.get("history")
+    history = marker.get("history") or {}
+    old_root = None
     if origin.exists():
         if redirect_at(origin) != {"operation": marker["operation"], "target": str(root)}:
             raise Conflict("旧副本已重新使用")
         if quarantine.exists():
             raise Conflict("旧副本清理目录已占用")
-        with closing(_read_only(origin)) as conn:
-            if _logical_sha(conn) != marker.get("origin_logical_sha256"):
-                raise Conflict("旧副本数据库在搬迁后已有更改")
-            if history is None:
-                history = _history_prefix(conn)
-        files = _cleanup_members(origin, marker)
+        old_root = origin
         current = {file.relative_to(origin).as_posix() for file in artifact_inventory(origin)}
         if current != set(marker["artifacts"]):
             raise Conflict("旧副本中的原件在搬迁后已有更改")
-        for relative in current:
-            file = origin / relative
-            if _checksum(file) != file.name:
-                raise Corrupt(f"旧副本原件摘要不符：{file.name[:12]}")
     elif quarantine.exists():
         if not marker.get("cleanup_started") or quarantine.resolve() != quarantine:
             raise Conflict("无法核对待清理目录")
-        files = _cleanup_members(quarantine, marker)
-        if history is None and (quarantine / "kratos.db").is_file():
-            with closing(_read_only(quarantine)) as conn:
-                if _logical_sha(conn) == marker.get("origin_logical_sha256"):
-                    history = _history_prefix(conn)
-    else:
-        files = []
-    if history is None or _history_prefix(target_conn, history) != history:
+        old_root = quarantine
+    files = _cleanup_members(old_root, marker) if old_root else []
+    if old_root and (old_root == origin or (old_root / "kratos.db").is_file()):
+        with closing(_read_only(old_root)) as conn:
+            if _logical_sha(conn) != marker.get("origin_logical_sha256"):
+                raise Conflict("旧副本数据库在搬迁后已有更改")
+            if not set(_HISTORY_TABLES) <= history.keys():
+                history = _history_prefix(conn)
+    if not set(_HISTORY_TABLES) <= history.keys() or _history_prefix(target_conn, history) != history:
         raise Conflict("活动数据位置中的原有历史无法核对")
+    _verify_pending_cards(target_conn, history)
     for relative in marker["artifacts"]:
         file = root / relative
         if root not in file.parents or file.resolve() != file or not file.is_file():
@@ -284,9 +296,11 @@ def cleanup_old_copy(store, expected: Path) -> dict:
             raise Conflict("当前旧副本位置已改变")
         quarantine, history, files = _verify_cleanup(root, origin, marker, conn)
         state = root / MARKER
-        if origin.exists():
+        moving = origin.exists()
+        if moving or marker.get("history") != history:
             marker = {**marker, "history": history, "cleanup_started": True}
             _publish_marker(state, marker)
+        if moving:
             files = [quarantine / file.relative_to(origin) for file in files]
             origin.rename(quarantine)
         if quarantine.exists():
@@ -306,7 +320,8 @@ def cleanup_old_copy(store, expected: Path) -> dict:
 
 
 def _cleanup_members(root: Path, marker: dict) -> list[Path]:
-    names = set(marker["artifacts"]) | {"kratos.db", "kratos.db-wal", "kratos.db-shm", MARKER}
+    originals = set(marker["artifacts"])
+    names = originals | {"kratos.db", "kratos.db-wal", "kratos.db-shm", MARKER}
     allowed_dirs = {"artifacts"} | {str(Path(name).parent.as_posix()) for name in marker["artifacts"]}
     files = []
     for item in root.iterdir():
@@ -326,7 +341,11 @@ def _cleanup_members(root: Path, marker: dict) -> list[Path]:
             files.append(item)
     if any(file.relative_to(root).as_posix() not in names or file.resolve() != file or not file.is_file() for file in files):
         raise Conflict("旧副本包含其他文件")
-    return files
+    for file in files:
+        if file.relative_to(root).as_posix() in originals and _checksum(file) != file.name:
+            raise Corrupt(f"旧副本原件摘要不符：{file.name[:12]}")
+    # A remaining database must retain its WAL until the database itself has been removed.
+    return sorted(files, key=lambda file: file.name in {"kratos.db-wal", "kratos.db-shm"})
 
 
 def _lock_inventory(root: Path, conn) -> list[str]:
