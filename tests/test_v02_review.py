@@ -13,10 +13,9 @@ from conftest import final, handoff, last_packet, tool, verdict
 from data_kratos.analysis._transform import transform
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
-from data_kratos.context.api import parse_candidate
 from data_kratos.evidence.read_api import _transform_filters_and_lineage, execution_coverage, read_ref
 from data_kratos.publication import api as publication
-from data_kratos.publication.api import align_handoff
+from data_kratos.publication.api import align_handoff, parse_candidate
 from data_kratos.read.api import request_answer
 from data_kratos.runtime import _loop, api as runtime
 from data_kratos.storage.api import get_artifact, list_model_calls, read_execution, read_result
@@ -422,6 +421,8 @@ def test_blockless_file_handoff_survives_one_review_only_when_qualified(app, mon
         basis = review(packet)
         file = next(item for item in basis["items"] if item["id"] == "csv")
         assert "block" not in file and file["format"] == "csv"
+        eligible = {subject["file"]["format"] for subject in basis["candidate"] if "file" in subject}
+        assert eligible == (set() if export_case == "format_failed" else {"csv"})
         if export_case == "wrong_source":
             assert any(item["ref"] == file["ref"] and item["sources"] == [other["ref"]]
                        for item in basis["evidence"])
@@ -966,7 +967,7 @@ def test_one_audit_resolves_chart_coverage_without_parsing_the_user_language(app
 
 
 @pytest.mark.parametrize("shape", ["unique_reference", "repeated_table", "image_alias", "long_ref", "long_image_alias",
-                                   "ambiguous_reference", "malformed", "missing"])
+                                   "ambiguous_reference", "compact_ambiguous_reference", "malformed", "missing"])
 def test_primary_loop_repairs_handoff_once_before_review(app, shape):
     session = runtime.open_session(app)
     source = upload(app, session, "series.csv", b"date,amount\na,0\nb,3\n")
@@ -976,6 +977,11 @@ def test_primary_loop_repairs_handoff_once_before_review(app, shape):
     chart = {"kind": "chart", "block": "b2", "ref": "p2", "chart_kind": "line"}
     if shape == "malformed":
         draft = handoff(body, table, chart, {"kind": "text", "block": "b2", "ref": "p1"})
+    elif shape == "compact_ambiguous_reference":
+        items = [{"label": "Tabla", "required": True, **table},
+                 {"label": "Gráfica", "required": True, "kind": "chart", "ref": "p2", "chart_kind": "line"}]
+        draft = body + "\n\nVéase también [[p2]].\n<!--handoff:" + json.dumps(
+            {"version": 2, "claim": "new", "items": items}) + "-->"
     elif shape == "missing":
         draft = body
     elif shape == "repeated_table":
@@ -993,7 +999,8 @@ def test_primary_loop_repairs_handoff_once_before_review(app, shape):
         assert any(message["content"] == draft for message in packet["messages"] if message["role"] == "assistant")
         feedback = packet["messages"][-1]["content"]
         expected_feedback = {"missing": "尚缺末行交接", "malformed": "文字项只填 block",
-                             "ambiguous_reference": "p2 实际出现在 b2、b3"}
+                             "ambiguous_reference": "p2 实际出现在 b2、b3",
+                             "compact_ambiguous_reference": "b2、b3 多处引用 p2"}
         assert expected_feedback[shape] in feedback
         if shape == "missing":
             return final(handoff("", table, chart))
@@ -1014,7 +1021,7 @@ def test_primary_loop_repairs_handoff_once_before_review(app, shape):
             return final(draft.replace('"ref": "p2"', f'"ref": "{registered["ref"]}"'))
         return final(draft)
 
-    needs_repair = shape in ("ambiguous_reference", "malformed", "missing")
+    needs_repair = shape in ("ambiguous_reference", "compact_ambiguous_reference", "malformed", "missing")
     app.transport.steps[:] = [compute("both", source["ref"], code), author,
                               *([fix] if needs_repair else []), judged]
     run = runtime.submit_request(app, session, "Entregue una tabla y una gráfica en español.")

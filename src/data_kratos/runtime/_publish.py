@@ -135,10 +135,14 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
         if audit_sources(store, session_id, page_usable, basis, *remaining_author) is None:
             raise _dispatch.DispatchDeclined("review_basis_unavailable")
 
+    declined_candidate = None
     while True:
-        if not has_review_subjects(store, prepared):
+        if not has_review_subjects(prepared):
             return None, _not_dispatched("no_eligible_candidate")
         messages = review_messages(store, session_id, prepared, attempt)
+        candidate = (prepared.get("author_withheld"), messages)
+        if candidate == declined_candidate:
+            return None, _not_dispatched("review_basis_unavailable")
         basis = audit_basis(messages)
         capacity = assess_capacity(config, messages, None, effort, max_tokens)
         try:
@@ -153,13 +157,10 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
             if error.reason != "review_basis_unavailable":
                 return None, _not_dispatched(error.reason, detail=error.detail,
                                              hard_stop=error.reason == "budget_exhausted")
-            author_withheld = prepared.get("author_withheld")
+            declined_candidate = candidate
             prepared.update(_prepare(app, attempt))
             if author and audit_sources(store, session_id, page_usable, author) is None:
-                withhold_author(prepared)
-            if (prepared.get("author_withheld") == author_withheld
-                    and review_messages(store, session_id, prepared, attempt) == messages):
-                return None, _not_dispatched(error.reason)
+                withhold_author(store, prepared)
         else:
             break
     if call_id is None:

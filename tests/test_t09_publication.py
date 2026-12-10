@@ -9,13 +9,11 @@ import pytest
 from conftest import admitted_client, ORDERS, final, handoff, last_packet, packet, tool, verdict
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
-from data_kratos.context.api import parse_candidate
 from data_kratos.contracts.errors import Conflict, Denied
 from data_kratos.llm._replay import ScriptedTransport
 from data_kratos.llm._wire import TransportError
 from data_kratos.llm.api import sse
 from data_kratos.read.api import read_answer, read_run, request_answer, session_answers
-from data_kratos.publication.api import align_handoff
 from data_kratos.runtime import _publish
 from data_kratos.runtime.api import (Budget, cancel_attempt, open_session, request_state, revoke_source,
                                      submit_request, upload_source)
@@ -88,9 +86,14 @@ def test_result_file_identity_keeps_format_checks_when_reusing_a_saved_table(app
     def audit(packet):
         basis = json.loads(packet["messages"][-1]["content"])
         assert basis["evidence"][0]["ref"] == reference
-        assert basis["candidate"][1]["file"]["ref"] == reference
         assert basis["candidate"][0]["text"] == "原登记表及文件见 [E1]。"
-        return verdict("b1", "b2")
+        files = [subject for subject in basis["candidate"] if "file" in subject]
+        if delivered:
+            [subject] = files
+            assert subject["file"]["ref"] == reference
+            return verdict("b1", subject["id"])
+        assert files == [] and basis["items"][1]["missing"] == "结果未提供所求文件格式。"
+        return verdict("b1")
 
     app.transport.steps[:] = [lambda _: final(handoff(
         f"原登记表及文件见 [file:{reference}]。",
@@ -101,6 +104,7 @@ def test_result_file_identity_keeps_format_checks_when_reusing_a_saved_table(app
     assert state["executions"] == 0 and state["review"] == "passed"
     assert answer["items"][1]["state"] == ("delivered" if delivered else "missing")
     assert answer["delivery"] == ("full" if delivered else "partial")
+    assert [item["format"] for item in answer["product_views"][0]["files"]] == ([fmt] if delivered else [])
 
 
 @pytest.mark.parametrize(("retain", "keep_body"), [(True, True), (False, True), (False, False)])
@@ -498,6 +502,23 @@ def test_omitted_handoff_after_exact_old_result_read_is_repaired_before_review(a
     assert request_answer(app, session, follow["request_id"])["products"] == [ref]
 
 
+def test_empty_exact_readback_repairs_the_text_association_without_review(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
+    original = request_answer(app, session, submit_request(app, session, QUESTION)["request_id"])
+    text_item = {"kind": "text", "block": "b1"}
+    app.transport.steps[:] = [
+        lambda _: tool("old", "inspect", kind="answer", ref=f"answer:{original['answer_id']}"),
+        lambda _: final(handoff("", text_item, claim="none")),
+        lambda _: final(handoff(original["body"], text_item, claim="none")),
+    ]
+    run = submit_request(app, session, f"原样读回答复 answer:{original['answer_id']}。")
+    answer = request_answer(app, session, run["request_id"])
+    assert (answer["body"], answer["products"], answer["delivery"]) == (original["body"], original["products"], "full")
+    assert run["executions"] == 0
+    assert [row["purpose"] for row in list_model_calls(app.store, session, run["request_id"])] == ["analysis"] * 3
+
+
 def test_located_history_pages_reuse_original_answer_and_respect_revocation(app):
     session = orders(app)
     app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
@@ -593,14 +614,6 @@ def test_both_handoffs_publish_the_same_typed_chart_and_file(app, compact):
         ("table", "delivered"), ("chart", "delivered"), ("file", "delivered")]
     [table, chart] = answer["products"]
     assert table == answer["items"][2]["ref"] and chart == answer["items"][1]["ref"]
-
-
-def test_compact_handoff_does_not_choose_between_two_chart_references():
-    envelope = {"version": 2, "claim": "new", "items": [
-        {"label": "折线", "kind": "chart", "required": True, "ref": "p1", "chart_kind": "line"}]}
-    text = f"一处说明 [[p1]]。\n\n另一处说明 [[p1]]。\n<!--handoff:{json.dumps(envelope)}-->"
-    candidate, feedback = align_handoff(parse_candidate(text))
-    assert "b1、b2 多处引用 p1" in feedback and "block" not in candidate["items"][0]
 
 
 @pytest.mark.parametrize("long_body_refs", [True, False])

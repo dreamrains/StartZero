@@ -7,7 +7,7 @@ import math
 import sqlite3
 import statistics
 from fixtures import BASE,RUN,dump
-from data_kratos.context.api import parse_candidate
+from data_kratos.publication.api import parse_candidate
 
 def read(path):
     return json.loads(path.read_text(encoding='utf8'))

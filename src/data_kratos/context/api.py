@@ -13,13 +13,10 @@ from data_kratos.evidence.read_api import RESUME_PREFIX, authorized_history, req
 from data_kratos.sources.read_api import check_read_access, list_sources
 from data_kratos.storage.api import read_history, session_cards
 
-__all__ = ["build_model_view", "model_view", "history_segment", "system_prompt", "prompt_sections", "with_notices", "parse_candidate",
+__all__ = ["build_model_view", "model_view", "history_segment", "system_prompt", "prompt_sections", "with_notices",
            "history_prefix_view", "save_prefix_index",
-           "CLAIM_NONE", "CLAIM_NEW", "NOTICE_PREFIX"]
+           "NOTICE_PREFIX"]
 
-CLAIM_NONE = "<!--claims:none-->"
-CLAIM_NEW = "<!--claims:new-->"
-HANDOFF = "<!--handoff:"
 NOTICE_PREFIX = "[系统提示] "
 CONVERGED_ROWS = 10
 HISTORY_PREFIX = "history:"
@@ -330,62 +327,3 @@ def resume_text(resume: dict) -> str:
 def with_notices(messages: list[dict], notices: list[str]) -> list[dict]:
     """收尾提示作为独立用户消息进入视图，不改写已闭合的工具响应。"""
     return messages + [{"role": "user", "content": NOTICE_PREFIX + notice} for notice in notices]
-
-
-def parse_candidate(text: str) -> dict:
-    """读取终稿末尾的交接标记，并兼容同一行紧接正文的有效 JSON。"""
-    body = text.rstrip()
-    before, marker, tail = body.rpartition(HANDOFF)
-    own_line = not before.rsplit("\n", 1)[-1].strip()
-    if marker and (own_line or tail.endswith("-->")) and not sum(
-            line.lstrip().startswith("```") for line in before.splitlines()) % 2:
-        try:
-            handoff = json.loads(tail[:-3]) if tail.endswith("-->") else None
-        except ValueError:
-            handoff = None
-        if own_line or isinstance(handoff, dict):
-            claim = handoff.get("claim") if isinstance(handoff, dict) else None
-            compact_handoff = (isinstance(handoff, dict) and set(handoff) == {"version", "claim", "items"}
-                               and type(handoff["version"]) is int and handoff["version"] == 2)
-            valid_shape = isinstance(handoff, dict) and (set(handoff) == {"claim", "items"} or compact_handoff)
-            items = (_handoff_items(handoff.get("items"), compact_handoff)
-                     if valid_shape and claim in ("new", "none") else None)
-            return {"body": before.rstrip(), "claimed_new": claim if claim in ("new", "none") else None,
-                    "items": items, **({"handoff_error": True} if items is None else {}),
-                    **({"handoff_version": 2} if compact_handoff and items is not None else {})}
-    for token, claim in ((CLAIM_NONE, "none"), (CLAIM_NEW, "new")):
-        if body.endswith(token):
-            return {"body": body[:-len(token)].rstrip(), "claimed_new": claim, "items": None}
-    return {"body": body, "claimed_new": None, "items": None}
-
-
-def _handoff_items(items, compact_handoff: bool = False) -> list[dict] | None:
-    if not isinstance(items, list) or not items:
-        return None
-    fields = {"id", "label", "kind", "required", "block", "ref", "chart_kind", "format", "missing"}
-    ids = set()
-    normalized = []
-    for index, item in enumerate(items, 1):
-        if not isinstance(item, dict) or (compact_handoff and "id" in item):
-            return None
-        if compact_handoff:
-            item = {**item, "id": f"item{index}"}
-        if (set(item) - fields
-                or not all(isinstance(value, str) and value.strip()
-                           for name, value in item.items() if name != "required")
-                or not item.get("id") or not item.get("label") or item["id"] in ids
-                or type(item.get("required")) is not bool):
-            return None
-        kind = item.get("kind")
-        if (kind not in ("text", "table", "chart", "file", "value", "summary")
-                or ("chart_kind" in item and kind != "chart")
-                or ("format" in item) != (kind == "file")
-                or (kind == "file" and item["format"] not in ("csv", "xlsx", "json", "html"))
-                or (kind == "text" and "ref" in item)):
-            return None
-        if "missing" not in item and (kind != "text" and "ref" not in item
-                                      or (kind == "text" or kind == "chart" and not compact_handoff) and "block" not in item):
-            return None
-        ids.add(item["id"])
-        normalized.append(item)
-    return normalized
