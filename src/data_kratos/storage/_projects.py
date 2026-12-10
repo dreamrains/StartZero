@@ -71,6 +71,27 @@ def assign_project(store, command_id: str, session_id: str, project_id: str | No
     return result
 
 
+def session_assignments(conn, session_end: int) -> dict:
+    return dict(conn.execute(
+        """SELECT p.session_id, p.project_id FROM session_projects p JOIN sessions s USING(session_id)
+           WHERE s.rowid <= ?""", (session_end,)))
+
+
+def assignments_readable(conn, original: dict, session_end: int, command_end: int) -> bool:
+    expected = dict(original)
+    # Only successful assignment receipts contain both fields, including a null destination.
+    for session_id, project_id in conn.execute(
+        """SELECT s.session_id, json_extract(c.response, '$.project_id')
+           FROM project_commands c JOIN sessions s ON s.session_id = json_extract(c.response, '$.session_id')
+           WHERE c.rowid > ? AND s.rowid <= ? AND json_type(c.response, '$.project_id') IS NOT NULL
+           ORDER BY c.rowid""", (command_end, session_end)):
+        if project_id is None:
+            expected.pop(session_id, None)
+        else:
+            expected[session_id] = project_id
+    return session_assignments(conn, session_end) == expected
+
+
 def _receipt(conn, command_id: str, digest: str) -> dict | None:
     row = conn.execute("SELECT digest,response FROM project_commands WHERE command_id = ?", (command_id,)).fetchone()
     if row is None:

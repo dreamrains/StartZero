@@ -71,6 +71,11 @@ async function main() {
     const pendingPath = `/api/sessions/${setup.waiting}`;
     const mainPath = `/api/sessions/${setup.main}`;
     const draft = page.locator("#question");
+    async function language(control, value, open, close) {
+      await button(open).click();
+      await page.getByLabel(control).selectOption(value);
+      await button(close, page.locator("#settings")).click();
+    }
     async function send(question) {
       await draft.fill(question);
       await button("Send").click();
@@ -198,16 +203,27 @@ async function main() {
         await dialog.getByLabel(sqlLabel).fill("SELECT id,label FROM orders WHERE label='odd'");
       }
       const queryResponse = () => page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
-      async function invalidBinding(sql, name, bound, submit, message) {
-        await dialog.getByLabel(name).fill("bound_parameters");
+      async function checkBindings(locale, sql, name, bound, submit, shapeMessage, valueMessage) {
+        await dialog.getByLabel(name).fill(`bound_parameters_${locale}`);
         await dialog.getByLabel(sql).fill("SELECT id,label FROM orders WHERE id = ?");
-        await dialog.getByLabel(bound).fill("7");
-        const rejected = queryResponse();
+        for (const [input, reason, message] of [
+          ["7", "sqlite_parameters_shape", shapeMessage],
+          ["[[7]]", "sqlite_parameter_value", valueMessage],
+        ]) {
+          await dialog.getByLabel(bound).fill(input);
+          const rejected = queryResponse();
+          await button(submit, dialog).click();
+          const response = await rejected;
+          assert.equal(response.status(), 400);
+          assert.equal((await response.json()).reason, reason);
+          await dialog.getByText(message, { exact: true }).waitFor();
+        }
+        await dialog.getByLabel(bound).fill("[9007199254740993]");
+        const valid = queryResponse();
         await button(submit, dialog).click();
-        const response = await rejected;
-        assert.equal(response.status(), 400);
-        assert.equal((await response.json()).reason, "sqlite_parameters_shape");
-        await dialog.getByText(message, { exact: true }).waitFor();
+        assert.equal((await valid).status(), 200);
+        await dialog.getByRole("cell", { name: "9007199254740993" }).waitFor();
+        await dialog.getByRole("cell", { name: "odd", exact: true }).waitFor();
       }
       await fillQuery("retry_case", "Read-only SQL");
       let firstId;
@@ -233,30 +249,24 @@ async function main() {
       await button("Run and save", dialog).click();
       assert.equal((await (await conflict).json()).reason, "snapshot_changed");
       await dialog.getByText(/The snapshot already exists/).waitFor();
-      await invalidBinding("Read-only SQL", "Snapshot name", /Bound parameters/, "Run and save",
-        "Bound parameters must be an array or object.");
+      await checkBindings("en", "Read-only SQL", "Snapshot name", /Bound parameters/, "Run and save",
+        "Bound parameters must be an array or object.",
+        "Bound values must be null, text, signed 64-bit integers, or finite real numbers.");
       await button("Close", dialog).click();
-      async function language(control, value, open, close) {
-        await button(open).click();
-        await page.getByLabel(control).selectOption(value);
-        await button(close, page.locator("#settings")).click();
-      }
       await language("Display language", "zh", "Settings", "关闭");
       await button("lookup v1", page.locator(".sk-composer")).click();
       await fillQuery("retry_case", "只读 SQL", "快照名称");
       await button("执行并保存", dialog).click();
       await dialog.getByText(/快照目标已存在/).waitFor();
-      await invalidBinding("只读 SQL", "快照名称", /绑定参数/, "执行并保存", "绑定参数须为数组或对象");
-      await dialog.getByLabel(/绑定参数/).fill("[9007199254740993]");
-      const valid = queryResponse();
-      await button("执行并保存", dialog).click();
-      assert.equal((await valid).status(), 200);
-      await dialog.getByRole("cell", { name: "9007199254740993" }).waitFor();
+      await checkBindings("zh", "只读 SQL", "快照名称", /绑定参数/, "执行并保存",
+        "绑定参数须为数组或对象", "参数支持 null、文本、有符号 64 位整数和有限实数");
       await button("关闭", dialog).click();
       await language("界面语言", "en", "设置", "Close");
-      report.F11 = { sameConflict: ["en", "zh"], scalarBinding: ["en", "zh"], validArray: "9007199254740993 / odd" };
+      report.F11 = { sameConflict: ["en", "zh"], scalarBinding: ["en", "zh"], nestedBinding: ["en", "zh"],
+        validArray: ["en", "zh"] };
 
-      await button("rows v1", page.locator(".sk-composer")).click();
+      await page.locator(".sk-head").getByRole("button", { name: /^\d+ sources$/ }).click();
+      await version.selectOption("source:rows:v1");
       await dialog.getByText("Edit source description").click();
       await dialog.getByLabel("Row grain").fill("local draft");
       const description = `${mainPath}/sources/source:rows:v1/description`;
@@ -421,7 +431,12 @@ async function main() {
       const offline = page.getByText("Disconnected. Reconnecting.", { exact: true });
       await offline.waitFor();
       await offline.waitFor({ state: "hidden" });
-      await preview.getByText("部分登记结果的原件缺失，相应内容未显示。", { exact: true }).waitFor();
+      const missingEn = "Some result files are missing. The affected results have been hidden.";
+      const missingZh = "部分登记结果的原件缺失，相应内容未显示。";
+      const originalHeading = mixed.getByRole("heading", { name: "每日订单和收入", exact: true });
+      await preview.getByText(missingEn, { exact: true }).waitFor();
+      assert.equal(await preview.getByText(missingZh, { exact: true }).count(), 0);
+      await originalHeading.waitFor();
       assert.equal(await preview.locator("[data-result]").count(), 0);
       for (let index = 0; index < 3; index++) {
         const response = await page.waitForResponse(r => r.url().endsWith(`/sessions/${setup.mixed}/turns`) && r.ok());
@@ -432,7 +447,18 @@ async function main() {
       const view = await recovered[0].json();
       assert.equal(view.redacted, true);
       assert.deepEqual(view.product_views, []);
+      assert.equal(view.notes[Object.keys(view.note_codes).find(index => view.note_codes[index] === "result_artifact_missing")],
+        missingZh);
+      await language("Display language", "zh", "Settings", "关闭");
+      await preview.getByText(missingZh, { exact: true }).waitFor();
+      assert.equal(await preview.getByText(missingEn, { exact: true }).count(), 0);
+      await originalHeading.waitFor();
+      assert.equal(await preview.locator("[data-result]").count(), 0);
+      await language("界面语言", "en", "设置", "Close");
+      await preview.getByText(missingEn, { exact: true }).waitFor();
+      assert.equal(recovered.length, 1);
       assert.deepEqual(workCounts(), beforeReconnect);
+      report.F11.missingResult = { locales: ["en", "zh"], visibleProducts: 0, originalHeadingPreserved: true };
       report.F16.reconnectAfterArtifactLoss = { answerReads: recovered.length, visibleProducts: 0, newWork: 0 };
     } finally {
       page.off("response", watchRecovery);

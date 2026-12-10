@@ -184,6 +184,66 @@ def test_cleanup_requires_original_projects_and_allows_later_project_activity(ap
     assert (current["session_id"], current["project_id"]) == (session, added["project_id"])
 
 
+@pytest.mark.parametrize("legacy_marker", [False, True])
+@pytest.mark.parametrize("outcome", ["missing", "moved_out", "moved", "missing_after_move"])
+def test_cleanup_preserves_copied_assignments_and_accepts_later_moves(app, tmp_path, outcome, legacy_marker):
+    origin, location = _locate_data(None, app.config_dir, tmp_path / "installation")
+    baseline = create_app(origin, app.config_dir)
+    baseline.data_location = location
+    original = create_project(baseline, "first-project", "原项目")["project_id"]
+    other = create_project(baseline, "second-project", "另一项目")["project_id"]
+    session = open_session(baseline, project_id=original, command_id="open-with-project")
+    target = tmp_path / "target"
+    baseline.move_data({"command_id": "move-library", "path": str(target)})
+    if legacy_marker:
+        path = target / ".kratos-relocation.json"
+        marker = json.loads(path.read_bytes())
+        for key in ("session_projects", "project_commands"):
+            del marker["history"][key]
+        path.write_bytes(encode(marker))
+    active, metadata = _locate_data(None, app.config_dir, tmp_path / "installation")
+    after = create_app(active, app.config_dir)
+    after.data_location = metadata
+    web = Web(after)
+    route = f"/api/sessions/{session}/project"
+
+    def move(command, previous, project):
+        payload = encode({"command_id": command, "project_id": project, "expected_project_id": previous})
+        assert web.handle("POST", route, {}, payload)[0] == 200
+
+    if outcome != "missing":
+        move("remove", original, None)
+    if outcome in ("moved", "missing_after_move"):
+        move("assign", None, other)
+    if outcome in ("missing", "missing_after_move"):
+        with closing(sqlite3.connect(target / "kratos.db")) as conn, conn:
+            conn.execute("DELETE FROM session_projects WHERE session_id = ?", (session,))
+            assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    else:
+        open_session(after, project_id=original, command_id="new-session-after-move")
+
+    cold = create_app(active, app.config_dir)
+    cold.data_location = metadata
+    web = Web(cold)
+    sessions = web.handle("GET", "/api/sessions", {}, b"")[1]
+    assert next(row for row in sessions if row["session_id"] == session)["project_id"] == (
+        other if outcome == "moved" else None)
+    cleanup = "/api/data-location/cleanup"
+    payload = encode({"path": str(origin)})
+    previous = web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"]
+    if outcome in ("missing", "missing_after_move"):
+        assert previous is None
+        assert web.handle("POST", cleanup, {}, payload)[0] == 409
+        with closing(sqlite3.connect((origin / "kratos.db").as_uri() + "?mode=ro", uri=True)) as conn:
+            assert conn.execute("SELECT project_id FROM session_projects WHERE session_id = ?",
+                                (session,)).fetchone() == (original,)
+    else:
+        assert previous["path"] == str(origin)
+        assert web.handle("POST", cleanup, {}, payload)[1]["cleaned"]
+        assert not origin.exists()
+
+
 @pytest.mark.parametrize(("outcome", "legacy_marker"), [
     ("missing_card", False), ("missing_card", True), ("missing_attempt", False),
     ("inconsistent_card", False), ("answered", False), ("answered", True), ("cancelled", False),

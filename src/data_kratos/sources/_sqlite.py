@@ -40,7 +40,7 @@ def check_file(data: bytes) -> None:
 def query_parameters(sql, parameters, max_rows, timeout):
     match = _FIRST_TOKEN.match(sql) if isinstance(sql, str) and len(sql) <= 64 * 1024 else None
     if not match or match[1].upper() not in {"SELECT", "WITH"} or "\x00" in sql:
-        raise Invalid("查询须为单条 SELECT 或 WITH，长度上限 65536 字符", ["sql"])
+        raise Invalid("查询须为单条 SELECT 或 WITH，长度上限 65536 字符", ["sql"], reason="sqlite_statement")
     if not isinstance(parameters, (list, dict)):
         raise Invalid("绑定参数须为数组或对象", ["parameters"], reason="sqlite_parameters_shape")
     values = parameters.values() if isinstance(parameters, dict) else parameters
@@ -48,13 +48,14 @@ def query_parameters(sql, parameters, max_rows, timeout):
         if (type(value) not in (type(None), str, int, float)
                 or type(value) is int and not -(1 << 63) <= value < (1 << 63)
                 or type(value) is float and not isfinite(value)):
-            raise Invalid("参数支持 null、文本、有符号 64 位整数和有限实数", ["parameters"])
+            raise Invalid("参数支持 null、文本、有符号 64 位整数和有限实数", ["parameters"],
+                          reason="sqlite_parameter_value")
     try:
         if len(encode(parameters)) > 64 * 1024:
-            raise Invalid("绑定参数超过 65536 字节", ["parameters"])
+            raise Invalid("绑定参数超过 65536 字节", ["parameters"], reason="sqlite_parameters_size")
         sql.encode("utf-8")
     except UnicodeError as error:
-        raise Invalid("查询和绑定参数须为有效 Unicode", ["sql", "parameters"]) from error
+        raise Invalid("查询和绑定参数须为有效 Unicode", ["sql", "parameters"], reason="sqlite_query_unicode") from error
     if type(max_rows) is not int or not 1 <= max_rows <= MAX_ROWS:
         raise Invalid(f"max_rows 须为 1—{MAX_ROWS} 的整数", ["max_rows"])
     if type(timeout) is not int or not 1 <= timeout <= MAX_SECONDS:

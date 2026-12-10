@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 
 from data_kratos.contracts.errors import Conflict, Corrupt, Invalid, Unavailable
-from data_kratos.storage import _engine
+from data_kratos.storage import _engine, _projects
 
 MARKER = ".kratos-relocation.json"
 _SHA256 = re.compile(r"[a-f0-9]{64}")
@@ -18,10 +18,12 @@ _RECOVERY_COLUMNS = {
     "cards": "card_id, session_id, request_id, attempt_id, call_id, questions, bindings, frozen",
 }
 _HISTORY_TABLES = (
-    "projects", "sessions", "requests", "history", "answers", "session_branches", "branch_answers", "branch_results",
+    "projects", "project_commands", "sessions", "requests", "history", "answers",
+    "session_branches", "branch_answers", "branch_results",
     "sources", "source_files", "file_versions", "executions", "results",
     *_RECOVERY_COLUMNS,
 )
+_HISTORY_KEYS = {*_HISTORY_TABLES, "session_projects"}
 
 
 def _read_only(root: Path):
@@ -125,6 +127,12 @@ def _history_prefix(conn, baseline: dict | None = None) -> dict:
     return prefix
 
 
+def _copied_history(conn) -> dict:
+    history = _history_prefix(conn)
+    history["session_projects"] = _projects.session_assignments(conn, history["sessions"]["end"])
+    return history
+
+
 def _verify_pending_cards(conn, history: dict) -> None:
     # A copied attempt can progress or open a new card. Its live pending card must still agree with it.
     mismatch = conn.execute(
@@ -211,7 +219,7 @@ def relocate(store, destination: Path, operation: str) -> dict:
             if snapshot.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or snapshot.execute("PRAGMA foreign_key_check").fetchone():
                 raise Corrupt("迁移后的数据库未通过一致性核对")
             baseline = _logical_sha(snapshot)
-            history = _history_prefix(snapshot)
+            history = _copied_history(snapshot)
         temporary.replace(final)
         _publish_marker(marker, {"operation": operation, "origin": str(origin), "target": str(destination), "ready": True,
                                  "artifacts": copied, "run_locks": run_locks,
@@ -271,10 +279,14 @@ def _verify_cleanup(root: Path, origin: Path, marker: dict, target_conn) -> tupl
         with closing(_read_only(old_root)) as conn:
             if _logical_sha(conn) != marker.get("origin_logical_sha256"):
                 raise Conflict("旧副本数据库在搬迁后已有更改")
-            if not set(_HISTORY_TABLES) <= history.keys():
-                history = _history_prefix(conn)
-    if not set(_HISTORY_TABLES) <= history.keys() or _history_prefix(target_conn, history) != history:
+            if not _HISTORY_KEYS <= history.keys():
+                history = _copied_history(conn)
+    if not _HISTORY_KEYS <= history.keys() or _history_prefix(target_conn, history) != {
+            table: history[table] for table in _HISTORY_TABLES}:
         raise Conflict("活动数据位置中的原有历史无法核对")
+    if not _projects.assignments_readable(target_conn, history["session_projects"],
+                                          history["sessions"]["end"], history["project_commands"]["end"]):
+        raise Conflict("活动数据位置中的会话项目归属无法核对")
     _verify_pending_cards(target_conn, history)
     for relative in marker["artifacts"]:
         file = root / relative

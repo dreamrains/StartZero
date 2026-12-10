@@ -67,10 +67,11 @@ def query_snapshot(store, session_id: str, ref, sql, parameters, name, command_i
                    expected_version=None, max_rows=_sqlite.MAX_ROWS, timeout=_sqlite.MAX_SECONDS,
                    cancelled=None) -> dict:
     """Read one authorized database version and atomically publish the resulting source version."""
-    for field, value in (("ref", ref), ("name", name), ("command_id", command_id)):
+    for field, value in (("ref", ref), ("command_id", command_id)):
         _require_identity(value, field)
-    if name != name.strip() or len(name) > 128 or any(ch in name for ch in ':\\/\x00'):
-        raise Invalid("快照名称须为 1—128 个字符，且不含路径或引用分隔符", ["name"])
+    if (not isinstance(name, str) or not 1 <= len(name) <= 128
+            or name != name.strip() or any(ch in name for ch in ':\\/\x00')):
+        raise Invalid("快照名称须为 1—128 个字符，且不含路径或引用分隔符", ["name"], reason="sqlite_snapshot_name")
     if expected_version is not None and (type(expected_version) is not int or expected_version < 1):
         raise Invalid("刷新快照须指定现有快照版号", ["expected_version"])
     _sqlite.query_parameters(sql, parameters, max_rows, timeout)

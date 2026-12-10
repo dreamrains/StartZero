@@ -4,6 +4,16 @@ import { copyMaterial, CopyViewChanged } from "./answer-copy";
 import { answerLayout } from "./answer-layout";
 import { DataTable, Icon, IconButton, scalar, type Translate } from "./ui";
 
+function noteText(note: string, code: string | undefined, t: Translate) {
+  switch (code) {
+    case "result_artifact_corrupt": return t("部分登记结果的原件损坏，相应内容未显示。",
+      "Some result files are damaged. The affected results have been hidden.");
+    case "result_artifact_missing": return t("部分登记结果的原件缺失，相应内容未显示。",
+      "Some result files are missing. The affected results have been hidden.");
+    default: return note;
+  }
+}
+
 function inline(text: string, citations: Answer["citations"]) {
   return text.split(/(\[\[[^\]]+\]\]|\*\*[^*]+\*\*|`[^`]+`)/).map((part, index) => {
     if (part.startsWith("[[") && part.endsWith("]]") && citations[part.slice(2, -2)]) {
@@ -197,7 +207,8 @@ export function FormalAnswer({ answer, session, t, update, branch }: {
     {!answer.blocks.length && !answer.notes.length && answer.body &&
       <div data-answer-text data-answer-block=""><Text text={answer.body} citations={citations} /></div>}
     {trailing.map(view => drawResult(view))}
-    {answer.notes.map((note, index) => <div data-answer-text data-answer-note className="sk-notice sk-notice--warn" key={index}><Text text={note} citations={citations} /></div>)}
+    {answer.notes.map((note, index) => <div data-answer-text data-answer-note className="sk-notice sk-notice--warn" key={index}>
+      <Text text={noteText(note, answer.note_codes?.[index], t)} citations={citations} /></div>)}
     <div className="sk-actions">
       {(answer.blocks.length > 0 || answer.notes.length > 0 || answer.body || answer.product_views.length > 0) &&
         <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" disabled={copying} onClick={() => void copyAnswer()}>

@@ -80,6 +80,7 @@ export type Answer = {
   review: { state: string };
   blocks: { id: string; refs: string[]; text: string }[];
   notes: string[];
+  note_codes?: Record<number, string>;
   items: { id: string; kind: string; label: string; state: string; ref?: string; block?: string; reason?: string }[];
   product_views: Product[];
   citations: Record<string, string>;
@@ -101,6 +102,14 @@ export function errorText(error: unknown, t: (zh: string, en: string) => string)
   if (error instanceof ApiError) {
     switch (error.reason || error.code) {
       case "sqlite_parameters_shape": return t("绑定参数须为数组或对象", "Bound parameters must be an array or object.");
+      case "sqlite_parameter_value": return t("参数支持 null、文本、有符号 64 位整数和有限实数",
+        "Bound values must be null, text, signed 64-bit integers, or finite real numbers.");
+      case "sqlite_statement": return t("查询须为单条 SELECT 或 WITH，长度上限 65536 字符",
+        "Enter one SELECT or WITH statement of at most 65,536 characters.");
+      case "sqlite_parameters_size": return t("绑定参数超过 65536 字节", "Bound parameters exceed 65,536 bytes.");
+      case "sqlite_query_unicode": return t("查询和绑定参数须为有效 Unicode", "The query and bound parameters must be valid Unicode.");
+      case "sqlite_snapshot_name": return t("快照名称须为 1—128 个字符，且不含路径或引用分隔符",
+        "Use a snapshot name of 1 to 128 characters without path or reference separators.");
       case "snapshot_changed": return t("快照目标已存在或换版，请核对当前版本", "The snapshot already exists or its version changed. Check the current version.");
       case "snapshot_name_taken": return t("该名称属于其他来源，请另选快照名称", "Another source uses this name. Choose a different snapshot name.");
       case "description_changed": return t("说明已被并发修改，请核对最新版本", "The description changed. Check the latest revision.");

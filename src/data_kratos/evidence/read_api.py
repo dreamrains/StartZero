@@ -1054,9 +1054,12 @@ def _project(store, session_id: str, record: dict, *, losses: set[str] | None = 
     if not review_visible and (record["notes"] or blocks or products) and AUDIT_BASIS_LOST not in notes:
         notes.append(AUDIT_BASIS_LOST)
     states = {cache[ref]["status"] for ref in record["products"]}
+    note_codes = {}
     if "corrupt" in states:
+        note_codes[len(notes)] = "result_artifact_corrupt"
         notes.append("部分登记结果的原件损坏，相应内容未显示。")
     if "missing" in states:
+        note_codes[len(notes)] = "result_artifact_missing"
         notes.append("部分登记结果的原件缺失，相应内容未显示。")
     attempt = read_attempt(store, record["attempt_id"])
     facts = attempt["facts"] if attempt else {}
@@ -1130,6 +1133,7 @@ def _project(store, session_id: str, record: dict, *, losses: set[str] | None = 
             "attempt_id": record["attempt_id"], "status": record["status"], "delivery": delivery,
             "created_at": record["created_at"], "body": body,
             "blocks": blocks, "notes": notes, "products": products, "product_views": views, "items": items,
+            **({"note_codes": note_codes} if note_codes else {}),
             "sources": source_summaries(store, session_id, adopted, adopted, overview=False, result_refs=products),
             "review": {"state": (record["review"] or {}).get("state"),
                        "withheld": len((record["review"] or {}).get("withheld") or [])},
