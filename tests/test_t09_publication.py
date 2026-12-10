@@ -88,6 +88,50 @@ def test_long_body_reference_and_short_handoff_publish_one_registered_result(app
     assert purposes(app, session) == AUDITED and run["executions"] == 1
 
 
+@pytest.mark.parametrize("repaired", [True, False])
+def test_saved_table_page_with_an_unmarked_reference_uses_one_handoff_repair(app, repaired):
+    session = orders(app)
+    app.transport.steps[:] = [
+        lambda _: tool("save", "run_analysis", mode="python", inputs=[{"name": "t", "ref": "source:orders:v1"}],
+                       code="emit_table('orders', data('t'))"),
+        lambda _: final(handoff("登记订单。[[p1]]", {"kind": "table", "ref": "p1"})),
+        lambda _: verdict("b1"),
+    ]
+    saved = request_answer(app, session, submit_request(app, session, "登记订单表")["request_id"])
+    [ref] = saved["products"]
+    original_item = {"kind": "table", "ref": ref, "block": "b1"}
+    draft = handoff(f"以下沿已存结果读取。\n\n登记表 {ref} 的最后三条见该页。", original_item)
+
+    def repair(body):
+        assert "tools" not in body and f"[{ref}]" in body["messages"][-1]["content"]
+        [sent_page] = [json.loads(message["content"]) for message in body["messages"]
+                       if message.get("tool_call_id") == "tail"]
+        assert sent_page["offset"] == 3 and [row[0] for row in sent_page["rows"]] == ["o4", "o5", "o6"]
+        if not repaired:
+            return final(draft)
+        return final(handoff(f"以下沿已存结果读取。\n\n登记表 [{ref}] 的最后三条见该页。",
+                             {**original_item, "block": "b2"}))
+
+    def audit(body):
+        basis = json.loads(body["messages"][-1]["content"])
+        [page] = [item for item in basis["evidence"] if item.get("ref") == ref]
+        if repaired:
+            assert {entry["order_id"] for entry in page["rows"]} >= {"o4", "o5", "o6"}
+        else:
+            [recorded] = page["pages"]
+            assert recorded["offset"] == 3 and [row[0] for row in recorded["rows"]] == ["o4", "o5", "o6"]
+        return verdict("b1", "b2")
+
+    app.transport.steps[:] = [lambda _: tool("tail", "inspect", kind="result", ref=ref, offset=3, limit=3),
+                              lambda _: final(draft), repair, audit]
+    run = submit_request(app, session, "给原登记订单表的最后三条，沿原结果引用。")
+    answer = request_answer(app, session, run["request_id"])
+    assert run["executions"] == 0 and run["review"] == "passed"
+    assert [row["purpose"] for row in list_model_calls(app.store, session, run["request_id"])] == ["analysis"] * 3 + ["review"]
+    assert answer["products"] == ([ref] if repaired else [])
+    assert answer["items"][0]["state"] == ("delivered" if repaired else "missing")
+
+
 @pytest.mark.parametrize("fmt,delivered", [("csv", True), ("xlsx", False)])
 def test_result_file_identity_keeps_format_checks_when_reusing_a_saved_table(app, fmt, delivered):
     session = orders(app)

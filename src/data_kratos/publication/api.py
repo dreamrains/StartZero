@@ -188,6 +188,7 @@ def align_handoff(candidate: dict, *, ref_aliases: dict | None = None) -> tuple[
             candidate = {**candidate, "body": body}
     blocks = {f"b{index}": {ref_aliases.get(ref, ref) for ref in (*citations(text), *marker_values(text, RESULT_REFERENCE))}
               for index, text in enumerate(_blocks(candidate["body"]), 1)}
+    has_markers = any(blocks.values())
     feedback, items = [], []
     for item in candidate["items"]:
         block, ref = item.get("block"), item.get("ref")
@@ -210,6 +211,10 @@ def align_handoff(candidate: dict, *, ref_aliases: dict | None = None) -> tuple[
             elif item["kind"] == "file" and "missing" not in item:
                 feedback.append(f"文件项 {item['id']} 指向 {block}，该块没有 {ref} 的正式引用。"
                                 "如按原问独立交文件，省略 block；原问要求正文留空时只给末行交接。")
+            elif (block and item["kind"] in ("table", "value", "summary") and ref.startswith("result:")
+                  and "missing" not in item and not has_markers):
+                feedback.append(f"项 {item['id']} 声明关联正文 {block}，正文没有正式引用标记。"
+                                f"将 [{ref}] 放在实际承载该结果的段落，并校对 block。")
         items.append(item)
     return {**candidate, "items": items}, " ".join(feedback)
 
