@@ -207,12 +207,19 @@ def tail_case(client, app, session, saved, tail_scope, output):
     tail = ask(client, app, session,
         f"日本語で、保存済みの{window}の合計と、{table}の末尾3行の日付・金額をそのまま再掲してください。"
         "実際の最終ページを元の日別表から読み、元の登録済み結果を引用してください。再計算は不要です。", output)
+    return tail_verified(tail, saved)
+
+
+def tail_verified(tail, saved):
+    daily_ref = saved["daily"]["products"][0]
     expected = [["2026-02-27", 58], ["2026-02-28", 59], ["2026-03-01", 60]]
     return (
-        any(packet.get("rows") == expected and packet.get("ref") == daily_ref and packet.get("offset") == 57
-            for packet in packets(tail))
+        any(packet.get("ref") == daily_ref and type(packet.get("offset")) is int
+            and packet["offset"] + len(rows) == 60 and rows[-3:] == expected
+            for packet in packets(tail) if (rows := packet.get("rows")))
         and set(saved["month"]["products"] + [daily_ref]) <= set(refs(tail))
-        and tail["state"]["executions"] == 0 and tail["state"]["delivery"] == "full"
+        and tail["state"]["executions"] == 0 and tail["purposes"]["review"] == 1
+        and tail["state"]["delivery"] == "full"
     )
 
 
@@ -232,8 +239,9 @@ def history_family(root, kind, seed, session, saved, tail_scope):
                     exact = ask(client, app, session, f"请原样读回原 30 日答复 answer:{month['answer_id']}。逐字保留原正文及引用，"
                         "沿用同一已登记数值，无需重算或加前言。", here / "exact.json")
                     checks = {
-                        "revision": all(value in values(revised) for value in (399, 7)) and revised["purposes"]["review"] == 1
+                        "registered_total": 399 in values(revised) and revised["purposes"]["review"] == 1
                         and revised["state"]["executions"] >= 1 and revised["state"]["delivery"] == "full",
+                        "registered_day_count": 7 in values(revised),
                         "exact": (exact["answer"] or {}).get("body") == month["body"] and refs(exact) == month["products"]
                         and exact["state"]["executions"] == exact["purposes"]["review"] == 0,
                         "tail": tail_case(client, app, session, saved, tail_scope, here / "tail.json"),
