@@ -633,6 +633,7 @@ def execution_revisions(executions) -> dict:
 
 AUDIT_BASIS_LOST = "答复正文或审核说明所依据的部分材料当前不可核对，相应内容未提供。"
 FILE_PAGE_GAP = "用于作答的文件页当前不可读，相应内容未提供。"
+_HOST_LOSS_NOTES = (AUDIT_BASIS_LOST, FILE_PAGE_GAP)
 
 
 def audit_basis(messages) -> dict | None:
@@ -781,7 +782,7 @@ def retained_review_content(blocks: list[dict], notes: list[str], review: dict,
     if review_visible:
         return blocks, notes
     # A citation identifies a result, without attesting to the rest of the prose.
-    return [], [note for note in notes if note == FILE_PAGE_GAP or not _review_note(note, review)]
+    return [], [note for note in notes if note in _HOST_LOSS_NOTES or not _review_note(note, review)]
 
 
 def _stored_request(store, session_id: str, attempt_id: str, call_id: str, purpose: str) -> dict:
@@ -889,7 +890,8 @@ def kept_parts(record: dict, usable, touched: bool = False, file_usable=None,
         lost_page = len(reviewed) != len(blocks)
         blocks = reviewed
     if not record["products"] and touched:
-        blocks, notes = [], []
+        blocks = []
+        notes = [note for note in notes if note in _HOST_LOSS_NOTES]
     blocks, notes = retained_review_content(blocks, notes, review, review_visible)
     if lost_page:
         notes = [FILE_PAGE_GAP]
