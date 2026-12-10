@@ -388,7 +388,8 @@ METHODS: dict[str, Method] = {
         not_applicable="无共同单位、度量、粒度和观测窗口的联合量，换汇或按键连接",
         params=_multi.PARAMS,
         result_shape="独立项按确切输入分别登记结果、范围或失败。联合表保各源真实值、联合所求和分源范围。",
-        unknown_rule="无观测保留空，真实零保留。缺任一必要来源时联合计算不登记，范围或单位不足时仅保留实际可得的并列项。",
+        unknown_rule="无观测保留空，真实零保留。缺任一必要来源时联合计算不登记。并列表可交而所求联合量缺少依据时，"
+                     "交接须各列一项，分别引用实际并列表和说明所求联合量的缺项。",
         example_args=_multi.EXAMPLE, example_inputs=_multi.EXAMPLE_INPUTS, independent_example=_multi.INDEPENDENT_EXAMPLE,
         validate=_multi.validate, run=_multi.align),
 }

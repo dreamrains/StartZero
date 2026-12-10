@@ -216,10 +216,17 @@ def _run_multi(app, context, args, bound, cancelled, clock):
     frames = {name: item["frame"] if "frame" in item else _frame(item["table"]) for name, item in by_name.items()}
     execution = _execution(context, "method", {"method": method.id, "args": params}, bound, now())
     frame, coverage = method.run(entries, params["combine"], by_name, frames)
-    scope = f"按自然日对齐 {len(entries)} 个源，窗口并集 {len(frame)} 日，空格表示未观测。"
     limits = coverage["limits"]
-    findings = [{"name": params["combine"], "message": "；".join(limits)}] if limits and params["combine"] != "parallel" else []
-    result = _methods.MethodResult("daily_alignment", "多源自然日对齐", scope, coverage, coverage, frame)
+    goal = {"sum": "全部声明源的自然日总额", "difference": "两源自然日差值"}.get(params["combine"])
+    findings = [{"name": goal, "message": "；".join(limits)}] if goal and limits else []
+    scope = f"按自然日对齐 {len(entries)} 个源，窗口并集 {len(frame)} 日，空格表示未观测。"
+    if "combined" not in frame.columns:
+        title = "逐源自然日并列表"
+        if findings:
+            scope += f"未交付所求{goal}。{findings[0]['message']}。"
+    else:
+        title = goal
+    result = _methods.MethodResult("daily_alignment", title, scope, coverage, coverage, frame)
     execution.update(status="partial" if findings else "completed", finished_at=now(),
                      receipt={"method": method.id, "params": params, "runtime": "in-process",
                               "sample": coverage, "limits": limits, "failed_members": findings})
