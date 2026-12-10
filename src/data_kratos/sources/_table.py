@@ -11,10 +11,11 @@ import pandas as pd
 
 from data_kratos.contracts.errors import Invalid
 from data_kratos.contracts.numbers import MAX_SAFE_INTEGER, ambiguous_number
-from data_kratos.sources import _json, _xlsx
+from data_kratos.sources import _json, _sqlite, _xlsx
 
 PREVIEW_MIN, PREVIEW_MAX, PREVIEW_DEFAULT = 1, 50, 10
-PARSERS = {"csv": "delimited@5", "tsv": "delimited@5", "xlsx": "xlsx@1", "json": "json@1", "jsonl": "jsonl@1"}
+PARSERS = {"csv": "delimited@5", "tsv": "delimited@5", "xlsx": "xlsx@1", "json": "json@1", "jsonl": "jsonl@1",
+           "sqlite": _sqlite.DATABASE_PARSER}
 ENCODINGS = {"utf-8": "utf-8-sig", "gb18030": "gb18030"}
 DELIMITERS = {"comma": ",", "tab": "\t", "semicolon": ";"}
 DEFAULT_DELIMITER = {"csv": "comma", "tsv": "tab"}
@@ -40,8 +41,10 @@ def declared_encoding(parser: str | None) -> str | None:
 def file_format(filename: str) -> str:
     suffix = Path(filename).suffix.lower()
     fmt = "csv" if suffix == ".txt" else suffix[1:]
+    if fmt in {"sqlite3", "db"}:
+        return "sqlite"
     if fmt not in PARSERS:
-        raise Invalid(f"只支持 CSV、TSV、Excel .xlsx、JSON 和 JSONL，收到 {suffix or '无扩展名'}", ["filename"])
+        raise Invalid(f"只支持 CSV、TSV、Excel .xlsx、JSON、JSONL 和 SQLite，收到 {suffix or '无扩展名'}", ["filename"])
     return fmt
 
 
@@ -51,7 +54,11 @@ def worksheets(data: bytes, filename: str) -> list[str]:
 
 def parse_table(data: bytes, filename: str, worksheet: str | None = None,
                 parser: str | None = None) -> tuple[pd.DataFrame, dict]:
+    if parser == _sqlite.SNAPSHOT_PARSER:
+        return _sqlite.parse_snapshot(data)
     fmt = file_format(filename)
+    if fmt == "sqlite":
+        raise Invalid("SQLite 数据库须先执行只读查询，使用保存的快照作为表", ["ref"])
     if fmt == "xlsx":
         if worksheet is None:
             names = _xlsx.worksheets(data)

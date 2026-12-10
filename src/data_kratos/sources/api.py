@@ -6,19 +6,22 @@ from pathlib import Path
 from hashlib import sha256
 
 from data_kratos.contracts.clock import now
-from data_kratos.contracts.errors import Conflict, Denied, Invalid, Unavailable
+from data_kratos.contracts.codec import encode
+from data_kratos.contracts.errors import Conflict, Denied, Invalid, KratosError, Unavailable
 from data_kratos.contracts.file_refs import file_ref
 from data_kratos.contracts.ids import new_id
-from data_kratos.sources import _table
-from data_kratos.sources.read_api import resolve_source
-from data_kratos.storage.api import (bind_source, bound_source, finish_source_import, get_artifact, migrate_source_files, put_artifact,
+from data_kratos.sources import _sqlite, _table
+from data_kratos.sources.read_api import check_read_access, inspect_version, resolve_source
+from data_kratos.storage.api import (begin_sqlite_query, bind_source, bound_source, finish_sqlite_query,
+                                     finish_source_import, get_artifact, mark_sqlite_query, migrate_source_files, put_artifact,
                                      read_file_version, remove_binding, revoke_file_version,
                                      read_pointer, read_source, read_source_authorization, read_source_import,
                                      write_source_authorization, write_source_description, write_source_import,
                                      write_source_version)
 
 __all__ = ["upload", "replace_version", "revoke_access", "confirm_description",
-           "initialize_files", "start_import", "select_sheet", "introduce", "remove", "revoke_version"]
+           "initialize_files", "start_import", "select_sheet", "introduce", "remove", "revoke_version",
+           "query_snapshot"]
 
 
 def initialize_files(store) -> None:
@@ -27,12 +30,17 @@ def initialize_files(store) -> None:
 
 
 def _record(session_id, filename, data, digest, fmt, sheets, parser, worksheet=None):
-    frame, table_info = _table.parse_table(data, filename, worksheet, parser)
-    columns = _table.column_summary(frame, infer_values=fmt in ("json", "jsonl"))
-    for column, label in zip(columns, table_info.get("header", [])):
-        column["label"] = label
+    if fmt == "sqlite":
+        _sqlite.check_file(data)
+        columns, row_count, table_info = [], 0, {}
+    else:
+        frame, table_info = _table.parse_table(data, filename, worksheet, parser)
+        columns = _table.column_summary(frame, infer_values=fmt in ("json", "jsonl"))
+        for column, label in zip(columns, table_info.get("header", [])):
+            column["label"] = label
+        row_count = len(frame)
     return {"source_id": new_id("source"), "session_id": session_id, "filename": filename, "sha256": digest,
-            "columns": columns, "row_count": int(len(frame)), "created_at": now(), "format": fmt,
+            "columns": columns, "row_count": row_count, "created_at": now(), "format": fmt,
             "parser": parser,
             "worksheets": sheets, "worksheet": worksheet, "table_info": table_info}
 
@@ -51,8 +59,63 @@ def _brief(record: dict) -> dict:
             "version": record["version"], "filename": record["filename"], "row_count": record["row_count"],
             "columns": [column["name"] for column in record["columns"]], "sha256": record["sha256"],
             "file_id": record["file_id"], "file_version_id": record["file_version_id"],
-            **({"file_ref": file_ref("source", record["source_id"])} if Path(record["filename"]).suffix.lower() != ".xlsx" else {}),
-            "worksheet": record["worksheet"], "table_info": record["table_info"]}
+            **({"file_ref": file_ref("source", record["source_id"])} if record["format"] not in ("sqlite", "xlsx") else {}),
+            "format": record["format"], "worksheet": record["worksheet"], "table_info": record["table_info"]}
+
+
+def query_snapshot(store, session_id: str, ref, sql, parameters, name, command_id, *,
+                   expected_version=None, max_rows=_sqlite.MAX_ROWS, timeout=_sqlite.MAX_SECONDS,
+                   cancelled=None) -> dict:
+    """Read one authorized database version and atomically publish the resulting source version."""
+    for field, value in (("ref", ref), ("name", name), ("command_id", command_id)):
+        _require_identity(value, field)
+    if name != name.strip() or len(name) > 128 or any(ch in name for ch in ':\\/\x00'):
+        raise Invalid("快照名称须为 1—128 个字符，且不含路径或引用分隔符", ["name"])
+    if expected_version is not None and (type(expected_version) is not int or expected_version < 1):
+        raise Invalid("刷新快照须指定现有快照版号", ["expected_version"])
+    _sqlite.query_parameters(sql, parameters, max_rows, timeout)
+    parent = resolve_source(store, session_id, ref)
+    source_id = parent["source_id"]
+    check_read_access(store, session_id, source_id)
+    if parent["format"] != "sqlite":
+        raise Unavailable("此来源不是受支持的 SQLite 数据库")
+    inputs = {"session_id": session_id, "source_id": source_id, "name": name, "sql": sql,
+              "parameters": parameters, "expected_version": expected_version, "max_rows": max_rows, "timeout": timeout}
+    prior = begin_sqlite_query(store, command_id, inputs, source_id, expected_version)
+    if prior is not None:
+        return _snapshot_page(store, session_id, prior)
+
+    def stopped():
+        return bool(cancelled and cancelled()) or read_source_authorization(store, source_id) is not None
+
+    try:
+        data = get_artifact(store, parent["sha256"])
+        _sqlite.check_file(data)
+        started = now()
+        output = _sqlite.read(data, sql, parameters, max_rows, timeout, stopped,
+                              lambda: mark_sqlite_query(store, command_id))
+        query = {"command_id": command_id, "database_ref": f"source:{parent['name']}:v{parent['version']}",
+                 "database_sha256": parent["sha256"], "sql": sql, "parameters": parameters,
+                 "started_at": started, "finished_at": now(), "engine": output.pop("engine"),
+                 "limits": output.pop("limits"), "scope": "仅证明本次查询返回的范围"}
+        blob = encode({**output, "query": query})
+        digest = put_artifact(store, blob)
+        record = _record(session_id, f"{name}.json", blob, digest, "sqlite-snapshot", [], _sqlite.SNAPSHOT_PARSER)
+        record.update(name=name, version=(expected_version or 0) + 1)
+        finish_sqlite_query(store, command_id, record, expected_version, stopped)
+    except Exception as error:
+        detail = str(error) if isinstance(error, KratosError) else "查询快照未能保存"
+        mark_sqlite_query(store, command_id, detail)
+        check_read_access(store, session_id, source_id)
+        if isinstance(error, KratosError):
+            raise
+        raise Unavailable(detail) from error
+    return _snapshot_page(store, session_id, record)
+
+
+def _snapshot_page(store, session_id, record) -> dict:
+    snapshot, source_id = inspect_version(store, session_id, _brief(record)["ref"], 10)
+    return {**snapshot, "source_id": source_id}
 
 
 def start_import(store, session_id: str, filename: str, data: bytes, command_id: str | None = None, *,

@@ -10,7 +10,7 @@ from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import settings_status, test_and_save
 from data_kratos.runtime import _run
 from data_kratos.runtime._run import Budget, latest, start, summary
-from data_kratos.sources.api import (confirm_description, introduce, remove, replace_version, revoke_access,
+from data_kratos.sources.api import (confirm_description, introduce, query_snapshot, remove, replace_version, revoke_access,
                                      revoke_version, select_sheet, start_import, upload)
 from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests,
                                      read_attempt, read_card, read_request, require_live_session, supersede_card, unfinished_run_sessions,
@@ -21,7 +21,7 @@ from data_kratos.storage.api import (edit_queued_run as store_edit_queued, prior
                                      retrieve_run_input as store_retrieve_input)
 
 __all__ = ["Budget", "app_status", "get_settings_status", "test_and_save_settings", "open_session",
-           "fork_session", "delete_session", "check_session",
+           "fork_session", "delete_session", "check_session", "query_source_sqlite",
            "submit_request", "start_request", "request_state", "read_request_state", "session_unanswered", "cancel_attempt",
            "add_run_input", "take_run_input", "edit_queued_request", "prioritize_request", "cancel_session_attempt",
            "answer_confirmation", "resume_confirmation",
@@ -340,6 +340,12 @@ def start_source_import(app, session_id: str, filename: str, data: bytes, comman
 
 def select_source_sheet(app, session_id: str, ticket_id: str, worksheet: str | None) -> dict:
     return select_sheet(app.store, session_id, ticket_id, worksheet)
+
+
+def query_source_sqlite(app, session_id: str, ref: str, payload: dict) -> dict:
+    return query_snapshot(app.store, session_id, ref, payload.get("sql"), payload.get("parameters", []),
+                          payload.get("name"), payload.get("command_id"),
+                          **{key: payload[key] for key in ("expected_version", "max_rows", "timeout") if key in payload})
 
 
 def replace_source_version(app, session_id: str, name: str, filename: str, data: bytes,

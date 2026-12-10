@@ -18,6 +18,7 @@ __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_
            "migrate_source_files", "read_file_version", "list_personal_files", "snapshot_session_files",
            "write_source_import", "read_source_import", "finish_source_import",
            "bound_source", "bind_source", "remove_binding", "revoke_file_version",
+           "begin_sqlite_query", "mark_sqlite_query", "finish_sqlite_query",
            "register_execution_result", "read_execution", "read_result", "list_attempt_results",
            "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
            "session_run_lock", "unfinished_run_sessions", "settle_interrupted_runs", "claim_queued_run",
@@ -55,6 +56,9 @@ read_source_import = _sources.read_source_import
 finish_source_import = _sources.finish_source_import
 bound_source = _sources.bound_source
 bind_source = _sources.bind_source
+begin_sqlite_query = _sources.begin_sqlite_query
+mark_sqlite_query = _sources.mark_sqlite_query
+finish_sqlite_query = _sources.finish_sqlite_query
 remove_binding = _sources.remove_binding
 revoke_file_version = _sources.revoke_file_version
 read_pointer = _sources.read_pointer

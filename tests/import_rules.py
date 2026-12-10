@@ -11,7 +11,8 @@ SOURCE_OPS = {"write_source_version", "read_pointer", "read_source_version", "re
               "write_source_description", "read_source_description", "put_artifact", "get_artifact", "get_artifact_text",
               "migrate_source_files", "read_file_version", "list_personal_files",
               "write_source_import", "read_source_import", "finish_source_import", "read_file_version",
-              "bound_source", "bind_source", "remove_binding", "revoke_file_version"}
+              "bound_source", "bind_source", "remove_binding", "revoke_file_version",
+              "begin_sqlite_query", "mark_sqlite_query", "finish_sqlite_query"}
 
 STORAGE_OPS = {
     "app": {"Store", "follow_relocations", "measure_root", "redirect_at", "relocate", "old_copy_status", "cleanup_old_copy"},

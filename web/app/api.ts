@@ -49,7 +49,7 @@ export type Description = {
 };
 export type Source = {
   ref: string; source_id?: string; name: string; filename: string; version: number; row_count: number;
-  worksheet?: string; readable: boolean; columns: string[];
+  worksheet?: string; format?: string; readable: boolean; columns: string[];
 };
 export type SourceDetail = Source & Page & {
   description?: Description;
@@ -209,6 +209,9 @@ export const api = {
   }),
   source: (id: string, ref: string, limit: number) =>
     object<SourceDetail>(`${source(id, ref)}?limit=${limit}`, { ...page, ref: "string", version: "number" }),
+  querySQLite: (id: string, ref: string, body: {
+    command_id: string; name: string; sql: string; parameters: unknown; expected_version?: number;
+  }) => object<SourceDetail>(`${source(id, ref)}/query`, { ...page, ref: "string", version: "number" }, post(body)),
   introduce: (id: string, command_id: string, file_id: string, file_version_id: string, worksheet: string | null) =>
     object<Source>(`${session(id)}/source-bindings`, { ref: "string", readable: "boolean", source_id: "string" },
       post({ command_id, file_id, file_version_id, worksheet })),

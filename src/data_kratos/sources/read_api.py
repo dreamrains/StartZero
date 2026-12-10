@@ -39,6 +39,7 @@ class SourceView:
     file_version_id: str | None = None
     worksheet: str | None = None
     table_info: dict | None = None
+    format: str | None = None
 
     @property
     def ref(self) -> str:
@@ -48,7 +49,7 @@ class SourceView:
         return {"ref": self.ref, "name": self.name, "version": self.version, "filename": self.filename,
                 "row_count": self.row_count, "columns": [column["name"] for column in self.columns],
                 "sha256": self.sha256, "file_id": self.file_id, "file_version_id": self.file_version_id,
-                "worksheet": self.worksheet, "table_info": self.table_info or {}}
+                "worksheet": self.worksheet, "table_info": self.table_info or {}, "format": self.format}
 
 
 def _split(ref: str) -> tuple[str, int | None]:
@@ -113,14 +114,16 @@ def _read_version(store, session_id: str, ref: str, load, *, adopted: dict | Non
     return SourceView(record["source_id"], record["session_id"], record["name"], record["version"],
                       record["filename"], record["sha256"], record["row_count"], record["columns"],
                       description, frame, record["file_id"],
-                      record["file_version_id"], record["worksheet"], record["table_info"])
+                      record["file_version_id"], record["worksheet"], record["table_info"], record["format"])
 
 
 def _full_input(data: bytes, record: dict) -> pd.DataFrame:
     return load_table(data, record["filename"], record["worksheet"], record["parser"])
 
 
-def _preview_input(data: bytes, record: dict) -> pd.DataFrame:
+def _preview_input(data: bytes, record: dict) -> pd.DataFrame | None:
+    if record["format"] == "sqlite":
+        return None
     return _preview_table(data, record, record["worksheet"])[0]
 
 
@@ -142,6 +145,8 @@ def upload_source_id(store, session_id: str, ticket_id: str) -> str:
 
 def read_source_file(store, session_id: str, source_id: str, *, text: bool = False) -> tuple[dict, bytes | tuple[str, int]]:
     record = check_read_access(store, session_id, source_id)
+    if record["format"] == "sqlite":
+        raise Invalid("SQLite 数据库为二进制，请先执行只读查询", ["ref"])
     if Path(record["filename"]).suffix.lower() == ".xlsx":
         raise Invalid("Excel 原件为二进制，请使用工作表预览或合法下载", ["ref"])
     logical_path(record["filename"], "ref")
@@ -163,6 +168,8 @@ def detail(view: SourceView, limit: int | None = None, offset: int = 0) -> dict:
     if type(offset) is not int or offset < 0:
         raise Invalid("offset 须为非负整数", ["offset"])
     payload = {**view.brief(), "dtypes": view.columns, "description": view.description}
+    if view.format == "sqlite":
+        return {**payload, "note": "SQLite 数据库，执行查询后可查看快照", "rows": [], "returned": 0}
     if Path(view.filename).suffix.lower() != ".xlsx":
         payload["file_ref"] = file_ref("source", view.source_id)
     if view.row_count == 0:
@@ -196,7 +203,7 @@ def list_sources(store, session_id: str) -> list[dict]:
                       "version": record["version"], "filename": record["filename"],
                       "row_count": record["row_count"],
                       "columns": [column["name"] for column in record["columns"]],
-                      "readable": readable, "file_id": record["file_id"],
+                      "readable": readable, "format": record["format"], "file_id": record["file_id"],
                       "file_version_id": record["file_version_id"], "worksheet": record["worksheet"]})
     return items
 
@@ -227,6 +234,12 @@ def preview_file_version(store, file_id: str, file_version_id: str, worksheet: s
                          limit: int = 10) -> dict:
     size = check_preview_limit(limit)
     version = _readable_file_version(store, file_id, file_version_id)
+    if version["format"] == "sqlite":
+        get_artifact(store, version["sha256"])
+        _readable_file_version(store, file_id, file_version_id)
+        return {"file_id": file_id, "file_version_id": file_version_id, "sha256": version["sha256"],
+                "worksheet": None, "table_info": {}, "columns": [], "rows": [], "row_count": 0,
+                "returned": 0, "note": "将数据库引入会话后执行只读查询"}
     sheets = version["worksheets"]
     if worksheet is None and len(sheets) == 1:
         worksheet = sheets[0]

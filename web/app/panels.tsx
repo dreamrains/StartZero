@@ -6,7 +6,7 @@ export type Theme = "system" | "light" | "dark";
 export type Language = "system" | "zh" | "en";
 export type SendMode = "supplement" | "queue";
 type PanelProps = { close: () => void; t: Translate };
-const fileTypes = ".csv,.tsv,.txt,.xlsx,.xlsm,.json,.jsonl,.ndjson,.md";
+const fileTypes = ".csv,.tsv,.txt,.xlsx,.xlsm,.json,.jsonl,.ndjson,.md,.sqlite,.sqlite3,.db";
 
 export function SettingsPanel({ close, t, settings, onSaved, theme, setTheme, language, setLanguage,
   sendMode, setSendMode }: PanelProps & {
@@ -214,7 +214,8 @@ export function UploadPanel({ close, t, session, saved, replace }: PanelProps & 
         </label></>}
       </>}
       {error && <p role="alert">{error}</p>}
-      <button className="sk-btn sk-btn--primary" disabled={busy}>{t("导入", "Import")}</button>
+      <button className="sk-btn sk-btn--primary" disabled={busy}>{/\.(sqlite3?|db)$/i.test(fileName)
+        ? t("导入并授权此会话查询", "Import and allow queries in this session") : t("导入", "Import")}</button>
     </form>
   </Modal>;
 }
@@ -254,6 +255,53 @@ function DescriptionForm({ data, session, t, saved }: {
       {message && <p role="status">{message}</p>}
     </form>
   </details>;
+}
+
+function SQLiteQueryForm({ session, database, sources, t, saved }: {
+  session: string; database: string; sources: Source[]; t: Translate; saved: (ref: string) => void;
+}) {
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const prior = sources.find(source => source.ref === target);
+  async function query(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      let parameters: unknown;
+      try { parameters = JSON.parse(String(form.get("parameters")) || "[]"); }
+      catch { throw new Error(t("绑定参数须为合法 JSON", "Enter valid JSON for the bound parameters")); }
+      const snapshot = await api.querySQLite(session, database, {
+        command_id: crypto.randomUUID(), name: prior?.name ?? String(form.get("name")),
+        sql: String(form.get("sql")), parameters, expected_version: prior?.version,
+      });
+      saved(snapshot.ref);
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <form className="sz-fields" onSubmit={query}>
+    <label className="sz-field">{t("保存查询快照", "Save query snapshot")}
+      <select className="sk-input" value={target} onChange={event => setTarget(event.target.value)}>
+        <option value="">{t("新建快照", "New snapshot")}</option>
+        {sources.filter(source => source.format === "sqlite-snapshot").map(source => <option value={source.ref} key={source.ref}>
+          {t("刷新", "Refresh")} {source.name} v{source.version}</option>)}
+      </select>
+    </label>
+    {!prior && <label className="sz-field">{t("快照名称", "Snapshot name")}
+      <input className="sk-input" name="name" required maxLength={128} />
+    </label>}
+    <label className="sz-field">{t("只读 SQL", "Read-only SQL")}
+      <textarea className="sk-input" name="sql" required rows={4} />
+    </label>
+    <label className="sz-field">{t("绑定参数（JSON 数组或对象）", "Bound parameters (JSON array or object)")}
+      <input className="sk-input" name="parameters" placeholder="[]" />
+    </label>
+    {error && <p role="alert">{error}</p>}
+    <div className="sz-actions"><button className="sk-btn sk-btn--primary" disabled={busy}>
+      {busy ? t("查询中", "Querying") : t("执行并保存", "Run and save")}</button></div>
+  </form>;
 }
 
 export function SourcesPanel({ close, t, sources, selected, session, changed, replace }: PanelProps & {
@@ -306,6 +354,11 @@ export function SourcesPanel({ close, t, sources, selected, session, changed, re
         </option>)}
       </select></label>}
     {detail && detail.ref === ref && readable && <div className="sz-fields">
+      {detail.format === "sqlite" ? <>
+        <p>{detail.filename}</p>
+        <SQLiteQueryForm key={ref} session={session} database={ref} sources={sources} t={t}
+          saved={snapshot => { select(snapshot); changed(); }} />
+      </> : <>
       <p>{detail.filename}{detail.worksheet && ` · ${detail.worksheet}`} · {t(`${detail.row_count} 行`, `${detail.row_count} rows`)}</p>
       <label className="sz-field">{t("预览行数", "Preview rows")}
         <select className="sk-input" value={limit} onChange={event => setLimit(Number(event.target.value))}>
@@ -317,9 +370,11 @@ export function SourcesPanel({ close, t, sources, selected, session, changed, re
         {t("未缓存的公式值在预览中显示为空。", "Formulas with no cached value appear blank in the preview.")}</p>}
       <DataTable columns={detail.columns} rows={detail.rows} />
       <DescriptionForm data={detail} session={session} t={t} saved={() => reload(value => value + 1)} />
+      </>}
       {confirm && <p role="status">{t("移除后，当前会话中依赖此绑定的内容会收窄。", "Content in this session that depends on this binding will be restricted.")}</p>}
       <div className="sz-actions">
-        <button className="sk-btn sk-btn--secondary" onClick={() => replace(detail)}>{t("上传新版本", "Upload new version")}</button>
+        {detail.format !== "sqlite-snapshot" && <button className="sk-btn sk-btn--secondary" onClick={() => replace(detail)}>
+          {t("上传新版本", "Upload new version")}</button>}
         <button className="sk-btn sk-btn--secondary" disabled={busy || !target?.source_id} onClick={() => void revoke()}>
           {confirm ? t("确认移除", "Confirm removal") : t("从此会话移除", "Remove from this session")}</button>
       </div>

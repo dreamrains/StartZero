@@ -375,7 +375,7 @@ def session_revocation_count(store: Store, session_id: str) -> int:
     """会话授权变更标记。源版撤权只追加一次，投影跨过撤权时需重建。"""
     with store._read() as conn:
         return conn.execute(
-            """SELECT count(DISTINCT r.source_id) FROM source_read_revocations r JOIN sources s USING(source_id)
+            """SELECT count(DISTINCT r.source_id) FROM effective_source_revocations r JOIN sources s USING(source_id)
                WHERE s.session_id = :sid OR s.session_id IN (
                    SELECT a.session_id FROM branch_answers b JOIN answers a USING(answer_id) WHERE b.session_id = :sid
                )""", {"sid": session_id}).fetchone()[0]

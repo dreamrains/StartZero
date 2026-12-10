@@ -148,7 +148,7 @@ def cancel_card(store: Store, attempt_id: str) -> None:
 def _binding_problem(conn, session_id: str, bindings: list[dict]) -> str | None:
     """绑定对象的当前权限与版本：撤权或已换当前版本时，旧卡不能用于恢复。"""
     for binding in bindings:
-        if conn.execute("SELECT 1 FROM source_read_revocations WHERE source_id = ?",
+        if conn.execute("SELECT 1 FROM effective_source_revocations WHERE source_id = ?",
                         [binding["source_id"]]).fetchone():
             return "revoked"
     for binding in bindings:

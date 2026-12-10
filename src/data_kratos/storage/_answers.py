@@ -29,7 +29,7 @@ def commit_answer(store: Store, answer: dict, expected_state: str) -> str:
         if attempt is None or attempt["state"] != expected_state:
             return "changed"
         for source_id in answer["source_ids"]:
-            if conn.execute("SELECT 1 FROM source_read_revocations WHERE source_id = ?", [source_id]).fetchone():
+            if conn.execute("SELECT 1 FROM effective_source_revocations WHERE source_id = ?", [source_id]).fetchone():
                 return "changed"
         conn.execute(
             "INSERT INTO answers(answer_id, request_id, attempt_id, session_id, status, delivery, blocks, notes,"

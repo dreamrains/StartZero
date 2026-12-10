@@ -284,7 +284,7 @@ def _execute(app, attempt: dict, call, tool_id: str, left_after: int) -> dict:
                 {"tool_call_id": tool_id, "path": packet.get("path"), "message": packet["message"],
                  "not_executed": True})
         products = packet.get("results") or []
-        data_seen = data_seen and any(item.get("kind") in PRODUCTS for item in products)
+        data_seen = data_seen and ("snapshot" in packet or any(item.get("kind") in PRODUCTS for item in products))
         facts = attempt["facts"]
         facts[operation] = False
         if exporting:

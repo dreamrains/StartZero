@@ -9,7 +9,7 @@ from data_kratos.contracts.errors import Conflict, Denied, Unavailable
 from data_kratos.storage import _engine, _files
 from data_kratos.storage._engine import Store
 
-_SOURCE = ("SELECT s.*, b.file_version_id, b.worksheet, b.table_info, v.file_id, v.parser FROM sources s"
+_SOURCE = ("SELECT s.*, b.file_version_id, b.worksheet, b.table_info, v.file_id, v.parser, v.format FROM sources s"
            " LEFT JOIN source_files b ON b.source_id = s.source_id"
            " LEFT JOIN file_versions v ON v.file_version_id = b.file_version_id")
 
@@ -74,6 +74,64 @@ def bound_source(store: Store, command_id: str, inputs: dict) -> dict | None:
         return _source(conn.execute(_SOURCE + " WHERE s.source_id = ?", (result["source_id"],)).fetchone())
 
 
+def begin_sqlite_query(store: Store, command_id: str, inputs: dict, source_id: str,
+                       expected_version: int | None) -> dict | None:
+    digest = _engine.digest_of(inputs)
+    with store._write() as conn:
+        past = conn.execute("SELECT * FROM source_queries WHERE command_id=?", [command_id]).fetchone()
+        if past is not None:
+            if past["digest"] != digest:
+                raise Conflict("查询命令已用不同内容登记", "command_id")
+            if past["status"] != "completed":
+                raise Conflict(past["failure"] or "该查询命令仍在执行或已中断")
+            return _source(conn.execute(_SOURCE + " WHERE s.source_id=?", [past["snapshot_source_id"]]).fetchone())
+        _require_sqlite_parent(conn, inputs["session_id"], source_id)
+        _snapshot_target(conn, inputs["session_id"], inputs["name"], expected_version)
+        conn.execute("INSERT INTO source_queries(command_id,digest,parent_source_id,started_at) VALUES (?,?,?,?)",
+                     [command_id, digest, source_id, _engine.now()])
+    return None
+
+
+def _require_sqlite_parent(conn, session_id: str, source_id: str) -> None:
+    if conn.execute("SELECT 1 FROM effective_source_revocations WHERE source_id=?", [source_id]).fetchone():
+        raise Denied("revoked", "数据库来源已撤销读取")
+    if conn.execute("SELECT 1 FROM deleted_sessions WHERE session_id=?", [session_id]).fetchone():
+        raise Denied("deleted_session", "目标会话已删除")
+
+
+def _snapshot_target(conn, session_id: str, name: str, expected_version: int | None):
+    prior = _current_source(conn, session_id, name)
+    if (prior["version"] if prior else None) != expected_version:
+        raise Conflict("快照目标已存在或换版，请核对当前版本")
+    if prior:
+        existing = conn.execute(_SOURCE + " WHERE s.source_id=?", [prior["source_id"]]).fetchone()
+        if existing["format"] != "sqlite-snapshot":
+            raise Conflict("该名称属于其它来源，请为快照选用新名称")
+    return prior
+
+
+def mark_sqlite_query(store: Store, command_id: str, failure: str | None = None) -> None:
+    with store._write() as conn:
+        if failure is None:
+            conn.execute("UPDATE source_queries SET executed=1 WHERE command_id=?", [command_id])
+        else:
+            conn.execute("UPDATE source_queries SET status='failed',failure=? WHERE command_id=? AND status='pending'",
+                         [failure, command_id])
+
+
+def finish_sqlite_query(store: Store, command_id: str, record: dict, expected_version: int | None,
+                        stopped) -> None:
+    with store._write() as conn:
+        query = conn.execute("SELECT parent_source_id FROM source_queries WHERE command_id=?", [command_id]).fetchone()
+        _require_sqlite_parent(conn, record["session_id"], query["parent_source_id"])
+        prior = _snapshot_target(conn, record["session_id"], record["name"], expected_version)
+        if stopped():
+            raise Unavailable("查询已停止或超时")
+        _insert_version(conn, record, prior)
+        conn.execute("UPDATE source_queries SET status='completed',snapshot_source_id=? WHERE command_id=?",
+                     [record["source_id"], command_id])
+
+
 def bind_source(store: Store, command_id: str, inputs: dict, record: dict) -> dict:
     with store._write() as conn:
         past = _command_result(conn, command_id, inputs)
@@ -86,7 +144,7 @@ def bind_source(store: Store, command_id: str, inputs: dict, record: dict) -> di
         expected = conn.execute("SELECT sha256 FROM file_versions WHERE file_version_id = ? AND file_id = ?", version).fetchone()
         if not expected or expected["sha256"] != record["sha256"]:
             raise Unavailable("没有这个原件版本")
-        if conn.execute("SELECT 1 FROM file_read_revocations WHERE file_version_id = ?", version[:1]).fetchone():
+        if conn.execute("SELECT 1 FROM effective_file_revocations WHERE file_version_id = ?", version[:1]).fetchone():
             raise Denied("revoked", "文件版本已撤销读取")
         taken = {row["name"] for row in conn.execute("SELECT name FROM source_pointers WHERE session_id = ?", (session,))}
         base = record["name"]
@@ -238,7 +296,8 @@ def _source(row: sqlite3.Row) -> dict:
             "version": row["version"], "filename": row["filename"], "sha256": row["sha256"],
             "columns": json.loads(row["columns"]), "row_count": row["row_count"],
             "created_at": row["created_at"], "file_id": row["file_id"], "file_version_id": row["file_version_id"],
-            "worksheet": row["worksheet"], "table_info": json.loads(row["table_info"] or "{}"), "parser": row["parser"]}
+            "worksheet": row["worksheet"], "table_info": json.loads(row["table_info"] or "{}"),
+            "parser": row["parser"], "format": row["format"]}
 
 
 def write_source_authorization(store: Store, source_id: str, revoked_at: str) -> str:
@@ -251,7 +310,7 @@ def write_source_authorization(store: Store, source_id: str, revoked_at: str) ->
 
 def read_source_authorization(store: Store, source_id: str) -> dict | None:
     with store._read() as conn:
-        row = conn.execute("SELECT revoked_at FROM source_read_revocations WHERE source_id = ? ORDER BY revoked_at LIMIT 1",
+        row = conn.execute("SELECT revoked_at FROM effective_source_revocations WHERE source_id = ? ORDER BY revoked_at LIMIT 1",
                            [source_id]).fetchone()
     return {"revoked_at": row["revoked_at"]} if row else None
 
@@ -263,7 +322,7 @@ def sources_are_readable(store: Store, session_id: str, source_ids: set[str]) ->
     with store._read() as conn:
         count = conn.execute(
             "SELECT COUNT(*) FROM sources s JOIN json_each(?) ids ON ids.value = s.source_id"
-            " LEFT JOIN source_read_revocations a ON a.source_id = s.source_id"
+            " LEFT JOIN effective_source_revocations a ON a.source_id = s.source_id"
             " WHERE s.session_id = ? AND a.source_id IS NULL",
             (json.dumps(sorted(source_ids)), session_id),
         ).fetchone()[0]
@@ -278,7 +337,7 @@ def write_source_description(store: Store, source_id: str, expected_revision: in
         active = conn.execute(
             "SELECT 1 FROM sources s JOIN source_pointers p"
             " ON p.session_id=s.session_id AND p.name=s.name AND p.version=s.version"
-            " LEFT JOIN source_read_revocations a ON a.source_id=s.source_id WHERE s.source_id=? AND a.source_id IS NULL",
+            " LEFT JOIN effective_source_revocations a ON a.source_id=s.source_id WHERE s.source_id=? AND a.source_id IS NULL",
             [source_id]).fetchone()
         if not active:
             return "changed"

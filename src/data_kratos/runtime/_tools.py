@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from time import monotonic
 
 from data_kratos.analysis.api import PYTHON_ID, python_note
 from data_kratos.analysis.api import execute as analysis_execute
@@ -16,6 +17,7 @@ from data_kratos.contracts.ids import new_id
 from data_kratos.evidence.read_api import answer_view, read_members, read_ref
 from data_kratos.llm.api import ToolCall
 from data_kratos.read.api import file_page, session_files
+from data_kratos.sources.api import query_snapshot
 from data_kratos.sources.read_api import inspect_version, list_sources, read_version
 from data_kratos.storage.api import find_card
 
@@ -55,14 +57,17 @@ def tool_definitions(modes: tuple[str, ...], hints: list[dict]) -> list[dict]:
                 "required": ["kind"], "additionalProperties": False}}},
         {"type": "function", "function": {
             "name": "run_analysis",
-            "description": "对已绑定的输入执行标准方法、本地 Python 或原样导出，返回短回包：每个结果带 ref"
+            "description": "对已绑定的输入执行标准方法、本地 Python、原样导出或 SQLite 只读查询，返回短回包：每个结果带 ref"
                            "（稳定身份，可用 inspect 读取完整内容）、product_ref（作者引用，如 p1）、"
                            "必要口径和真实执行状态。标准方法按版本签名的完整示例保留 mode=\"method\"、inputs、method 和 args。"
                            "mode=export 用 inputs 绑定一张已登记的表或精确源版，formats 指定 csv、xlsx、json 中实际所需格式。"
+                           "用户明确需要读取已授权 SQLite 时用 mode=sqlite，inputs 仅绑定一个确切数据库版本。"
+                           "args 填 {sql, parameters, name} 完成单条 SELECT 或 WITH 并保存快照。parameters 是绑定数组或对象。"
+                           "显式更新同名快照时带 expected_version。后续分析和预览复用返回的 snapshot.ref。"
                            "参数不合法或无权读取时在执行前返回具体错误位置，改正后可重试。"
                            + python_note(),
             "parameters": {"type": "object", "properties": {
-                "mode": {"type": "string", "enum": list(modes)},
+                "mode": {"type": "string", "enum": [*modes, "sqlite"]},
                 "inputs": {"type": "array", "items": {"type": "object", "properties": {
                     "name": {"type": "string", "description": "本次调用内的别名"},
                     "ref": {"type": "string", "description": "确切源版或可读表结果引用，如 source:orders:v1"}},
@@ -127,6 +132,8 @@ def dispatch(app, attempt: dict, call: ToolCall, call_id: str, cancelled=None, r
         if call.name == "inspect":
             return inspect(app, attempt, args)
         if call.name == "run_analysis":
+            if args.get("mode") == "sqlite":
+                return _query_sqlite(app, attempt, args, call_id, cancelled, remaining or {})
             return run_analysis(app, attempt, args, call_id, cancelled, (remaining or {}).get("clock")), True
         if call.name == "ask_user":
             return ask_user(app, attempt, args, call_id, remaining or {}), False
@@ -244,7 +251,7 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
         return page, data_seen
     if kind == "sources":
         items = list_sources(app.store, session_id)
-        return {"sources": [{key: item[key] for key in ("ref", "name", "row_count", "columns")}
+        return {"sources": [{key: item[key] for key in ("ref", "name", "row_count", "columns", "format")}
                             for item in items if item["readable"]]}, False
     if kind == "source":
         ref = args.get("ref")
@@ -255,16 +262,8 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
         if "offset" in args and limit is None:
             limit = 10
         payload, source_id = inspect_version(app.store, session_id, ref, limit, offset)
-        _bind(attempt, source_id, payload["description"])  # 再次读取详情即采用此刻的已确认说明
-        inspected = attempt["facts"].setdefault("inspected", [])
-        if source_id not in inspected:  # 读过详情的来源，其说明与口径进入本次审核的依据
-            inspected.append(source_id)
-        if limit is not None:  # 读到了真实预览行：记下页的位置，审核按同一位置从仍可读的来源取行
-            previews = attempt["facts"].setdefault("previews", [])
-            page = {"source_id": source_id, "limit": limit, "offset": offset}
-            if page not in previews:
-                previews.append(page)
-        return payload, limit is not None
+        _source_preview(attempt, source_id, payload["description"], limit, offset)
+        return payload, limit is not None and payload.get("format") != "sqlite"
     if kind == "method":
         return _inspect_method(args), False
     if kind == "history":
@@ -348,6 +347,39 @@ def _browse_answer(attempt: dict, answer_id: str, products: list[str], citations
         answers.append(answer_id)
     _browse_results(attempt, products)
     _carry(attempt, citations)
+
+
+def _query_sqlite(app, attempt, args, call_id, cancelled, remaining):
+    inputs = args.get("inputs")
+    params = args.get("args")
+    if (not isinstance(inputs, list) or len(inputs) != 1 or not isinstance(inputs[0], dict)
+            or set(inputs[0]) != {"name", "ref"}):
+        raise Invalid("SQLite 查询须绑定一个已授权数据库引用", ["inputs"])
+    if not isinstance(params, dict) or set(params) - {"sql", "parameters", "name", "expected_version", "max_rows", "timeout"}:
+        raise Invalid("sqlite 模式使用 args.sql、args.parameters 和 args.name", ["args"])
+    seconds = remaining.get("seconds")
+    deadline = monotonic() + seconds if seconds is not None else float("inf")
+
+    def stopped():
+        return (cancelled and cancelled()) or monotonic() >= deadline
+
+    snapshot = query_snapshot(app.store, attempt["session_id"], inputs[0]["ref"], params.get("sql"),
+                              params.get("parameters", []), params.get("name"), call_id, cancelled=stopped,
+                              **{key: params[key] for key in ("expected_version", "max_rows", "timeout") if key in params})
+    _source_preview(attempt, snapshot["source_id"], snapshot["description"], 10, 0)
+    return {"execution_id": call_id, "status": "completed", "mode": "sqlite", "snapshot": snapshot}, bool(snapshot["rows"])
+
+
+def _source_preview(attempt, source_id, description, limit, offset):
+    _bind(attempt, source_id, description)
+    inspected = attempt["facts"].setdefault("inspected", [])
+    if source_id not in inspected:
+        inspected.append(source_id)
+    if limit is not None:
+        page = {"source_id": source_id, "limit": limit, "offset": offset}
+        previews = attempt["facts"].setdefault("previews", [])
+        if page not in previews:
+            previews.append(page)
 
 
 def run_analysis(app, attempt: dict, args: dict, call_id: str, cancelled=None, clock=None) -> dict:

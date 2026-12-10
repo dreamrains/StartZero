@@ -158,6 +158,29 @@ CREATE VIEW IF NOT EXISTS source_read_revocations AS
   SELECT source_id, revoked_at FROM source_authorization
   UNION ALL
   SELECT b.source_id, a.revoked_at FROM file_read_revocations a JOIN source_files b USING(file_version_id);
+CREATE TABLE IF NOT EXISTS source_queries(
+  command_id TEXT PRIMARY KEY,
+  digest TEXT NOT NULL,
+  parent_source_id TEXT NOT NULL REFERENCES sources(source_id),
+  started_at TEXT NOT NULL,
+  executed INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  snapshot_source_id TEXT REFERENCES sources(source_id),
+  failure TEXT
+);
+CREATE VIEW IF NOT EXISTS effective_file_revocations AS
+  SELECT file_version_id, revoked_at FROM file_read_revocations
+  UNION ALL
+  SELECT b.file_version_id, r.revoked_at
+    FROM source_queries q JOIN source_files b ON b.source_id=q.snapshot_source_id
+    JOIN source_read_revocations r ON r.source_id=q.parent_source_id;
+CREATE VIEW IF NOT EXISTS effective_source_revocations AS
+  SELECT source_id, revoked_at FROM source_binding_revocations
+  UNION ALL
+  SELECT source_id, revoked_at FROM source_authorization
+  UNION ALL
+  SELECT b.source_id, r.revoked_at
+    FROM source_files b JOIN effective_file_revocations r USING(file_version_id);
 CREATE TABLE IF NOT EXISTS source_imports(
   ticket_id        TEXT PRIMARY KEY,
   session_id       TEXT NOT NULL REFERENCES sessions(session_id),

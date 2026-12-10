@@ -22,7 +22,7 @@ from data_kratos.read.api import (file_page, pending_card, personal_file_list, p
 from data_kratos.runtime.api import (add_run_input, assign_project, cancel_attempt, cancel_session_attempt,
                                       check_session, confirm_source_description, create_project, delete_session, edit_queued_request, fork_session,
                                       get_settings_status, introduce_source, open_session, remove_source_binding,
-                                      prioritize_request, recover_pending_resumes, request_state, resume_confirmation,
+                                      prioritize_request, query_source_sqlite, recover_pending_resumes, request_state, resume_confirmation,
                                       revoke_source, select_source_sheet, session_unanswered,
                                       revoke_personal_version, start_request, start_source_import, take_run_input,
                                       test_and_save_settings)
@@ -86,6 +86,8 @@ class Web:
         self._on("GET", "/api/sessions/{session_id}/sources", lambda m, q, b: session_sources(app, m["session_id"]))
         self._on("GET", "/api/sessions/{session_id}/sources/{ref}",
                  lambda m, q, b: source_detail(app, m["session_id"], m["ref"], _limit(q), _after(q)))
+        self._on("POST", "/api/sessions/{session_id}/sources/{ref}/query",
+                 lambda m, q, b: query_source_sqlite(app, m["session_id"], m["ref"], json_body(b)))
         self._on("POST", "/api/sessions/{session_id}/sources/{ref}/description",
                  lambda m, q, b: confirm_source_description(app, m["session_id"], m["ref"],
                                                             json_body(b).get("expected_revision", 0), json_body(b)))
