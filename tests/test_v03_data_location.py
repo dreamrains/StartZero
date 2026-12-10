@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import shutil
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -51,6 +52,9 @@ def test_moves_data_and_restarts_with_existing_answer_and_source(app, tmp_path):
     assert reopened.handle("GET", exact_answer, {}, b"")[1] == original
     fetched = reopened.handle("GET", f"/api/sessions/{session}/sources/{source['ref']}", {"limit": ["1"]}, b"")
     assert fetched[1]["rows"] == [[90]]
+    later = open_session(after)
+    another = upload_source(after, later, "later.csv", b"amount\n120\n")
+    assert reopened.handle("GET", route, {}, b"")[1]["old_copy"]["path"] == str(root)
     assert Path(root / "kratos.db").is_file()
     cleanup = "/api/data-location/cleanup"
     assert reopened.handle("POST", cleanup, {}, encode({"path": str(target)}))[0] == 409
@@ -62,6 +66,67 @@ def test_moves_data_and_restarts_with_existing_answer_and_source(app, tmp_path):
     assert reopened.handle("POST", cleanup, {}, encode({"path": str(root)}))[1]["cleaned"]
     assert not root.exists()
     assert reopened.handle("GET", exact_answer, {}, b"")[1] == original
+    assert reopened.handle("GET", f"/api/sessions/{later}/sources/{another['ref']}", {}, b"")[1]["rows"] == [[120]]
+
+
+@pytest.mark.parametrize("failure", ["missing", "corrupt", "old_changed", "history", "interrupted"])
+def test_cleanup_preserves_the_old_copy_until_reopened_history_and_artifacts_are_readable(app, tmp_path, monkeypatch, failure):
+    installation = tmp_path / "installation"
+    origin, location = _locate_data(None, app.config_dir, installation)
+    baseline = create_app(origin, app.config_dir, transport=app.transport)
+    baseline.data_location = location
+    session = open_session(baseline)
+    source = upload_source(baseline, session, "original.csv", b"amount\n35\n")
+    app.transport.steps[:] = [lambda _: final(handoff("原答。", {"kind": "text", "block": "b1"}, claim="none"))]
+    answer = submit_request(baseline, session, "原问")["answer_id"]
+    target = tmp_path / "target"
+    baseline.move_data({"command_id": "move", "path": str(target)})
+    active, location = _locate_data(None, app.config_dir, installation)
+    digest = source["sha256"]
+    relative = Path("artifacts", digest[:2], digest)
+    original = origin / relative
+    copied = target / relative
+    original_bytes = original.read_bytes()
+    cleanup = "/api/data-location/cleanup"
+    payload = encode({"path": str(origin)})
+    if failure == "interrupted":
+        reopened = create_app(active, app.config_dir)
+        reopened.data_location = location
+        unlink = Path.unlink
+
+        def interrupt(path, *args, **kwargs):
+            if path.name == digest and ".kratos-cleanup-" in path.parent.parent.parent.name:
+                raise OSError("interrupted cleanup")
+            return unlink(path, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "unlink", interrupt)
+            assert Web(reopened).handle("POST", cleanup, {}, payload)[0] == 404
+        [quarantine] = origin.parent.glob(f"{origin.name}.kratos-cleanup-*")
+        original = quarantine / relative
+    if failure in ("missing", "interrupted"):
+        copied.unlink()
+    elif failure == "corrupt":
+        copied.write_bytes(b"bad artifact")
+    elif failure == "old_changed":
+        original.write_bytes(b"external update")
+    else:
+        with sqlite3.connect(target / "kratos.db") as conn:
+            conn.execute("DELETE FROM answers WHERE answer_id = ?", (answer,))
+
+    after = create_app(active, app.config_dir)
+    after.data_location = location
+    web = Web(after)
+    assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"] is None
+    if failure in ("missing", "interrupted"):
+        view = f"/api/sessions/{session}/sources/{source['ref']}"
+        assert web.handle("GET", view, {}, b"")[0] == 404
+    assert web.handle("POST", cleanup, {}, payload)[0] >= 400
+    assert original.read_bytes() == (b"external update" if failure == "old_changed" else original_bytes)
+    if failure == "interrupted":
+        copied.write_bytes(original_bytes)
+        assert web.handle("POST", cleanup, {}, payload)[1]["cleaned"]
+        assert not quarantine.exists()
 
 
 def test_recovers_published_migration_if_locator_write_was_interrupted(app, tmp_path):

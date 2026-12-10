@@ -17,8 +17,10 @@ def fork_session(store, parent_id: str, answer_id: str, include_answer: bool, co
                 raise Conflict("分支命令已用不同内容登记", "command_id")
             return {"session_id": prior["session_id"]}
         require_live(conn, parent_id)
-        anchor = conn.execute(f"SELECT a.rowid FROM answers a WHERE a.answer_id = ? AND {ANSWER_SCOPE}",
-                              (answer_id, parent_id, parent_id)).fetchone()
+        # Inherited requests precede the child's own requests. A late answer keeps its request's position.
+        anchor = conn.execute(
+            f"""SELECT r.rowid FROM answers a JOIN requests r USING(request_id)
+                WHERE a.answer_id = ? AND {ANSWER_SCOPE}""", (answer_id, parent_id, parent_id)).fetchone()
         if anchor is None:
             raise Unavailable("当前会话没有指定的正式答复")
         child = new_id("session")
@@ -30,7 +32,8 @@ def fork_session(store, parent_id: str, answer_id: str, include_answer: bool, co
         cutoff = anchor[0] + int(include_answer)
         conn.execute(
             f"""INSERT INTO branch_answers
-                SELECT ?, a.answer_id FROM answers a WHERE a.rowid < ? AND {ANSWER_SCOPE}""",
+                SELECT ?, a.answer_id FROM answers a JOIN requests r USING(request_id)
+                WHERE r.rowid < ? AND {ANSWER_SCOPE}""",
             (child, cutoff, parent_id, parent_id))
         _inherit_results(conn, parent_id, child)
     return {"session_id": child}

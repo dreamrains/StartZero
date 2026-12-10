@@ -121,7 +121,20 @@ async function send(path: string, options: RequestInit = {}, authorized = true) 
 
 function post(body?: unknown): RequestInit {
   return body === undefined ? { method: "POST" } :
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    jsonPost(JSON.stringify(body));
+}
+
+function jsonPost(body: string): RequestInit {
+  return { method: "POST", headers: { "Content-Type": "application/json" }, body };
+}
+
+function readObject(text: string): unknown {
+  // Keep complete JSON strings intact, including escapes. Only exact integer tokens outside them
+  // need a text projection before the browser converts JSON numbers to doubles.
+  const stringsAndNumbers = /"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  return JSON.parse(text.replace(stringsAndNumbers, token =>
+    token.startsWith('"') || /[.eE]/.test(token) || Number.isSafeInteger(Number(token))
+      ? token : JSON.stringify(token)));
 }
 
 type Shape = "array" | "boolean" | "string" | "object" | "number";
@@ -136,7 +149,7 @@ function shape<T>(value: unknown, fields: Fields): T {
 }
 
 async function object<T>(path: string, fields: Fields, options?: RequestInit) {
-  return shape<T>(await (await send(path, options)).json(), fields);
+  return shape<T>(readObject(await (await send(path, options)).text()), fields);
 }
 
 async function list<T>(path: string, fields: Fields) {
@@ -214,9 +227,14 @@ export const api = {
   }),
   source: (id: string, ref: string, limit: number) =>
     object<SourceDetail>(`${source(id, ref)}?limit=${limit}`, { ...page, ref: "string", version: "number" }),
-  querySQLite: (id: string, ref: string, body: {
-    command_id: string; name: string; sql: string; parameters: unknown; expected_version?: number;
-  }) => object<SourceDetail>(`${source(id, ref)}/query`, { ...page, ref: "string", version: "number" }, post(body)),
+  querySQLite: (id: string, ref: string, { parameters, ...query }: {
+    command_id: string; name: string; sql: string; parameters: string; expected_version?: number;
+  }) => {
+    // Validate the JSON separately and send its tokens unchanged so SQLite binds integers as integers.
+    JSON.parse(parameters);
+    const body = `${JSON.stringify(query).slice(0, -1)},"parameters":${parameters}}`;
+    return object<SourceDetail>(`${source(id, ref)}/query`, { ...page, ref: "string", version: "number" }, jsonPost(body));
+  },
   introduce: (id: string, command_id: string, file_id: string, file_version_id: string, worksheet: string | null) =>
     object<Source>(`${session(id)}/source-bindings`, { ref: "string", readable: "boolean", source_id: "string" },
       post({ command_id, file_id, file_version_id, worksheet })),

@@ -13,7 +13,7 @@ from data_kratos.context.api import history_segment
 from data_kratos.llm.api import sse
 from data_kratos.read.api import request_answer
 from data_kratos.runtime import _dispatch
-from data_kratos.runtime.api import revoke_personal_version, submit_request
+from data_kratos.runtime.api import answer_confirmation, revoke_personal_version, submit_request
 from data_kratos.storage.api import list_model_calls, read_attempt, read_card, read_history, read_result
 
 
@@ -204,6 +204,58 @@ def test_branch_never_adopts_in_flight_reply_or_queue(app):
             assert (stopped["state"], stopped["stop_reason"]) == ("cancelled", "session_deleted")
         assert [turn["answer_id"] for turn in client.get(f"{child}/turns").json()] == [answer]
         assert counts(app) == (2, 0, 0)
+
+
+def test_branch_cutoff_uses_question_order_when_the_first_answer_completes_last(app):
+    with browser_api(app) as client:
+        sid = client.post("/api/sessions").json()["session_id"]
+        parent = f"/api/sessions/{sid}"
+        source = client.post(f"{parent}/sources", params={"filename": "later.csv"}, content=b"amount\n42\n").json()
+        app.transport.steps[:] = [lambda _: tool("confirm", "ask_user", subjects=[source["ref"]], questions=[{
+            "id": "scope", "question": "确认第一问", "impact": "决定口径",
+            "options": [{"id": "yes", "label": "确认"}, {"id": "no", "label": "改用其他范围"}],
+        }])]
+        pending = submit_request(app, sid, "第一问")
+        assert pending["state"] == "awaiting_confirmation"
+        app.transport.steps[:] = [
+            lambda _: tool("second", "run_analysis", mode="python",
+                           inputs=[{"name": "t", "ref": source["ref"]}], code="emit_table('later', data('t'))"),
+            lambda _: final(handoff("第二问的 42。[[p1]]", {"kind": "table", "ref": "p1", "block": "b1"})),
+            lambda _: verdict("b1"),
+        ]
+        second = submit_request(app, sid, "第二问")
+        app.transport.steps[:] = [lambda _: final(handoff("第一问的原答。", {"kind": "text", "block": "b1"}, claim="none"))]
+        first = answer_confirmation(app, sid, pending["card_id"], [{"id": "scope", "option_id": "yes"}])
+        assert first["state"] == second["state"] == "committed"
+        first_id, second_id = first["answer_id"], second["answer_id"]
+        product, = client.get(f"{parent}/answers/{second_id}").json()["products"]
+        original = client.get(f"{parent}/turns").json()
+        assert [(turn["question"], turn["answer_id"]) for turn in original] == [("第一问", first_id), ("第二问", second_id)]
+        edit_first = fork(client, parent, first_id, "edit-first", include=False)
+        include_first = fork(client, parent, first_id, "include-first")
+        edit_second = fork(client, parent, second_id, "edit-second", include=False)
+        include_second = fork(client, parent, second_id, "include-second")
+        nested = fork(client, include_second, first_id, "nested-first")
+        assert client.post(f"{parent}/delete").status_code == 200
+
+    before = counts(app)
+    cold = create_app(app.store.root, app.config_dir, transport=app.transport)
+    with browser_api(cold) as client:
+        for branch, expected in ((edit_first, []), (include_first, [first_id]), (edit_second, [first_id]),
+                                 (include_second, [first_id, second_id]), (nested, [first_id])):
+            turns = client.get(f"{branch}/turns").json()
+            assert [turn["answer_id"] for turn in turns] == expected
+            sid = branch.rsplit("/", 1)[-1]
+            assert {row["request_id"] for row in read_history(cold.store, sid)} == {
+                turn["request_id"] for turn in turns}
+            later_answer = client.get(f"{branch}/answers/{second_id}")
+            later_result = client.get(f"{branch}/results/{product}")
+            if second_id in expected:
+                assert later_answer.json()["products"] == [product]
+                assert later_result.json()["rows"] == [[42]]
+            else:
+                assert later_answer.status_code == later_result.status_code == 403
+    assert counts(cold) == before
 
 
 def test_branch_reuses_original_history_and_audits_new_language_against_exact_source(app, monkeypatch):

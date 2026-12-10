@@ -36,7 +36,7 @@ def session_turns(app, session_id: str) -> list[dict]:
         {**answer, "session_id": session_id, "state": "committed", "stage": "committed",
          "inherited": True, "card": None, "queue_position": None, "queue_editable": False,
          "inputs": [item for item in run_inputs(app.store, answer["attempt_id"]) if item["state"] == "applied"]}
-        for answer in reversed(_session_answers(app.store, session_id, -1)) if answer["session_id"] != session_id
+        for answer in _session_answers(app.store, session_id, -1, inherited=True)
     ]
     positions = {identity: index for index, identity in enumerate(queued_run_ids(app.store, session_id), 1)}
     for request in list_requests(app.store, session_id):

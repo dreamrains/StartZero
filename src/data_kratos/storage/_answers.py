@@ -48,15 +48,20 @@ def commit_answer(store: Store, answer: dict, expected_state: str) -> str:
     return "applied"
 
 
-def list_session_answers(store: Store, session_id: str, limit: int = 5) -> list[dict]:
+def list_session_answers(store: Store, session_id: str, limit: int = 5, *, inherited: bool = False) -> list[dict]:
     """会话内最近的正式答复及其原问，供续问按身份定位；``asked_at`` 是请求提出的时刻，供界面排列回合。"""
+    if inherited:
+        scope = "a.answer_id IN (SELECT answer_id FROM branch_answers WHERE session_id = ?)"
+        order, args = "r.rowid", [session_id, limit]
+    else:
+        scope = _branches.ANSWER_SCOPE
+        order, args = "a.rowid DESC", [session_id, session_id, limit]
     with store._read() as conn:
         rows = conn.execute(
             "SELECT a.answer_id, a.request_id, a.attempt_id, a.session_id, a.status, a.delivery, a.created_at, r.created_at AS asked_at,"
             " json_extract(r.payload, '$.question') AS question"
             " FROM answers a JOIN requests r ON r.request_id = a.request_id"
-            f" WHERE {_branches.ANSWER_SCOPE} ORDER BY a.rowid DESC LIMIT ?",
-            [session_id, session_id, limit]).fetchall()
+            f" WHERE {scope} ORDER BY {order} LIMIT ?", args).fetchall()
     return [dict(row) for row in rows]
 
 

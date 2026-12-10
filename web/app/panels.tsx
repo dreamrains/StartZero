@@ -270,15 +270,15 @@ function SQLiteQueryForm({ session, database, sources, t, saved }: {
     setBusy(true);
     setError("");
     try {
-      let parameters: unknown;
-      try { parameters = JSON.parse(String(form.get("parameters")) || "[]"); }
-      catch { throw new Error(t("绑定参数须为合法 JSON", "Enter valid JSON for the bound parameters")); }
       const snapshot = await api.querySQLite(session, database, {
         command_id: crypto.randomUUID(), name: prior?.name ?? String(form.get("name")),
-        sql: String(form.get("sql")), parameters, expected_version: prior?.version,
+        sql: String(form.get("sql")), parameters: String(form.get("parameters")) || "[]", expected_version: prior?.version,
       });
       saved(snapshot.ref);
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) {
+      setError(error instanceof SyntaxError ? t("绑定参数须为合法 JSON", "Enter valid JSON for the bound parameters") :
+        (error as Error).message);
+    }
     finally { setBusy(false); }
   }
   return <form className="sz-fields" onSubmit={query}>

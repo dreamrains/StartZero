@@ -589,9 +589,9 @@ def _answer_in_scope(store, session_id: str, record: dict) -> bool:
     return record["session_id"] == session_id or branch_has_answer(store, session_id, record["answer_id"])
 
 
-def session_answers(store, session_id: str, limit: int = 5) -> list[dict]:
+def session_answers(store, session_id: str, limit: int = 5, *, inherited: bool = False) -> list[dict]:
     """会话内最近正式答复的定位信息：身份、原问和交付状态。"""
-    return list_session_answers(store, session_id, limit)
+    return list_session_answers(store, session_id, limit, inherited=inherited)
 
 
 def history_answer_refs(store, session_id: str, request_id: str) -> tuple[dict, set[str]]:

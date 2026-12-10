@@ -13,6 +13,10 @@ from data_kratos.storage import _engine
 
 MARKER = ".kratos-relocation.json"
 _SHA256 = re.compile(r"[a-f0-9]{64}")
+_HISTORY_TABLES = (
+    "sessions", "requests", "history", "answers", "session_branches", "branch_answers", "branch_results",
+    "sources", "source_files", "file_versions", "executions", "results",
+)
 
 
 def _read_only(root: Path):
@@ -102,6 +106,19 @@ def _logical_sha(conn) -> str:
     return digest.hexdigest()
 
 
+def _history_prefix(conn, baseline: dict | None = None) -> dict:
+    """Read the copied rows of append-only history tables, allowing new rows at the target."""
+    prefix = {}
+    for table in _HISTORY_TABLES:
+        end = (baseline[table]["end"] if baseline is not None else
+               conn.execute(f"SELECT coalesce(max(rowid), 0) FROM {table}").fetchone()[0])
+        digest = hashlib.sha256()
+        for row in conn.execute(f"SELECT rowid, * FROM {table} WHERE rowid <= ? ORDER BY rowid", (end,)):
+            digest.update((_engine.canonical(list(row)) + "\n").encode("utf8"))
+        prefix[table] = {"end": end, "sha256": digest.hexdigest()}
+    return prefix
+
+
 def _publish_marker(path: Path, record: dict) -> None:
     temp = path.with_suffix(".tmp")
     temp.write_text(_engine.canonical(record), encoding="utf8")
@@ -176,10 +193,12 @@ def relocate(store, destination: Path, operation: str) -> dict:
             if snapshot.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or snapshot.execute("PRAGMA foreign_key_check").fetchone():
                 raise Corrupt("迁移后的数据库未通过一致性核对")
             baseline = _logical_sha(snapshot)
+            history = _history_prefix(snapshot)
         temporary.replace(final)
         _publish_marker(marker, {"operation": operation, "origin": str(origin), "target": str(destination), "ready": True,
                                  "artifacts": copied, "run_locks": run_locks,
-                                 "snapshot_sha256": _checksum(final), "origin_logical_sha256": baseline})
+                                 "snapshot_sha256": _checksum(final), "origin_logical_sha256": baseline,
+                                 "history": history})
         lock.execute("INSERT INTO relocation_redirect VALUES (1, ?, ?)", (operation, str(destination)))
     require_activated_target(destination)
     return {"operation": operation, "target": str(destination)}
@@ -203,52 +222,74 @@ def old_copy_status(root: Path) -> dict | None:
     if previous is None:
         return None
     origin, marker = previous
+    try:
+        with closing(_read_only(root)) as conn:
+            _, _, files = _verify_cleanup(root, origin, marker, conn)
+            return {"path": str(origin), "bytes": sum(file.stat().st_size for file in files)}
+    except (Conflict, Corrupt, Unavailable, OSError, sqlite3.Error):
+        return None
+
+
+def _verify_cleanup(root: Path, origin: Path, marker: dict, target_conn) -> tuple[Path, dict, list[Path]]:
     token = hashlib.sha256(marker["operation"].encode()).hexdigest()[:12]
     quarantine = origin.with_name(f"{origin.name}.kratos-cleanup-{token}")
+    history = marker.get("history")
     if origin.exists():
-        size = measure_root(origin)
+        if redirect_at(origin) != {"operation": marker["operation"], "target": str(root)}:
+            raise Conflict("旧副本已重新使用")
+        if quarantine.exists():
+            raise Conflict("旧副本清理目录已占用")
+        with closing(_read_only(origin)) as conn:
+            if _logical_sha(conn) != marker.get("origin_logical_sha256"):
+                raise Conflict("旧副本数据库在搬迁后已有更改")
+            if history is None:
+                history = _history_prefix(conn)
+        files = _cleanup_members(origin, marker)
+        current = {file.relative_to(origin).as_posix() for file in artifact_inventory(origin)}
+        if current != set(marker["artifacts"]):
+            raise Conflict("旧副本中的原件在搬迁后已有更改")
+        for relative in current:
+            file = origin / relative
+            if _checksum(file) != file.name:
+                raise Corrupt(f"旧副本原件摘要不符：{file.name[:12]}")
     elif quarantine.exists():
-        size = sum(file.stat().st_size for file in quarantine.glob("**/*") if file.is_file())
+        if not marker.get("cleanup_started") or quarantine.resolve() != quarantine:
+            raise Conflict("无法核对待清理目录")
+        files = _cleanup_members(quarantine, marker)
+        if history is None and (quarantine / "kratos.db").is_file():
+            with closing(_read_only(quarantine)) as conn:
+                if _logical_sha(conn) == marker.get("origin_logical_sha256"):
+                    history = _history_prefix(conn)
     else:
-        size = 0
-    return {"path": str(origin), "bytes": size}
+        files = []
+    if history is None or _history_prefix(target_conn, history) != history:
+        raise Conflict("活动数据位置中的原有历史无法核对")
+    for relative in marker["artifacts"]:
+        file = root / relative
+        if root not in file.parents or file.resolve() != file or not file.is_file():
+            raise Unavailable(f"活动数据位置缺少已迁移原件：{file.name[:12]}")
+        if _checksum(file) != file.name:
+            raise Corrupt(f"活动数据位置原件摘要不符：{file.name[:12]}")
+    return quarantine, history, files
 
 
 def cleanup_old_copy(store, expected: Path) -> dict:
     root = store.root.resolve()
-    with store._write():
+    with store._write() as conn:
         previous = _old_copy(root)
         if previous is None:
             raise Unavailable("当前数据位置没有可清理的旧副本")
         origin, marker = previous
         if expected.resolve() != origin:
             raise Conflict("当前旧副本位置已改变")
-        token = hashlib.sha256(marker["operation"].encode()).hexdigest()[:12]
-        quarantine = origin.with_name(f"{origin.name}.kratos-cleanup-{token}")
+        quarantine, history, files = _verify_cleanup(root, origin, marker, conn)
         state = root / MARKER
         if origin.exists():
-            redirect = redirect_at(origin)
-            if redirect != {"operation": marker["operation"], "target": str(root)}:
-                raise Conflict("旧副本已重新使用")
-            if quarantine.exists():
-                raise Conflict("旧副本清理目录已占用")
-            with closing(_read_only(origin)) as conn:
-                if _logical_sha(conn) != marker.get("origin_logical_sha256"):
-                    raise Conflict("旧副本数据库在搬迁后已有更改")
-            allowed = _cleanup_members(origin, marker)
-            current = {file.relative_to(origin).as_posix() for file in artifact_inventory(origin)}
-            if current != set(marker["artifacts"]):
-                raise Conflict("旧副本中的原件在搬迁后已有更改")
-            for file in allowed:
-                if file.relative_to(origin).as_posix() in current and _checksum(file) != file.name:
-                    raise Corrupt(f"旧副本原件摘要不符：{file.name[:12]}")
-            _publish_marker(state, {**marker, "cleanup_started": True})
+            marker = {**marker, "history": history, "cleanup_started": True}
+            _publish_marker(state, marker)
+            files = [quarantine / file.relative_to(origin) for file in files]
             origin.rename(quarantine)
-            marker["cleanup_started"] = True
         if quarantine.exists():
-            if not marker.get("cleanup_started") or quarantine.resolve() != quarantine:
-                raise Conflict("无法核对待清理目录")
-            files = _cleanup_members(quarantine, marker)
             for file in files:
                 file.unlink()
             artifacts = quarantine / "artifacts"
