@@ -71,6 +71,23 @@ def test_current_exact_result_reference_keeps_body_through_handoff_repair(app):
     assert purposes(app, session) == ["analysis", "analysis", "analysis", "review"]
 
 
+def test_long_body_reference_and_short_handoff_publish_one_registered_result(app):
+    session = orders(app)
+
+    def draft(packet):
+        [product] = json.loads(packet["messages"][-1]["content"])["results"]
+        body = GOOD_BODY.replace("[[p1]]", f"[{product['ref']}]")
+        return final(handoff(f"按原问统计已登记订单。\n\n{body}", {"kind": "summary", "block": "b1", "ref": "p1"}))
+
+    app.transport.steps[:] = [distribute(), draft, lambda _: verdict("b1", "b2")]
+    run = submit_request(app, session, QUESTION)
+    answer = request_answer(app, session, run["request_id"])
+    [item] = answer["items"]
+    assert (answer["delivery"], item["state"], item["block"]) == ("full", "delivered", "b2")
+    assert answer["products"] == [item["ref"]] and GOOD_BODY in answer["body"]
+    assert purposes(app, session) == AUDITED and run["executions"] == 1
+
+
 @pytest.mark.parametrize("fmt,delivered", [("csv", True), ("xlsx", False)])
 def test_result_file_identity_keeps_format_checks_when_reusing_a_saved_table(app, fmt, delivered):
     session = orders(app)

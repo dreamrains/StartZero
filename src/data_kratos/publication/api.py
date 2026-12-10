@@ -186,18 +186,18 @@ def align_handoff(candidate: dict, *, ref_aliases: dict | None = None) -> tuple[
             body = replace_markers(body, CHART_IMAGE_ALIAS, lambda match: (
                 f"{match[1]} [[{match[2]}]]".lstrip() if match[2] in convertible else match[0]))
             candidate = {**candidate, "body": body}
-    blocks = {f"b{index}": set(citations(text)) | set(marker_values(text, RESULT_REFERENCE))
+    blocks = {f"b{index}": {ref_aliases.get(ref, ref) for ref in (*citations(text), *marker_values(text, RESULT_REFERENCE))}
               for index, text in enumerate(_blocks(candidate["body"]), 1)}
     feedback, items = [], []
     for item in candidate["items"]:
         block, ref = item.get("block"), item.get("ref")
         if item["kind"] == "text" and "missing" not in item and block not in blocks:
             feedback.append(f"文字项 {item['id']} 关联的 {block} 没有正文；请给出正文及准确段号，或写明实际缺项。")
-        aliases = {ref, ref_aliases.get(ref)} if item["kind"] in PRODUCTS else {ref}
+        alias = ref_aliases.get(ref, ref)
         infer_chart_block = (candidate.get("handoff_version") == 2 and item["kind"] == "chart"
                              and not block and "missing" not in item)
-        if ref and (infer_chart_block or block and not aliases.intersection(blocks.get(block, ()))):
-            found = [key for key, refs in blocks.items() if aliases.intersection(refs)]
+        if ref and (infer_chart_block or block and alias not in blocks.get(block, ())):
+            found = [key for key, refs in blocks.items() if alias in refs]
             if len(found) == 1 and "missing" not in item:
                 item = {**item, "block": found[0]}
             elif found and item["kind"] in ("table", "value", "summary") and "missing" not in item:
@@ -228,7 +228,8 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
            if item["product_ref"] and item["ref"] not in late}
     carried = dict(facts.get("carried") or {})
     handoff_refs = {item["ref"] for item in candidate.get("items") or [] if item.get("ref")}
-    requested = set(marker_values(candidate["body"], RESULT_REFERENCE))
+    explicit_refs = set(marker_values(candidate["body"], RESULT_REFERENCE))
+    requested = explicit_refs.copy()
     requested.update(carried[cite] for cite in set(citations(candidate["body"])) | handoff_refs
                      if cite in carried and cite not in own)
     requested.update(ref for ref in handoff_refs if ref.startswith("result:"))
@@ -249,10 +250,10 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     browsed = set(facts.get("browsed_results", facts.get("reused")) or [])
     reused = _reused(store, session_id, sorted(((requested & browsed) | published) - late), own)
     by_ref = {view["ref"]: view for view in reused}
-    if any(item["kind"] in PRODUCTS and item.get("ref", "").startswith("result:")
+    if any(item["kind"] in PRODUCTS and (explicit_refs or item.get("ref", "").startswith("result:"))
            and (item.get("block") or candidate.get("handoff_version") == 2 and item["kind"] == "chart")
            for item in candidate.get("items") or []):
-        # 同一登记结果可用长 ID 交接、用短号引正文。身份映射沿已有可读结果，不另读登记表。
+        # 正文和交接可用同一登记结果的不同写法。沿已知、可读的身份对齐。
         aliases = {view["ref"]: cite for cite, view in own.items() if view["status"] == "available"}
         aliases.update({ref: cite for cite, ref in carried.items() if cite not in own and ref in by_ref})
         candidate, _ = align_handoff(candidate, ref_aliases=aliases)
