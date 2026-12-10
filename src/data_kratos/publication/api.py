@@ -537,6 +537,8 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
              **({"executions": execution_details} if execution_details else {}),
              **({"parameter_rejections": attempt["facts"]["parameter_rejections"]}
                 if attempt["facts"].get("parameter_rejections") else {}),
+             **({"input_failures": list(attempt["facts"]["input_failures"].values())}
+                if attempt["facts"].get("input_failures") else {}),
              **({"confirmation": _confirmation(attempt)} if attempt["facts"].get("resume") else {})}
     return [{"role": "system", "content": REVIEW_SYSTEM},
             {"role": "user", "content": json.dumps(basis, ensure_ascii=False)}]

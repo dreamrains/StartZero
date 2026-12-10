@@ -270,7 +270,10 @@ def context_notes(app, session_id: str, *, narrowed: frozenset[str] | set[str] =
     notes = ""
     if sources:
         notes += "\n\n[当前可读取的来源]\n" + "\n".join(
-            f"- {item['name']}：{item['ref']}，{item['row_count']} 行，列：{', '.join(item['columns'])}" for item in sources)
+            f"- {item['name']}：{item['ref']}，SQLite 数据库"
+            if item["format"] == "sqlite" else
+            f"- {item['name']}：{item['ref']}，{item['row_count']} 行，列：{', '.join(item['columns'])}"
+            for item in sources)
     if answers:
         notes += ("\n\n[可按身份读回的正式答复]\n" + "\n".join(
             f"- answer:{item['answer_id']}" + (f"（问：{item['question'][:40]}）" if item["request_id"] not in narrowed else "")

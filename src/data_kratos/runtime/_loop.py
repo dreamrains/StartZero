@@ -292,10 +292,12 @@ def _execute(app, attempt: dict, call, tool_id: str, left_after: int) -> dict:
         else:
             facts.update(executions=facts["executions"] + ("execution_id" in packet),
                          last_execution=packet.get("status") or ("registration_failed" if packet.get("registration_failed") else None))
-        if packet.get("results") and packet.get("registered_at", 0) >= attempt["facts"]["deadline_epoch"]:
+        registered = packet.get("result_registered_at", {})
+        late = [item["ref"] for item in products if
+                registered.get(item["ref"], packet.get("registered_at", 0)) >= attempt["facts"]["deadline_epoch"]]
+        if late:
             # 登记事务完成时整轮时限已过：结果留在原尝试，不进入此后的有限交付（按登记时点裁决，不看回包何时返回）
-            attempt["facts"]["late_results"] = [*attempt["facts"].get("late_results", []),
-                                                *(item["ref"] for item in packet["results"])]
+            attempt["facts"]["late_results"] = [*attempt["facts"].get("late_results", []), *late]
     attempt["facts"]["data_seen"] = attempt["facts"]["data_seen"] or data_seen
     _save(app, attempt)  # 本轮读到的来源说明修订、带入视图的业务值等随这次调用落盘
     if computing:  # 回包里确有已登记的产物，才算把业务计算结果带入了模型视图

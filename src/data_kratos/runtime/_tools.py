@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from time import monotonic
 
-from data_kratos.analysis.api import PYTHON_ID, python_note
+from data_kratos.analysis.api import MULTI_ID, MULTI_MAX_INPUTS, PYTHON_ID, python_note
 from data_kratos.analysis.api import execute as analysis_execute
 from data_kratos.analysis.api import search_methods, signature
 from data_kratos.context.api import history_segment
@@ -134,6 +134,8 @@ def dispatch(app, attempt: dict, call: ToolCall, call_id: str, cancelled=None, r
         if call.name == "run_analysis":
             if args.get("mode") == "sqlite":
                 return _query_sqlite(app, attempt, args, call_id, cancelled, remaining or {})
+            if args.get("mode") == "method" and args.get("method") == MULTI_ID:
+                cancelled = _query_deadline(cancelled, remaining or {})
             return run_analysis(app, attempt, args, call_id, cancelled, (remaining or {}).get("clock")), True
         if call.name == "ask_user":
             return ask_user(app, attempt, args, call_id, remaining or {}), False
@@ -251,7 +253,9 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
         return page, data_seen
     if kind == "sources":
         items = list_sources(app.store, session_id)
-        return {"sources": [{key: item[key] for key in ("ref", "name", "row_count", "columns", "format")}
+        return {"sources": [{key: item[key] for key in
+                             (("ref", "name", "format") if item["format"] == "sqlite" else
+                              ("ref", "name", "row_count", "columns", "format"))}
                             for item in items if item["readable"]]}, False
     if kind == "source":
         ref = args.get("ref")
@@ -261,9 +265,17 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
         offset = args.get("offset", 0)
         if "offset" in args and limit is None:
             limit = 10
-        payload, source_id = inspect_version(app.store, session_id, ref, limit, offset)
+        try:
+            payload, source_id = inspect_version(app.store, session_id, ref, limit, offset)
+        except KratosError as error:
+            if not isinstance(error, Invalid):
+                _remember_input_failure(attempt, {"ref": ref, "message": str(error)})
+            raise
+        attempt["facts"].get("input_failures", {}).pop(payload["ref"], None)
+        if payload.get("format") == "sqlite":
+            return {key: payload[key] for key in ("ref", "name", "format", "sha256", "note")}, False
         _source_preview(attempt, source_id, payload["description"], limit, offset)
-        return payload, limit is not None and payload.get("format") != "sqlite"
+        return payload, limit is not None
     if kind == "method":
         return _inspect_method(args), False
     if kind == "history":
@@ -357,17 +369,22 @@ def _query_sqlite(app, attempt, args, call_id, cancelled, remaining):
         raise Invalid("SQLite 查询须绑定一个已授权数据库引用", ["inputs"])
     if not isinstance(params, dict) or set(params) - {"sql", "parameters", "name", "expected_version", "max_rows", "timeout"}:
         raise Invalid("sqlite 模式使用 args.sql、args.parameters 和 args.name", ["args"])
+    snapshot = query_snapshot(app.store, attempt["session_id"], inputs[0]["ref"], params.get("sql"),
+                              params.get("parameters", []), params.get("name"), call_id,
+                              cancelled=_query_deadline(cancelled, remaining),
+                              **{key: params[key] for key in ("expected_version", "max_rows", "timeout") if key in params})
+    _source_preview(attempt, snapshot["source_id"], snapshot["description"], 10, 0)
+    return {"execution_id": call_id, "status": "completed", "mode": "sqlite", "snapshot": snapshot}, bool(snapshot["rows"])
+
+
+def _query_deadline(cancelled, remaining):
     seconds = remaining.get("seconds")
     deadline = monotonic() + seconds if seconds is not None else float("inf")
 
     def stopped():
         return (cancelled and cancelled()) or monotonic() >= deadline
 
-    snapshot = query_snapshot(app.store, attempt["session_id"], inputs[0]["ref"], params.get("sql"),
-                              params.get("parameters", []), params.get("name"), call_id, cancelled=stopped,
-                              **{key: params[key] for key in ("expected_version", "max_rows", "timeout") if key in params})
-    _source_preview(attempt, snapshot["source_id"], snapshot["description"], 10, 0)
-    return {"execution_id": call_id, "status": "completed", "mode": "sqlite", "snapshot": snapshot}, bool(snapshot["rows"])
+    return stopped
 
 
 def _source_preview(attempt, source_id, description, limit, offset):
@@ -382,6 +399,10 @@ def _source_preview(attempt, source_id, description, limit, offset):
             previews.append(page)
 
 
+def _remember_input_failure(attempt, failure):
+    attempt["facts"].setdefault("input_failures", {})[failure["ref"]] = failure
+
+
 def run_analysis(app, attempt: dict, args: dict, call_id: str, cancelled=None, clock=None) -> dict:
     inputs = args.get("inputs")
     if (not isinstance(inputs, list) or any(
@@ -391,17 +412,33 @@ def run_analysis(app, attempt: dict, args: dict, call_id: str, cancelled=None, c
     names = [item["name"] for item in inputs]
     if len(set(names)) != len(names):
         raise Invalid("输入别名重复", ["inputs"])
+    multiple = args.get("mode") == "method" and args.get("method") == MULTI_ID
+    if multiple and not 1 <= len(inputs) <= MULTI_MAX_INPUTS:
+        raise Invalid("多源分析须声明 1—16 个输入", ["inputs"])
     bound = []
     for index, item in enumerate(inputs):
         try:
-            bound.append({"name": item["name"], **_input(app, attempt, item["ref"])})
+            binding = _input(app, attempt, item["ref"])
+            attempt["facts"].get("input_failures", {}).pop(binding["ref"], None)
+            bound.append({"name": item["name"], **binding})
         except KratosError as error:
+            failure = {**item, "message": str(error)}
+            if not isinstance(error, Invalid):
+                _remember_input_failure(attempt, failure)
+            if multiple:
+                bound.append({**item, "binding_error": failure})
+                continue
             error.path = ["inputs", index, "ref"]
             raise
     context = {key: attempt[key] for key in ("session_id", "request_id", "attempt_id")}
     context["call_id"] = call_id
     try:
-        return analysis_execute(app, context, args, bound, cancelled, clock)
+        packet = analysis_execute(app, context, args, bound, cancelled, clock)
+        if multiple:
+            for failure in packet.get("failed", []):
+                if "ref" in failure:
+                    _remember_input_failure(attempt, failure)
+        return packet
     except KratosError:
         raise
     except Exception as error:  # 已启动的计算在登记等环节意外失败：回给同一调用，整轮仍可完成独立部分

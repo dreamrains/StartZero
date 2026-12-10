@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats as scipy_stats
 
-from data_kratos.analysis import _aggregate, _cleaning, _derive, _explore, _period_detail, _periods, _python, _transform, _types
+from data_kratos.analysis import _aggregate, _cleaning, _derive, _explore, _multi, _period_detail, _periods, _python, _transform, _types
 from data_kratos.contracts.errors import Invalid
 
 SHAPIRO_MAX = 5000
@@ -155,7 +155,8 @@ def _transform_table(args: dict, frame: pd.DataFrame, adopted: dict) -> MethodRe
 
 def _group_table(args: dict, frame: pd.DataFrame, adopted: dict) -> MethodResult:
     table, stats, effects = _aggregate.aggregate(args, frame, adopted)
-    scope = f"按 {', '.join(args['group_by'])} 分组，输入 {len(frame)} 行，返回 {len(table)}／{stats['groups_total']} 组"
+    basis = f"按 {', '.join(args['group_by'])} 分组" if args["group_by"] else "整表汇总"
+    scope = f"{basis}，输入 {len(frame)} 行，返回 {len(table)}／{stats['groups_total']} 组"
     return MethodResult("grouped", "基础分组结果", scope, stats,
                         {key: stats[key] for key in ("input_rows", "output_rows", "groups_total", "groups_omitted")}, table, effects)
 
@@ -208,16 +209,21 @@ class Method:
     unknown_rule: str
     example_args: dict
     validate: Callable[[dict, dict[str, pd.DataFrame]], dict]
-    run: Callable[[dict, pd.DataFrame, dict], MethodResult]
+    run: Callable
     inline_hint: bool = True
+    example_inputs: tuple = (("orders", "source:orders:v1"),)
+    independent_example: dict | None = None
 
     def signature(self) -> dict:
+        example = {"mode": "method", "inputs": [{"name": name, "ref": ref} for name, ref in self.example_inputs],
+                   "method": self.id, "args": self.example_args}
         return {"id": self.id, "title": self.title, "hint": self.hint, "aliases": list(self.aliases),
                 "applicable": self.applicable, "not_applicable": self.not_applicable,
                 "params": self.params, "result_shape": self.result_shape,
                 "unknown_rule": self.unknown_rule,
-                "example": {"mode": "method", "inputs": [{"name": "orders", "ref": "source:orders:v1"}],
-                            "method": self.id, "args": self.example_args}}
+                "example": example,
+                **({"independent_example": {**example, "args": self.independent_example}}
+                   if self.independent_example is not None else {})}
 
 
 _OP_INPUT = {"type": "string", "required": True, "description": "本次唯一的表输入别名"}
@@ -309,7 +315,8 @@ METHODS: dict[str, Method] = {
         aliases=("分组", "基础分组", "分组聚合", "分组统计", "按组求和", "按组汇总", "每组多少行", "非空计数", "唯一值数", "nunique"),
         applicable="一张表按一个或多个键计算 SIZE、COUNT、NUNIQUE、SUM、MEAN、MIN、MAX",
         not_applicable="跨表汇总或重采样",
-        params={"input": _OP_INPUT, "group_by": {**_OP_COLUMNS, "required": True},
+        params={"input": _OP_INPUT, "group_by": {**_OP_COLUMNS, "required": True,
+                "description": "分组列 ID；显式空数组表示整表汇总"},
                 "aggregations": {"type": "array", "required": True,
                                  "items": {"type": "object"},
                                  "description": "每项为 {name,op,column}，op 使用 SIZE/COUNT/NUNIQUE/SUM/MEAN/MIN/MAX，"
@@ -374,6 +381,16 @@ METHODS: dict[str, Method] = {
         result_shape="table 及 summary：各期覆盖、指标、公式、差和相对变化；原时间戳及行号在执行记录",
         unknown_rule="无有限样本、分母为零或覆盖没有依据时保留未知及原因；基期为零时仍交可算绝对差。",
         example_args=_periods.EXAMPLE, validate=_period_detail.validate, run=_compare_with_coverage),
+    _multi.ID: Method(
+        id=_multi.ID, title="多源独立分析与自然日联合", hint="逐源同批执行，或按自然日对齐全部必要来源",
+        aliases=("逐源", "独立分析", "多源", "自然日对齐", "联合计算", "单位对齐", "各来源"),
+        applicable="显式指定各输入单独的分析，或对全部输入按自然日并列、求和或作差",
+        not_applicable="无共同单位、度量、粒度和观测窗口的联合量，换汇或按键连接",
+        params=_multi.PARAMS,
+        result_shape="独立项按确切输入分别登记结果、范围或失败。联合表保各源真实值、联合所求和分源范围。",
+        unknown_rule="无观测保留空，真实零保留。缺任一必要来源时联合计算不登记，范围或单位不足时仅保留实际可得的并列项。",
+        example_args=_multi.EXAMPLE, example_inputs=_multi.EXAMPLE_INPUTS, independent_example=_multi.INDEPENDENT_EXAMPLE,
+        validate=_multi.validate, run=_multi.align),
 }
 
 

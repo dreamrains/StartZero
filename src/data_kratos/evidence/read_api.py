@@ -199,7 +199,9 @@ def execution_receipt(store, session_id: str, execution_id: str) -> dict:
 
 def execution_coverage(execution: dict, output: dict, views: dict[str, dict],
                        readable_sources: dict[str, str]) -> dict | None:
-    """从已有单源回执投影实际输入与结果的覆盖摘要。"""
+    """从执行回执投影实际输入与结果的覆盖摘要。"""
+    if execution["spec"].get("method") == "multi.sources@1":
+        return execution["receipt"].get("sample")
     if execution["mode"] != "method" or execution["status"] != "completed" or len(execution["inputs"]) != 1:
         return None
     method = execution["spec"].get("method")

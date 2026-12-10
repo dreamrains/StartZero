@@ -81,6 +81,8 @@ def short_packet(execution: dict, records: list[dict]) -> dict:
                          returned=len(preview), next_offset=len(preview) if len(preview) < count else None,
                          scope=meta.get("scope"), downloads=["csv"] if formats is None else
                          [fmt for fmt, file in formats.items() if file["status"] == "available"])
+            if meta.get("column_units"):
+                entry["column_units"] = meta["column_units"]
         elif kind == "export":
             entry.update(kind="export", title=meta["title"], parent_ref=meta["parent_ref"],
                          formats=list(meta["formats"].values()))
