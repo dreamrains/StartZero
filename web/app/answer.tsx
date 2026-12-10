@@ -127,12 +127,12 @@ export function FormalAnswer({ answer, session, t }: { answer: Answer; session: 
   const placed = new Set<string>();
   const drawResult = (product: Product, expanded = false) =>
     <Result key={product.ref} session={session} answerId={answer_id} product={product} t={t} expanded={expanded} />;
-  const body = answer.blocks.length ? answer.blocks.map(block => {
+  const body = answer.blocks.map(block => {
     const charts = answer.product_views.filter(product => product.kind === "chart" && block.refs.includes(product.ref)
       && !placed.has(product.ref) && !answer.items.some(item => item.ref === product.ref && item.block && item.block !== block.id));
     charts.forEach(chart => placed.add(chart.ref));
     return <section key={block.id}><Text text={block.text} citations={citations} />{charts.map(chart => drawResult(chart, true))}</section>;
-  }) : <Text text={answer.body} citations={citations} />;
+  });
   return <article className="sk-answer" data-answer={answer_id} id={answer_id}>
     <div className="sk-answer__meta">
       {review === "passed" && <span className="sk-badge sk-badge--ok"><Icon name="check" />{t("已核实", "Verified")}</span>}
@@ -144,6 +144,7 @@ export function FormalAnswer({ answer, session, t }: { answer: Answer; session: 
     </div>
     {answer.sources.length > 0 && <p className="sk-source-line">{answer.sources.map(source => source.ref).join(" · ")}</p>}
     {body}
+    {!answer.blocks.length && !answer.notes.length && answer.body && <Text text={answer.body} citations={citations} />}
     {answer.product_views.filter(view => !placed.has(view.ref)).map(view => drawResult(view))}
     {answer.notes.map((note, index) => <div className="sk-notice sk-notice--warn" key={index}><Text text={note} citations={citations} /></div>)}
     {(answer.sources.length > 0 || answer.items.length > 0) && <details className="sz-details"><summary>{t("依据与证据", "Sources and evidence")}</summary>
