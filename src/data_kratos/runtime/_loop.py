@@ -175,9 +175,9 @@ def run(app, attempt: dict) -> dict:
             facts["candidate"] = {**candidate, "call_id": call_id, "saved_at": now()}
             return _close(app, attempt, "stopped", "draft_truncated")
         candidate, feedback = align_handoff(candidate)
+        old_result_only = facts.get("browsed_results") and not (facts["executions"] or facts.get("previews") or facts.get("file_pages"))
         if (not feedback and candidate["items"] is None and candidate["claimed_new"] is None and facts.get("data_seen")
-                and (facts.get("browsed_results") or citations(candidate["body"])
-                     or marker_values(candidate["body"], RESULT_REFERENCE))):
+                and (old_result_only or citations(candidate["body"]) or marker_values(candidate["body"], RESULT_REFERENCE))):
             feedback = "已读到实际业务结果，尚缺末行交接。明确选择实际采用的结果，按精确身份关联正文与所求项。"
         facts["candidate"] = {**candidate, "call_id": call_id, "saved_at": now(),
                               "input_basis": author_basis(store, session_id, outgoing, resume=facts.get("resume"))}
