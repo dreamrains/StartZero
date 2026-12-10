@@ -18,7 +18,7 @@ _RECOVERY_COLUMNS = {
     "cards": "card_id, session_id, request_id, attempt_id, call_id, questions, bindings, frozen",
 }
 _HISTORY_TABLES = (
-    "sessions", "requests", "history", "answers", "session_branches", "branch_answers", "branch_results",
+    "projects", "sessions", "requests", "history", "answers", "session_branches", "branch_answers", "branch_results",
     "sources", "source_files", "file_versions", "executions", "results",
     *_RECOVERY_COLUMNS,
 )

@@ -42,7 +42,7 @@ def query_parameters(sql, parameters, max_rows, timeout):
     if not match or match[1].upper() not in {"SELECT", "WITH"} or "\x00" in sql:
         raise Invalid("查询须为单条 SELECT 或 WITH，长度上限 65536 字符", ["sql"])
     if not isinstance(parameters, (list, dict)):
-        raise Invalid("绑定参数须为数组或对象", ["parameters"])
+        raise Invalid("绑定参数须为数组或对象", ["parameters"], reason="sqlite_parameters_shape")
     values = parameters.values() if isinstance(parameters, dict) else parameters
     for value in values:
         if (type(value) not in (type(None), str, int, float)

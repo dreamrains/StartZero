@@ -78,7 +78,7 @@ export function Workspace() {
     setNotice(error instanceof Error ? error : String(error));
   }, []);
   const { data: conversation, updateAnswer } = useConversation(
-    connection === "connected" || connection === "offline" ? session : "", version, failure);
+    connection === "connected" || connection === "offline" ? session : "", connection === "connected", version, failure);
   const activeTurn = conversation?.turns.find(turn => isRunning(turn) && turn.state !== "queued");
   const refresh = useCallback(() => setVersion(value => value + 1), []);
 

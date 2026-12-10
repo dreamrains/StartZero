@@ -100,6 +100,7 @@ export class ApiError extends Error {
 export function errorText(error: unknown, t: (zh: string, en: string) => string): string {
   if (error instanceof ApiError) {
     switch (error.reason || error.code) {
+      case "sqlite_parameters_shape": return t("绑定参数须为数组或对象", "Bound parameters must be an array or object.");
       case "snapshot_changed": return t("快照目标已存在或换版，请核对当前版本", "The snapshot already exists or its version changed. Check the current version.");
       case "snapshot_name_taken": return t("该名称属于其他来源，请另选快照名称", "Another source uses this name. Choose a different snapshot name.");
       case "description_changed": return t("说明已被并发修改，请核对最新版本", "The description changed. Check the latest revision.");

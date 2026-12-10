@@ -198,6 +198,17 @@ async function main() {
         await dialog.getByLabel(sqlLabel).fill("SELECT id,label FROM orders WHERE label='odd'");
       }
       const queryResponse = () => page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+      async function invalidBinding(sql, name, bound, submit, message) {
+        await dialog.getByLabel(name).fill("bound_parameters");
+        await dialog.getByLabel(sql).fill("SELECT id,label FROM orders WHERE id = ?");
+        await dialog.getByLabel(bound).fill("7");
+        const rejected = queryResponse();
+        await button(submit, dialog).click();
+        const response = await rejected;
+        assert.equal(response.status(), 400);
+        assert.equal((await response.json()).reason, "sqlite_parameters_shape");
+        await dialog.getByText(message, { exact: true }).waitFor();
+      }
       await fillQuery("retry_case", "Read-only SQL");
       let firstId;
       await page.route("**/query", async route => {
@@ -222,6 +233,8 @@ async function main() {
       await button("Run and save", dialog).click();
       assert.equal((await (await conflict).json()).reason, "snapshot_changed");
       await dialog.getByText(/The snapshot already exists/).waitFor();
+      await invalidBinding("Read-only SQL", "Snapshot name", /Bound parameters/, "Run and save",
+        "Bound parameters must be an array or object.");
       await button("Close", dialog).click();
       async function language(control, value, open, close) {
         await button(open).click();
@@ -233,9 +246,15 @@ async function main() {
       await fillQuery("retry_case", "只读 SQL", "快照名称");
       await button("执行并保存", dialog).click();
       await dialog.getByText(/快照目标已存在/).waitFor();
+      await invalidBinding("只读 SQL", "快照名称", /绑定参数/, "执行并保存", "绑定参数须为数组或对象");
+      await dialog.getByLabel(/绑定参数/).fill("[9007199254740993]");
+      const valid = queryResponse();
+      await button("执行并保存", dialog).click();
+      assert.equal((await valid).status(), 200);
+      await dialog.getByRole("cell", { name: "9007199254740993" }).waitFor();
       await button("关闭", dialog).click();
       await language("界面语言", "en", "设置", "Close");
-      report.F11 = { sameConflict: ["en", "zh"] };
+      report.F11 = { sameConflict: ["en", "zh"], scalarBinding: ["en", "zh"], validArray: "9007199254740993 / odd" };
 
       await button("rows v1", page.locator(".sk-composer")).click();
       await dialog.getByText("Edit source description").click();
@@ -376,6 +395,50 @@ async function main() {
     await joined.getByText("Some content is unavailable", { exact: true }).waitFor();
     assert.equal(await joined.locator("[data-result]").count(), 0);
     report.F16.crossWindowRevocationWithEventsLost = true;
+
+    await jump(setup.mixed);
+    await preview.locator("[data-result]").waitFor();
+    const resultRef = await preview.locator("[data-result]").getAttribute("data-result");
+    const catalog = new DatabaseSync(path.join(root, "data/kratos.db"), { readOnly: true, timeout: 5000 });
+    let digest;
+    try {
+      digest = catalog.prepare("SELECT artifact_sha FROM results WHERE result_id=?").get(resultRef).artifact_sha;
+    } finally { catalog.close(); }
+    assert.match(digest, /^[a-f0-9]{64}$/);
+    const artifact = path.join(root, "data/artifacts", digest.slice(0, 2), digest);
+    const withheld = path.join(root, "withheld-result");
+    const beforeReconnect = workCounts();
+    const recovered = [];
+    const watchRecovery = response => {
+      if (new URL(response.url()).pathname === `/api/sessions/${setup.mixed}/answers/${setup.preview}`) {
+        recovered.push(response);
+      }
+    };
+    fs.renameSync(artifact, withheld);
+    page.on("response", watchRecovery);
+    try {
+      await page.route(`**/sessions/${setup.mixed}/turns`, route => route.abort(), { times: 1 });
+      const offline = page.getByText("Disconnected. Reconnecting.", { exact: true });
+      await offline.waitFor();
+      await offline.waitFor({ state: "hidden" });
+      await preview.getByText("部分登记结果的原件缺失，相应内容未显示。", { exact: true }).waitFor();
+      assert.equal(await preview.locator("[data-result]").count(), 0);
+      for (let index = 0; index < 3; index++) {
+        const response = await page.waitForResponse(r => r.url().endsWith(`/sessions/${setup.mixed}/turns`) && r.ok());
+        const turn = (await response.json()).find(turn => turn.answer_id === setup.preview);
+        assert.equal(turn.answer_revision, 0);
+      }
+      assert.equal(recovered.length, 1);
+      const view = await recovered[0].json();
+      assert.equal(view.redacted, true);
+      assert.deepEqual(view.product_views, []);
+      assert.deepEqual(workCounts(), beforeReconnect);
+      report.F16.reconnectAfterArtifactLoss = { answerReads: recovered.length, visibleProducts: 0, newWork: 0 };
+    } finally {
+      page.off("response", watchRecovery);
+      fs.renameSync(withheld, artifact);
+    }
+
     const empty = await serve(path.join(root, "empty"), true);
     await page.goto(empty.entry);
     await button("Data space").click();

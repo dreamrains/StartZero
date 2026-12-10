@@ -15,7 +15,7 @@ from data_kratos.clients import web as web_client
 from data_kratos.clients.web import Web
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Denied, Unavailable
-from data_kratos.runtime.api import answer_confirmation, open_session, submit_request, upload_source
+from data_kratos.runtime.api import answer_confirmation, create_project, open_session, submit_request, upload_source
 from data_kratos.storage.api import list_model_calls, read_card, relocate
 from test_t13_confirmation import BOTH, FINAL_85, compute, waiting_for
 
@@ -130,6 +130,58 @@ def test_cleanup_preserves_the_old_copy_until_reopened_history_and_artifacts_are
         copied.write_bytes(original_bytes)
         assert web.handle("POST", cleanup, {}, payload)[1]["cleaned"]
         assert not quarantine.exists()
+
+
+@pytest.mark.parametrize("legacy_marker", [False, True])
+def test_cleanup_requires_original_projects_and_allows_later_project_activity(app, tmp_path, legacy_marker):
+    installation = tmp_path / "installation"
+    origin, location = _locate_data(None, app.config_dir, installation)
+    baseline = create_app(origin, app.config_dir)
+    baseline.data_location = location
+    empty = create_project(baseline, "empty-project", "原空项目")
+    occupied = create_project(baseline, "occupied-project", "原会话项目")
+    session = open_session(baseline, project_id=occupied["project_id"], command_id="open-occupied")
+    target = tmp_path / "target"
+    baseline.move_data({"command_id": "move-projects", "path": str(target)})
+    if legacy_marker:
+        path = target / ".kratos-relocation.json"
+        marker = json.loads(path.read_bytes())
+        del marker["history"]["projects"]
+        path.write_bytes(encode(marker))
+    with closing(sqlite3.connect(target / "kratos.db")) as conn, conn:
+        rowid, created_at = conn.execute("SELECT rowid, created_at FROM projects WHERE project_id = ?",
+                                        (empty["project_id"],)).fetchone()
+        conn.execute("DELETE FROM projects WHERE project_id = ?", (empty["project_id"],))
+        assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    active, metadata = _locate_data(None, app.config_dir, installation)
+    cold = create_app(active, app.config_dir)
+    cold.data_location = metadata
+    web = Web(cold)
+    cleanup = "/api/data-location/cleanup"
+    payload = encode({"path": str(origin)})
+    assert [project["project_id"] for project in web.handle("GET", "/api/projects", {}, b"")[1]] == [occupied["project_id"]]
+    assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"] is None
+    assert web.handle("POST", cleanup, {}, payload)[0] == 409
+    with closing(sqlite3.connect((origin / "kratos.db").as_uri() + "?mode=ro", uri=True)) as conn:
+        assert conn.execute("SELECT name FROM projects WHERE project_id = ?", (empty["project_id"],)).fetchone() == (empty["name"],)
+
+    with closing(sqlite3.connect(target / "kratos.db")) as conn, conn:
+        conn.execute("INSERT INTO projects(rowid, project_id, name, created_at) VALUES (?, ?, ?, ?)",
+                     (rowid, empty["project_id"], "不是原名称", created_at))
+    assert web.handle("POST", cleanup, {}, payload)[0] == 409
+    with closing(sqlite3.connect(target / "kratos.db")) as conn, conn:
+        conn.execute("UPDATE projects SET name = ? WHERE project_id = ?", (empty["name"], empty["project_id"]))
+    added = create_project(cold, "added-project", "搬迁后项目")
+    assert web.handle("POST", f"/api/sessions/{session}/project", {}, encode({
+        "command_id": "move-session", "project_id": added["project_id"], "expected_project_id": occupied["project_id"],
+    }))[0] == 200
+    assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"]["path"] == str(origin)
+    assert web.handle("POST", cleanup, {}, payload)[1]["cleaned"] and not origin.exists()
+    assert {item["name"] for item in web.handle("GET", "/api/projects", {}, b"")[1]} == {empty["name"], occupied["name"], added["name"]}
+    [current] = web.handle("GET", "/api/sessions", {}, b"")[1]
+    assert (current["session_id"], current["project_id"]) == (session, added["project_id"])
 
 
 @pytest.mark.parametrize(("outcome", "legacy_marker"), [

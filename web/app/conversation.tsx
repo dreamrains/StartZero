@@ -13,7 +13,7 @@ type Conversation = {
   answers: Map<string, Answer>;
 };
 
-export function useConversation(session: string, version: number, onFailure: (error: unknown) => void) {
+export function useConversation(session: string, connected: boolean, version: number, onFailure: (error: unknown) => void) {
   const [data, setData] = useState<Conversation>();
   const cache = useRef({ session: "", entries: new Map<string, { revision: number; answer: Answer | null }>() });
   const updateAnswer = useCallback((id: string, answer: Answer) => {
@@ -25,6 +25,11 @@ export function useConversation(session: string, version: number, onFailure: (er
       { ...current, answers: new Map(current.answers).set(answer.answer_id, answer) } : current);
   }, []);
   useEffect(() => {
+    if (!connected) {
+      cache.current.entries.clear();
+      setData(current => current?.answers.size ? { ...current, answers: new Map() } : current);
+      return;
+    }
     if (!session) return;
     if (cache.current.session !== session) cache.current = { session, entries: new Map() };
     const { entries } = cache.current;
@@ -90,7 +95,7 @@ export function useConversation(session: string, version: number, onFailure: (er
 
     void poll();
     return () => { active = false; clearTimeout(timer); };
-  }, [session, version, onFailure]);
+  }, [session, connected, version, onFailure]);
   return { data: data?.session === session ? data : undefined, updateAnswer };
 }
 
