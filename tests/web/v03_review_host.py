@@ -6,6 +6,8 @@ from pathlib import Path
 import sqlite3
 import sys
 
+from openpyxl import Workbook
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from conftest import app as fixture, final, handoff, tool, verdict
 from data_kratos.clients.web import Web
@@ -74,6 +76,11 @@ def seed(app, root):
         conn.executemany("INSERT INTO orders VALUES (?, ?)", [(9007199254740992, "even"), (9007199254740993, "odd")])
         conn.execute("CREATE TABLE sample_rows(n INTEGER PRIMARY KEY)")
         conn.executemany("INSERT INTO sample_rows VALUES (?)", ((number,) for number in range(1, 10_002)))
+    workbook = Workbook()
+    workbook.active.append(["item", "quantity"])
+    workbook.active.append(["A", 27])
+    workbook.active.append(["B", 31])
+    workbook.save(root / "import-orders.xlsx")
     app.transport.steps[:] = [lambda _: final("已办理独立咨询。\n<!--claims:none-->")] * 6
     return {"main": main, "pure": pure["answer_id"], "project": project, "background": background,
             "waiting": waiting, "pending": request["card_id"], "pending_request": request["request_id"],

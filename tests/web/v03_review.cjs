@@ -62,6 +62,7 @@ async function checkImports(page, jump, locale) {
   const dialog = page.locator("#upload-dialog");
   const detail = page.locator("#source-details");
   const form = dialog.locator("form");
+  const upload = form.locator("#upload");
   const delimiter = form.locator('select[name="delimiter"]');
   const route = `/api/sessions/${session}/sources`;
   await page.evaluate(route => {
@@ -84,7 +85,7 @@ async function checkImports(page, jump, locale) {
     { name: zh ? "上传文件" : "Upload file", exact: true }).click();
   const file = (name, content) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(content) });
   async function submit(input, { encoding, separator } = {}) {
-    if (input) await form.locator("#upload").setInputFiles(input);
+    if (input) await upload.setInputFiles(input);
     if (encoding) await form.locator('select[name="encoding"]').selectOption(encoding);
     if (separator !== undefined) await delimiter.selectOption(separator);
     await form.locator("button").click();
@@ -125,8 +126,10 @@ async function checkImports(page, jump, locale) {
   const textFile = (name, separator, bom = "") => file(name,
     `${bom}item${separator}quantity\nA${separator}27\nB${separator}31\n`);
   await open();
+  const accepted = (await upload.getAttribute("accept")).split(",");
+  assert.deepEqual(accepted, [".csv", ".tsv", ".txt", ".xlsx", ".json", ".jsonl", ".sqlite", ".sqlite3", ".db"]);
   const seed = textFile("auto.csv", ",");
-  await form.locator("#upload").setInputFiles(seed);
+  await upload.setInputFiles(seed);
   const options = await delimiter.locator("option").evaluateAll(options => options.map(option => option.value));
   assert.deepEqual(options, ["", "comma", "tab", "semicolon"]);
   await save(await submit(), pair);
@@ -166,7 +169,16 @@ async function checkImports(page, jump, locale) {
   const diagnostic = badJson.body.message_args.diagnostic;
   await reject(badJson, 400, "import_json_syntax", zh ? /JSONL 第 3 行 第 11 列语法错误/ : /JSONL line 3, column 11/);
   assert((await form.getByRole("alert").innerText()).includes(diagnostic));
-  await save(await submit(file("valid.jsonl", '{"item":"A","quantity":27}\n{"item":"B","quantity":31}\n')), pair);
+  const jsonl = '{"item":"A","quantity":27}\n{"item":"B","quantity":31}\n';
+  const excel = fs.readFileSync(path.join(root, "import-orders.xlsx"));
+  for (const [suffix, content] of [["ndjson", jsonl], ["md", "# Orders"], ["xlsm", excel]]) {
+    await reject(await submit(file(`orders.${suffix}`, content)), 400, "import_format", zh
+      ? `只支持 CSV、TSV、TXT、Excel .xlsx、JSON、JSONL 和 SQLite，收到 .${suffix}`
+      : `Use CSV, TSV, TXT, Excel .xlsx, JSON, JSONL, or SQLite. Received .${suffix}.`);
+  }
+  await save(await submit(file("valid.jsonl", jsonl)), pair);
+  await open();
+  await save(await submit(file("orders.xlsx", excel)), pair);
 
   const direct = await page.evaluate(async route => {
     const response = await fetch(`${route}?filename=pipe.csv&delimiter=pipe`, { method: "POST",
@@ -181,7 +193,7 @@ async function checkImports(page, jump, locale) {
   });
   assert.equal(query.status, 200, JSON.stringify(query.body));
   assert.deepEqual(query.body.rows, [[27]]);
-  return { options, checks, unsupportedApi: direct, backupRows: query.body.rows };
+  return { accepted, options, checks, unsupportedApi: direct, backupRows: query.body.rows };
 }
 
 async function main() {

@@ -6,7 +6,7 @@ export type Theme = "system" | "light" | "dark";
 export type Language = "system" | "zh" | "en";
 export type SendMode = "supplement" | "queue";
 type PanelProps = { close: () => void; t: Translate };
-const fileTypes = ".csv,.tsv,.txt,.xlsx,.xlsm,.json,.jsonl,.ndjson,.md,.sqlite,.sqlite3,.db";
+const fileTypes = ".csv,.tsv,.txt,.xlsx,.json,.jsonl,.sqlite,.sqlite3,.db";
 
 export function SettingsPanel({ close, t, settings, onSaved, theme, setTheme, language, setLanguage,
   sendMode, setSendMode }: PanelProps & {
