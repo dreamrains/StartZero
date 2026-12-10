@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { api, errorText, type Answer, type AnswerUsage, type Page, type Product } from "./api";
+import { api, errorText, type Answer, type AnswerNoteCode, type AnswerUsage, type Page, type Product } from "./api";
 import { copyMaterial, CopyViewChanged } from "./answer-copy";
 import { answerLayout } from "./answer-layout";
 import { DataTable, Icon, IconButton, scalar, type Translate } from "./ui";
@@ -12,6 +12,19 @@ function noteText(note: string, code: string | undefined, t: Translate) {
       "Some result files are missing. The affected results have been hidden.");
     default: return note;
   }
+}
+
+function fileUnavailable(t: Translate) {
+  return t("所求文件当前不可下载。", "This file is currently unavailable for download.");
+}
+
+function AnswerNote({ note, code, citations, t }: {
+  note: string; code?: AnswerNoteCode; citations: Answer["citations"]; t: Translate;
+}) {
+  if (typeof code === "object" && code?.code === "result_file_unavailable") {
+    return <p>{code.label} · {fileUnavailable(t)}</p>;
+  }
+  return <Text text={noteText(note, typeof code === "string" ? code : undefined, t)} citations={citations} />;
 }
 
 function inline(text: string, citations: Answer["citations"]) {
@@ -127,7 +140,8 @@ function Result({ session, answerId, product, t, expanded = false }: {
       {chartAvailable && <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" aria-expanded={chartOpen}
         onClick={() => setChartOpen(!chartOpen)}>{t("查看图表", "View chart")}</button>}
       {product.files.map(file => <button key={file.format} type="button" className="sk-btn sk-btn--ghost sk-btn--sm"
-        disabled={file.status !== "available"} title={file.reason || t("下载", "Download")}
+        disabled={file.status !== "available"}
+        title={file.reason || (file.status === "available" ? t("下载", "Download") : fileUnavailable(t))}
         onClick={() => void download(file.format, file.filename)}><Icon name="download" />{file.format.toUpperCase()}</button>)}
       <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" onClick={() => {
         setError("");
@@ -208,7 +222,7 @@ export function FormalAnswer({ answer, session, t, update, branch }: {
       <div data-answer-text data-answer-block=""><Text text={answer.body} citations={citations} /></div>}
     {trailing.map(view => drawResult(view))}
     {answer.notes.map((note, index) => <div data-answer-text data-answer-note className="sk-notice sk-notice--warn" key={index}>
-      <Text text={noteText(note, answer.note_codes?.[index], t)} citations={citations} /></div>)}
+      <AnswerNote note={note} code={answer.note_codes?.[index]} citations={citations} t={t} /></div>)}
     <div className="sk-actions">
       {(answer.blocks.length > 0 || answer.notes.length > 0 || answer.body || answer.product_views.length > 0) &&
         <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" disabled={copying} onClick={() => void copyAnswer()}>

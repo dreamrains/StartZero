@@ -119,10 +119,13 @@ def test_failed_queries_preserve_pointer_and_revoke_in_flight(app, tmp_path):
             ("bind", "SELECT ?", {"parameters": []}, 400),
             ("nested", "SELECT ?", {"parameters": [[1]]}, 400),
             ("rows", "SELECT amount FROM activity", {"max_rows": 1}, 404),
+            ("bytes", "SELECT zeroblob(6500000)", {}, 404),
             ("timeout", long_query, {"timeout": 1}, 404),
         ]:
             failed = web.post(query, json={**body, "command_id": tag, "expected_version": 1, "sql": sql, **options})
             assert failed.status_code == code, failed.text
+            if tag in ("rows", "bytes"):
+                assert failed.json().get("reason") == {"rows": "sqlite_row_limit", "bytes": "sqlite_byte_limit"}[tag], failed.text
             assert web.get(f"{session}/sources/source:saved", params={"limit": 1}).json()["rows"] == [[0]]
         assert "nested" not in dispatches(app)
         assert web.get(f"{session}/sources/source:saved:v2").status_code == 404

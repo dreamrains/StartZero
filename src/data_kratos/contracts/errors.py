@@ -36,6 +36,10 @@ class Invalid(KratosError):
 class Unavailable(KratosError):
     """所指对象缺失、损坏或已失效。"""
 
+    def __init__(self, *details, reason: str = ""):
+        super().__init__(*details)
+        self.reason = reason
+
 
 class Missing(Unavailable):
     """对象或原件不存在。"""

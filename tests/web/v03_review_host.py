@@ -53,7 +53,7 @@ def seed(app, root):
     mixed_run = submit_request(app, mixed, "混排的表和图")
     app.transport.steps[:] = [
         lambda _: tool("file", "run_analysis", mode="export", inputs=[{"name": "t", "ref": data["ref"]}], formats=["csv"]),
-        lambda _: final(handoff("", {"kind": "file", "ref": "p1", "format": "csv"}, claim="none")),
+        lambda _: final(handoff("", {"kind": "file", "ref": "p1", "format": "csv", "label": "原始明细 · CSV"}, claim="none")),
         lambda _: verdict("b1"),
     ]
     file_run = submit_request(app, mixed, "仅交 CSV")
@@ -72,6 +72,8 @@ def seed(app, root):
     with closing(sqlite3.connect(sqlite)) as conn, conn:
         conn.execute("CREATE TABLE orders(id INTEGER PRIMARY KEY, label TEXT)")
         conn.executemany("INSERT INTO orders VALUES (?, ?)", [(9007199254740992, "even"), (9007199254740993, "odd")])
+        conn.execute("CREATE TABLE sample_rows(n INTEGER PRIMARY KEY)")
+        conn.executemany("INSERT INTO sample_rows VALUES (?)", ((number,) for number in range(1, 10_002)))
     app.transport.steps[:] = [lambda _: final("已办理独立咨询。\n<!--claims:none-->")] * 6
     return {"main": main, "pure": pure["answer_id"], "project": project, "background": background,
             "waiting": waiting, "pending": request["card_id"], "pending_request": request["request_id"],

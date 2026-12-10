@@ -1116,6 +1116,7 @@ def _project(store, session_id: str, record: dict, *, losses: set[str] | None = 
             item = {**item, "state": "missing", "missing": missing}
             if item["required"]:
                 file_loss = True
+                note_codes[len(notes)] = {"code": "result_file_unavailable", "label": item["label"]}
                 notes.append(f"{item['label']} · {missing}")
         items.append(item)
     delivery = record["delivery"]

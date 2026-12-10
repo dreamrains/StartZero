@@ -203,6 +203,26 @@ async function main() {
         await dialog.getByLabel(sqlLabel).fill("SELECT id,label FROM orders WHERE label='odd'");
       }
       const queryResponse = () => page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+      async function checkRowLimit(locale, source, sql, name, submit, message) {
+        await dialog.getByLabel(source).selectOption("source:lookup:v1");
+        await dialog.getByLabel(name).fill(`narrowed_range_${locale}`);
+        const statement = dialog.getByLabel(sql);
+        await statement.fill("SELECT n FROM sample_rows ORDER BY n");
+        const rejected = queryResponse();
+        await button(submit, dialog).click();
+        const response = await rejected;
+        assert.equal(response.status(), 404);
+        assert.equal((await response.json()).reason, "sqlite_row_limit");
+        await dialog.getByText(message, { exact: true }).waitFor();
+
+        await statement.fill("SELECT n FROM sample_rows ORDER BY n LIMIT 1");
+        const accepted = queryResponse();
+        await button(submit, dialog).click();
+        const snap = await accepted;
+        assert.equal(snap.status(), 200);
+        assert.deepEqual((await snap.json()).rows, [[1]]);
+        await dialog.getByRole("cell", { name: "1", exact: true }).waitFor();
+      }
       async function checkBindings(locale, sql, name, bound, submit, shapeMessage, valueMessage) {
         await dialog.getByLabel(name).fill(`bound_parameters_${locale}`);
         await dialog.getByLabel(sql).fill("SELECT id,label FROM orders WHERE id = ?");
@@ -252,18 +272,23 @@ async function main() {
       await checkBindings("en", "Read-only SQL", "Snapshot name", /Bound parameters/, "Run and save",
         "Bound parameters must be an array or object.",
         "Bound values must be null, text, signed 64-bit integers, or finite real numbers.");
+      await checkRowLimit("en", "Source version", "Read-only SQL", "Snapshot name", "Run and save",
+        "The query returned too many rows. Narrow the query and try again.");
       await button("Close", dialog).click();
       await language("Display language", "zh", "Settings", "关闭");
-      await button("lookup v1", page.locator(".sk-composer")).click();
+      await page.locator(".sk-head").getByRole("button", { name: /^\d+ 个来源$/ }).click();
+      await dialog.getByLabel("来源版本").selectOption("source:lookup:v1");
       await fillQuery("retry_case", "只读 SQL", "快照名称");
       await button("执行并保存", dialog).click();
       await dialog.getByText(/快照目标已存在/).waitFor();
       await checkBindings("zh", "只读 SQL", "快照名称", /绑定参数/, "执行并保存",
         "绑定参数须为数组或对象", "参数支持 null、文本、有符号 64 位整数和有限实数");
+      await checkRowLimit("zh", "来源版本", "只读 SQL", "快照名称", "执行并保存",
+        "查询结果超过行数上限，请缩小读取范围");
       await button("关闭", dialog).click();
       await language("界面语言", "en", "设置", "Close");
       report.F11 = { sameConflict: ["en", "zh"], scalarBinding: ["en", "zh"], nestedBinding: ["en", "zh"],
-        validArray: ["en", "zh"] };
+        validArray: ["en", "zh"], rowLimit: { locales: ["en", "zh"], rejectedRows: 10001, limitedRows: [[1]] } };
 
       await page.locator(".sk-head").getByRole("button", { name: /^\d+ sources$/ }).click();
       await version.selectOption("source:rows:v1");
@@ -463,6 +488,58 @@ async function main() {
     } finally {
       page.off("response", watchRecovery);
       fs.renameSync(withheld, artifact);
+    }
+
+    const csv = button("CSV", file);
+    const beforeCsv = workCounts();
+    assert(await csv.isEnabled());
+    const downloading = page.waitForEvent("download");
+    await csv.click();
+    const download = await downloading;
+    const csvRows = fs.readFileSync(await download.path(), "utf8").replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+    assert.equal(csvRows.length, 73);
+    assert.equal(csvRows[0], "day,count,revenue");
+    assert.equal(csvRows.at(-1), "D072,22,440");
+    const exportRef = await file.locator("[data-result]").getAttribute("data-result");
+    const exportDb = new DatabaseSync(path.join(root, "data/kratos.db"), { readOnly: true, timeout: 5000 });
+    let csvDigest;
+    try {
+      const { meta } = exportDb.prepare("SELECT meta FROM results WHERE result_id=?").get(exportRef);
+      csvDigest = JSON.parse(meta).formats.csv.sha256;
+    } finally { exportDb.close(); }
+    assert.match(csvDigest, /^[a-f0-9]{64}$/);
+    const csvPath = path.join(root, "data", "artifacts", csvDigest.slice(0, 2), csvDigest);
+    const withheldCsv = path.join(root, "withheld-csv");
+    const label = "原始明细 · CSV";
+    const missingCsvEn = "This file is currently unavailable for download.";
+    const missingCsvZh = "所求文件当前不可下载。";
+    fs.renameSync(csvPath, withheldCsv);
+    try {
+      const opened = page.waitForResponse(response => new URL(response.url()).pathname ===
+        `/api/sessions/${setup.mixed}/answers/${setup.only_file}`);
+      await page.reload();
+      const response = await opened;
+      assert.equal(response.status(), 200);
+      const view = await response.json();
+      assert.equal(view.delivery, "none");
+      assert(view.items.some(item => item.kind === "file" && item.format === "csv" &&
+        item.state === "missing" && item.label === label));
+      assert.equal(view.product_views[0].files[0].status, "missing");
+      assert(Object.values(view.note_codes).some(note => note.code === "result_file_unavailable" && note.label === label));
+      await file.getByText(`${label} · ${missingCsvEn}`, { exact: true }).waitFor();
+      assert.equal(await csv.getAttribute("title"), missingCsvEn);
+      assert(await csv.isDisabled());
+
+      await language("Display language", "zh", "Settings", "关闭");
+      await file.getByText(`${label} · ${missingCsvZh}`, { exact: true }).waitFor();
+      assert.equal(await csv.getAttribute("title"), missingCsvZh);
+      assert(await csv.isDisabled());
+      await language("界面语言", "en", "设置", "Close");
+      await file.getByText(`${label} · ${missingCsvEn}`, { exact: true }).waitFor();
+      assert.deepEqual(workCounts(), beforeCsv);
+      report.F11.missingCsv = { locales: ["en", "zh"], downloadRows: 72, label, delivery: view.delivery, newWork: 0 };
+    } finally {
+      fs.renameSync(withheldCsv, csvPath);
     }
 
     const empty = await serve(path.join(root, "empty"), true);

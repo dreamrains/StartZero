@@ -120,9 +120,9 @@ def read(data, sql, parameters, max_rows, timeout, stopped, dispatched):
                 if stopped() or monotonic() >= deadline:
                     raise Unavailable("查询已停止或超时")
                 dispatched()
-                cursor = conn.execute(sql, parameters)
-                labels = [field[0] for field in cursor.description]
-                rows, column_types = _rows(cursor, max_rows, len(labels))
+                with closing(conn.execute(sql, parameters)) as cursor:
+                    labels = [field[0] for field in cursor.description]
+                    rows, column_types = _rows(cursor, max_rows, len(labels))
                 if stopped() or monotonic() >= deadline:
                     raise Unavailable("查询已停止或超时")
     except sqlite3.DatabaseError as error:
@@ -143,11 +143,11 @@ def _rows(cursor, max_rows, width):
     byte_count = 0
     for record in cursor:
         if len(rows) >= max_rows:
-            raise Unavailable("查询结果超过行数上限，请缩小读取范围")
+            raise Unavailable("查询结果超过行数上限，请缩小读取范围", reason="sqlite_row_limit")
         row = [_cell(value) for value in record]
         byte_count += len(encode(row)) + 1
         if byte_count > MAX_BYTES:
-            raise Unavailable("查询结果超过字节上限，请缩小读取范围")
+            raise Unavailable("查询结果超过字节上限，请缩小读取范围", reason="sqlite_byte_limit")
         for observed, value in zip(types, record, strict=True):
             observed.add(_TYPES[type(value)])
         rows.append(row)

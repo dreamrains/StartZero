@@ -75,12 +75,13 @@ export type Product = {
   };
   files: { format: string; status: string; reason?: string; filename?: string }[];
 };
+export type AnswerNoteCode = string | { code: "result_file_unavailable"; label: string };
 export type Answer = {
   answer_id: string; body: string; status: string; delivery: string; redacted: boolean;
   review: { state: string };
   blocks: { id: string; refs: string[]; text: string }[];
   notes: string[];
-  note_codes?: Record<number, string>;
+  note_codes?: Record<number, AnswerNoteCode>;
   items: { id: string; kind: string; label: string; state: string; ref?: string; block?: string; reason?: string }[];
   product_views: Product[];
   citations: Record<string, string>;
@@ -107,6 +108,10 @@ export function errorText(error: unknown, t: (zh: string, en: string) => string)
       case "sqlite_statement": return t("查询须为单条 SELECT 或 WITH，长度上限 65536 字符",
         "Enter one SELECT or WITH statement of at most 65,536 characters.");
       case "sqlite_parameters_size": return t("绑定参数超过 65536 字节", "Bound parameters exceed 65,536 bytes.");
+      case "sqlite_row_limit": return t("查询结果超过行数上限，请缩小读取范围",
+        "The query returned too many rows. Narrow the query and try again.");
+      case "sqlite_byte_limit": return t("查询结果超过字节上限，请缩小读取范围",
+        "The query result exceeds the size limit. Narrow the query and try again.");
       case "sqlite_query_unicode": return t("查询和绑定参数须为有效 Unicode", "The query and bound parameters must be valid Unicode.");
       case "sqlite_snapshot_name": return t("快照名称须为 1—128 个字符，且不含路径或引用分隔符",
         "Use a snapshot name of 1 to 128 characters without path or reference separators.");
