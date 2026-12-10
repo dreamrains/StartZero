@@ -8,8 +8,8 @@ if not exist "%~dp0.venv\Scripts\python.exe" (
 )
 
 if exist "%~dp0.env" (
-    "%~dp0.venv\Scripts\python.exe" -m data_kratos --env-file "%~dp0.env" serve --open-browser %*
+    "%~dp0.venv\Scripts\python.exe" -m data_kratos --install-root "%~dp0." --env-file "%~dp0.env" serve --open-browser %*
 ) else (
-    "%~dp0.venv\Scripts\python.exe" -m data_kratos serve --open-browser %*
+    "%~dp0.venv\Scripts\python.exe" -m data_kratos --install-root "%~dp0." serve --open-browser %*
 )
 exit /b %errorlevel%

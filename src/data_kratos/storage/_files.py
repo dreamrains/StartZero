@@ -50,8 +50,8 @@ def migrate_source_files(store) -> None:
 
 
 _VERSION = (
-    "SELECT v.*, EXISTS(SELECT 1 FROM source_files b JOIN source_authorization a ON a.source_id = b.source_id"
-    " WHERE b.file_version_id = v.file_version_id) AS revoked FROM file_versions v")
+    "SELECT v.*, EXISTS(SELECT 1 FROM effective_file_revocations a"
+    " WHERE a.file_version_id = v.file_version_id) AS revoked FROM file_versions v")
 
 
 def _version(row) -> dict:
@@ -83,8 +83,9 @@ def snapshot_session_files(store, session_id: str) -> tuple[str, list[dict]]:
             raise Unavailable("会话不存在")
         captured_at = _engine.now()
         rows = conn.execute(
-            "SELECT 'source' AS kind, source_id AS identity, filename AS display_name FROM sources"
-            " WHERE session_id = ? AND lower(filename) NOT LIKE '%.xlsx'"
+            "SELECT 'source' AS kind, s.source_id AS identity, s.filename AS display_name FROM sources s"
+            " LEFT JOIN source_files b ON s.source_id=b.source_id LEFT JOIN file_versions v USING(file_version_id)"
+            " WHERE s.session_id = ? AND lower(s.filename) NOT LIKE '%.xlsx' AND coalesce(v.format,'') <> 'sqlite'"
             " UNION ALL SELECT 'result', result_id, name FROM results WHERE session_id = ?",
             [session_id, session_id]).fetchall()
     return captured_at, [dict(row) for row in rows]

@@ -1,0 +1,436 @@
+{
+  "baseline": {
+    "A": {
+      "denominator": 13,
+      "named_standard_hits": 4,
+      "python_first_on_covered": 8,
+      "slope_full": 1,
+      "deliveries": {
+        "full": 12,
+        "partial": 1
+      },
+      "meters": {
+        "calls": 58,
+        "metered": 58,
+        "input": 170178,
+        "output": 12891,
+        "peak": 4029,
+        "cache": 3008,
+        "review": 12
+      },
+      "sum_turn_seconds": 399.94,
+      "cases": [
+        {
+          "name": "live/01-group-A-network-restored",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "aggregate.groups@1"
+          ],
+          "executed": [
+            "aggregate.groups@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/02-group-spoken-A",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "aggregate.groups@1"
+          ],
+          "executed": [
+            "aggregate.groups@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/03-group-en-A",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "aggregate.groups@1"
+          ],
+          "executed": [
+            "aggregate.groups@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/04-drop-A",
+          "targets": 1,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/05-product-A",
+          "targets": 1,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/06-top-A",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "rank.top@1"
+          ],
+          "executed": [
+            "rank.top@1"
+          ],
+          "delivery": "partial"
+        },
+        {
+          "name": "live/07-filter-group-A",
+          "targets": 2,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python",
+            "python"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/08-diagnose-A",
+          "targets": 1,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "profile.table@1"
+          ],
+          "executed": [
+            "profile.table@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/09-convert-A",
+          "targets": 1,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python",
+            "python"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/10-slope-A",
+          "targets": 0,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/11-concept-A",
+          "targets": 0,
+          "named_standard_hits": 0,
+          "first_proposed": [],
+          "executed": [],
+          "delivery": "full"
+        },
+        {
+          "name": "live/12-drop-A",
+          "targets": 1,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/13-filter-group-A",
+          "targets": 2,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python",
+            "python"
+          ],
+          "delivery": "full"
+        }
+      ]
+    },
+    "B": {
+      "denominator": 13,
+      "named_standard_hits": 9,
+      "python_first_on_covered": 4,
+      "slope_full": 1,
+      "deliveries": {
+        "full": 10,
+        "partial": 2,
+        "none": 1
+      },
+      "meters": {
+        "calls": 59,
+        "metered": 59,
+        "input": 184517,
+        "output": 15871,
+        "peak": 6642,
+        "cache": 23424,
+        "review": 11
+      },
+      "sum_turn_seconds": 410.85,
+      "cases": [
+        {
+          "name": "live/01-group-B",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "aggregate.groups@1"
+          ],
+          "executed": [
+            "aggregate.groups@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/02-group-spoken-B",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "aggregate.groups@1"
+          ],
+          "executed": [
+            "aggregate.groups@1",
+            "aggregate.groups@1"
+          ],
+          "delivery": "partial"
+        },
+        {
+          "name": "live/03-group-en-B",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "aggregate.groups@1"
+          ],
+          "executed": [
+            "aggregate.groups@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/04-drop-B",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "clean.missing@1"
+          ],
+          "executed": [
+            "clean.missing@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/05-product-B",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "derive.columns@1"
+          ],
+          "executed": [
+            "derive.columns@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/06-top-B",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "rank.top@1"
+          ],
+          "executed": [
+            "rank.top@1"
+          ],
+          "delivery": "partial"
+        },
+        {
+          "name": "live/07-filter-group-B",
+          "targets": 2,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python",
+            "python"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/08-diagnose-B",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "diagnose.types@1"
+          ],
+          "executed": [
+            "diagnose.types@1"
+          ],
+          "delivery": "none"
+        },
+        {
+          "name": "live/09-convert-B",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "convert.types@1"
+          ],
+          "executed": [
+            "convert.types@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/10-slope-B",
+          "targets": 0,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/11-concept-B",
+          "targets": 0,
+          "named_standard_hits": 0,
+          "first_proposed": [],
+          "executed": [],
+          "delivery": "full"
+        },
+        {
+          "name": "live/12-drop-B",
+          "targets": 1,
+          "named_standard_hits": 1,
+          "first_proposed": [
+            "clean.missing@1"
+          ],
+          "executed": [
+            "clean.missing@1"
+          ],
+          "delivery": "full"
+        },
+        {
+          "name": "live/13-filter-group-B",
+          "targets": 2,
+          "named_standard_hits": 0,
+          "first_proposed": [
+            "python"
+          ],
+          "executed": [
+            "python",
+            "python"
+          ],
+          "delivery": "full"
+        }
+      ]
+    }
+  },
+  "paired_controls": [
+    {
+      "A": "2fc91d89f497abe88acb09481ec4caf2b6d302f6211e671d08a1dc1be5f6208b",
+      "B": "43b9ca621f2886bcb4c1c8eca2681d036c3ebebe797c59859f84a382b3e30efe",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "4381822bfa45ac24af1117a7f18931e0ca1f17172094c403da35ad03149fc3e3",
+      "B": "f786b5775c23eee6fe7ab41f305a7746d2040dd8919800b02e41557a83b2df82",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "c360eedec5d9768da0c93f36fad94d0f70b0bf60e7df9dca2324a9af2995bfd0",
+      "B": "475e6ec313a181293e52b37a3dd6635656e6271dd415961976a1f2d08c53e043",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "3286743123017e335482cab0ef5e02519f33bc2bbd1c804b85cf7bb6102d12db",
+      "B": "ee761c50794ed5ab575db45160f2244d650e3b05b654c0539f5bbcaa3abaaeac",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "4210018e80d29934f8af0bc9ebb7f6957f645a03732b332353695722823a235f",
+      "B": "93b62297ca8db154d5dabf40cb9b9839d313bb77445958ca9189187adcb289c1",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "0bccc3525e9d60c54b4df1ec457616d93a0612ab1b38cb78e248bd10c0a89aa1",
+      "B": "15daee5a6a38b2007ddd7b52a396cfc6d800bd852b1c2597ee35e3b2d81457d3",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "930f5431ef30dd8537d128e6c2fcd6233951b8f8b7ead6a190bab43df0b37837",
+      "B": "4e0d026d97244297acce90adb9de704b5bbf7642d44a87961999896fe26ba24c",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "249b0875b96eabf2ea6c25e70a624908b2f060732685e2c762e853c219c032ff",
+      "B": "46a04cf639a751bf44a33a052f49fc8f46669f92f07e311ea965713248717f90",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "413f852e64834f7edc6ce22d2ebe24474b67866899e1c7cff3b8afdee58d3513",
+      "B": "41f6763d28bd7b154ee60ecee2167d0d52af342273d8362d24121df209a73600",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "af728e73e803233cbde8d3373b49f70d109fbfe8114456d357f8e5a23e735fa7",
+      "B": "7991e57977eb83e2cebeb5c193d7a8b6b2dd470a59b381cdefe0d51a8f0653d8",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "2601a4eae71efc41e08ac97869740dda07db9df929cfe79059fecac52b19a732",
+      "B": "00f2d56451291c71a142dd626d1d478fed3791c37bd854c80a2c65b982077343",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "3286743123017e335482cab0ef5e02519f33bc2bbd1c804b85cf7bb6102d12db",
+      "B": "ee761c50794ed5ab575db45160f2244d650e3b05b654c0539f5bbcaa3abaaeac",
+      "same_messages_and_other_tools": true
+    },
+    {
+      "A": "930f5431ef30dd8537d128e6c2fcd6233951b8f8b7ead6a190bab43df0b37837",
+      "B": "4e0d026d97244297acce90adb9de704b5bbf7642d44a87961999896fe26ba24c",
+      "same_messages_and_other_tools": true
+    }
+  ],
+  "all_incremental_model_calls": {
+    "calls": 402,
+    "metered": 400,
+    "input": 1149309,
+    "output": 140570,
+    "peak": 8074,
+    "cache": 126592,
+    "review": 73
+  },
+  "trace_sha256": "716cce8fd66ebb568980678aaa3d7cb4f0a296b150ddb1bbb8c2377ae3f0a695"
+}

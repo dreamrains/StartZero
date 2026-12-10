@@ -7,19 +7,22 @@ from __future__ import annotations
 
 from datetime import datetime
 from hashlib import sha256
+from platform import platform, python_version
 
-from data_kratos.analysis import _methods, _python, _types, _worker
+from data_kratos.analysis import _join, _methods, _multi, _python, _types, _worker
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import encode
-from data_kratos.contracts.errors import Invalid
+from data_kratos.contracts.errors import Invalid, KratosError
 from data_kratos.contracts.ids import new_id, result_ref
-from data_kratos.evidence.write_api import register_export, register_result
+from data_kratos.evidence.write_api import check_table_target, register_export, register_result
 
 __all__ = ["catalog", "signature", "search_methods", "execute", "modes", "cancel_execution", "python_available",
-           "python_note", "PYTHON_ID"]
+           "python_note", "PYTHON_ID", "MULTI_ID", "MULTI_MAX_INPUTS"]
 
 PREVIEW_ROWS = 10
 PYTHON_ID = _python.CONTRACT_ID
+MULTI_ID = _multi.ID
+MULTI_MAX_INPUTS = _multi.MAX_INPUTS
 
 
 def catalog(*, include_all: bool = False) -> list[dict]:
@@ -73,10 +76,14 @@ def execute(app, context: dict, args: dict, bound: list[dict], cancelled=None, c
         return _run_export(app, context, args, bound, clock)
     if "formats" in args:
         raise Invalid("formats 只用于 export 模式", ["formats"])
+    if mode == "method" and args.get("method") == MULTI_ID:
+        return _run_multi(app, context, args, bound, cancelled, clock)
     frames = {item["name"]: item["frame"] if "frame" in item else _frame(item["table"]) for item in bound}
     if mode == "method":
         if not bound:
             raise Invalid("方法调用至少需要一个输入", ["inputs"])
+        if args.get("method") == _join.ID:
+            return _run_join(app, context, args, bound, frames, clock)
         return _run_method(app, context, args, bound, frames, clock)
     if mode == "python":
         if not python_available():
@@ -105,7 +112,7 @@ def _run_export(app, context, args, bound, clock):
         table["rows"] = [[_types.preview_value(value) for value in row] for row in rows]
     spec = {"ref": item["ref"], "formats": list(dict.fromkeys(formats))}
     execution = _execution(context, "export", spec, bound, now())
-    execution.update(finished_at=now(), receipt={"parent_ref": item["ref"],
+    execution.update(finished_at=now(), receipt={**execution["receipt"], "parent_ref": item["ref"],
                                                 "rows": len(table["rows"]), "columns": table["columns"]})
     return register_export(app.store, execution, table, table.get("title") or item["name"], item["ref"],
                            depends=_sources(bound), parents=_consumed(bound), clock=clock)
@@ -120,7 +127,12 @@ def _execution(context: dict, mode: str, spec: dict, bound: list[dict], started_
     return {"execution_id": new_id("execution"), **context, "mode": mode, "spec": spec,
             "inputs": [{key: item[key] for key in INPUT_KEYS if key in item} for item in bound],
             "status": "running", "started_at": started_at, "finished_at": started_at,
-            "receipt": {}, "error": None}
+            "receipt": {"environment": _environment()}, "error": None}
+
+
+def _environment():
+    return {"python": python_version(), "platform": platform(), "pandas": _worker.pd.__version__,
+            "numpy": _worker.np.__version__}
 
 
 def _frame(table: dict):
@@ -157,7 +169,7 @@ def _consumed(bound: list[dict]) -> list[str]:
     return [item["result_id"] for item in bound if item.get("result_id")]
 
 
-def _run_method(app, context: dict, args: dict, bound: list[dict], frames: dict, clock=None) -> dict:
+def _run_method(app, context: dict, args: dict, bound: list[dict], frames: dict, clock=None, *, subject=None) -> dict:
     method_id = args.get("method")
     if method_id == _python.CONTRACT_ID:
         raise Invalid(f"{_python.CONTRACT_ID} 是运行环境说明，不是方法；自由计算用 mode=\"python\"", ["mode"])
@@ -178,18 +190,113 @@ def _run_method(app, context: dict, args: dict, bound: list[dict], frames: dict,
         adopted = next(item for item in bound if item["name"] == name)
         result = method.run(params, frames[name], adopted)
         members = _method_members(result, bound)
+        if subject:
+            for member in members:
+                member["meta"]["title"] = f"{subject} · {member['meta']['title']}"
     except Exception as error:  # 已执行但失败：记录实际范围，不造成功证据
         execution.update(status="failed", finished_at=now(),
                          error={"type": type(error).__name__, "message": str(error)[:300]})
         return register_result(app.store, execution, [], clock=clock)
     execution.update(status="completed", finished_at=now(), receipt={
+        **execution["receipt"],
         "method": method.id, "params": spec["args"], "runtime": "in-process",
         "sample": result.sample, "limits": result.stats["limits"],
         **({"effects": result.effects} if result.effects is not None else {})})
     return register_result(app.store, execution, members, clock=clock)
 
 
-def _method_members(result, bound: list[dict]) -> list[dict]:
+def _run_multi(app, context, args, bound, cancelled, clock):
+    method = _methods.get(MULTI_ID)
+    params = args.get("args")
+    if not isinstance(params, dict) or "code" in args or "timeout" in args:
+        raise Invalid("多源方法按版本签名使用 inputs 和 args", ["args"])
+    by_name = {item["name"]: item for item in bound}
+    if not 1 <= len(by_name) <= MULTI_MAX_INPUTS or (params.get("operation") == "joint" and len(by_name) < 2):
+        raise Invalid("独立分析须有 1—16 个来源，联合分析须有 2—16 个来源", ["inputs"])
+    entries = method.validate(params, by_name)
+    failures = {name: item["binding_error"] for name, item in by_name.items() if "binding_error" in item}
+    if params["operation"] == "independent":
+        return _run_independent(app, context, method.id, by_name, entries, failures, cancelled, clock)
+    if failures:
+        return {"mode": "method", "method": method.id, "status": "failed", "results": [],
+                "failed": list(failures.values())}
+    if cancelled and cancelled():
+        return {"mode": "method", "method": method.id, "status": "failed", "results": []}
+    frames = {name: item["frame"] if "frame" in item else _frame(item["table"]) for name, item in by_name.items()}
+    execution = _execution(context, "method", {"method": method.id, "args": params}, bound, now())
+    frame, coverage = method.run(entries, params["combine"], by_name, frames)
+    limits = coverage["limits"]
+    goal = {"sum": "全部声明源的自然日总额", "difference": "两源自然日差值"}.get(params["combine"])
+    findings = [{"name": goal, "message": "；".join(limits)}] if goal and limits else []
+    scope = f"按自然日对齐 {len(entries)} 个源，窗口并集 {len(frame)} 日，空格表示未观测。"
+    if "combined" not in frame.columns:
+        title = "逐源自然日并列表"
+        if findings:
+            scope += f"未交付所求{goal}。{findings[0]['message']}。"
+    else:
+        title = goal
+    result = _methods.MethodResult("daily_alignment", title, scope, coverage, coverage, frame)
+    execution.update(status="partial" if findings else "completed", finished_at=now(),
+                     receipt={**execution["receipt"], "method": method.id, "params": params, "runtime": "in-process",
+                              "sample": coverage, "limits": limits, "failed_members": findings})
+    return register_result(app.store, execution, _method_members(result, bound), clock=clock)
+
+
+def _run_join(app, context, args, bound, frames, clock):
+    method = _methods.get(_join.ID)
+    if not isinstance(args.get("args"), dict) or any(key in args for key in ("code", "timeout")):
+        raise Invalid("连接须按方法签名提供 args", ["args"])
+    params = method.validate(args["args"], frames)
+    name, replace = params.get("save_as"), params.get("replace_ref")
+    check_table_target(app.store, context["session_id"], name, replace)
+    execution = _execution(context, "method", {"method": method.id, "args": params}, bound, now())
+    table, sample, effects = method.run(params, frames, bound)
+    scope = (f"{params['how']} 连接，左侧 {sample['left']['input_rows']} 行，右侧 {sample['right']['input_rows']} 行，"
+             f"输出 {sample['output_rows']} 行，其中匹配 {sample['matched_rows']}、"
+             f"左独有 {sample['left_only_rows']}、右独有 {sample['right_only_rows']}。")
+    result = _methods.MethodResult("joined", name or "两表连接结果", scope, sample, sample, table, effects)
+    execution.update(status="completed", finished_at=now(),
+                     receipt={**execution["receipt"], "method": method.id, "params": params, "runtime": "in-process", "sample": sample,
+                              "effects": effects, "limits": sample["limits"]})
+    members = _method_members(result, bound, formats=params["formats"])
+    return register_result(app.store, execution, members, clock=clock,
+                           table_save={"name": name, "replace_ref": replace})
+
+
+def _run_independent(app, context, method_id, bound, entries, failures, cancelled, clock):
+    results, receipts, registered = [], [], {}
+    for entry in entries:
+        name = entry["input"]
+        item = bound[name]
+        if name in failures:
+            continue
+        if cancelled and cancelled():
+            failures[name] = {"name": name, "ref": item["ref"], "message": "当前尝试已停止或到达时限"}
+            continue
+        method, params = entry["method"], entry["args"]
+        try:
+            if not isinstance(method, str) or method == method_id or not isinstance(params, dict):
+                raise Invalid("逐源操作须使用已登记的单表方法及参数对象", ["args", "operations"])
+            frame = item["frame"] if "frame" in item else _frame(item["table"])
+            packet = _run_method(app, context, {"method": method, "args": {**params, "input": name}},
+                                 [item], {name: frame}, clock, subject=item["ref"])
+            receipts.append({"name": name, "ref": item["ref"], "method": method,
+                             "execution_id": packet["execution_id"], "status": packet["status"]})
+            if packet.get("error"):
+                failures[name] = {"name": name, "ref": item["ref"], "message": packet["error"]["message"]}
+            for result in packet["results"]:
+                results.append({**result, "input_ref": item["ref"], "input": name})
+                registered[result["ref"]] = packet["registered_at"]
+        except KratosError as error:
+            failures[name] = {"name": name, "ref": item["ref"], "message": str(error)}
+        except Exception as error:
+            failures[name] = {"name": name, "ref": item["ref"], "message": f"结果未能登记（{type(error).__name__}）"}
+    return {"mode": "method", "method": method_id, "status": ("partial" if results else "failed") if failures else "completed",
+            "results": results, "failed": list(failures.values()), "executions": receipts, "result_registered_at": registered,
+            **({"execution_id": receipts[0]["execution_id"]} if receipts else {})}
+
+
+def _method_members(result, bound: list[dict], *, formats=None) -> list[dict]:
     lineage = {"depends": _sources(bound), "parents": _consumed(bound)}
     summary = {"name": result.name, "kind": "summary", "data": encode({**result.stats,
                **({"effects": result.effects} if result.effects is not None else {})}), **lineage,
@@ -201,9 +308,11 @@ def _method_members(result, bound: list[dict]) -> list[dict]:
     columns, rows = _worker.jsonable(result.table)
     rows = [[_types.preview_value(cell) for cell in row] for row in rows]
     meta = {"columns": columns, "row_count": len(rows), "scope": result.scope,
-            "title": result.title, "download": ["csv"]}
+            "title": result.title, "download": formats or ["csv"]}
     attrs = {key: result.table.attrs[key] for key in ("column_types", "column_units", "window")
              if key in result.table.attrs}
+    if attrs.get("column_units"):
+        meta["column_units"] = attrs["column_units"]
     table = {**meta, **attrs, "rows": rows}
     return [{"name": result.name, "kind": "table", "data": encode(table), **lineage,
              "meta": {**meta, "preview": rows[:PREVIEW_ROWS]}}, summary]
@@ -227,7 +336,7 @@ def _run_python(app, context: dict, args: dict, bound: list[dict], frames: dict,
         _python.unregister(execution["execution_id"])
     execution["finished_at"] = now()
     result = outcome.get("result")
-    receipt = {key: outcome.get(key) for key in ("pid", "exit_code", "duration_ms", "process_closed")}
+    receipt = {**execution["receipt"], **{key: outcome.get(key) for key in ("pid", "exit_code", "duration_ms", "process_closed")}}
     receipt.update(runtime="local-python", timeout_seconds=timeout, code_sha256=digest,
                    stderr_tail=outcome.get("stderr_tail", ""))
     execution["receipt"] = receipt

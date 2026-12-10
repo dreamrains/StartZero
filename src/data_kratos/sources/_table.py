@@ -11,10 +11,11 @@ import pandas as pd
 
 from data_kratos.contracts.errors import Invalid
 from data_kratos.contracts.numbers import MAX_SAFE_INTEGER, ambiguous_number
-from data_kratos.sources import _json, _xlsx
+from data_kratos.sources import _json, _sqlite, _xlsx
 
 PREVIEW_MIN, PREVIEW_MAX, PREVIEW_DEFAULT = 1, 50, 10
-PARSERS = {"csv": "delimited@5", "tsv": "delimited@5", "xlsx": "xlsx@1", "json": "json@1", "jsonl": "jsonl@1"}
+PARSERS = {"csv": "delimited@5", "tsv": "delimited@5", "xlsx": "xlsx@1", "json": "json@1", "jsonl": "jsonl@1",
+           "sqlite": _sqlite.DATABASE_PARSER}
 ENCODINGS = {"utf-8": "utf-8-sig", "gb18030": "gb18030"}
 DELIMITERS = {"comma": ",", "tab": "\t", "semicolon": ";"}
 DEFAULT_DELIMITER = {"csv": "comma", "tsv": "tab"}
@@ -24,12 +25,12 @@ INTEGER = re.compile(r"[+-]?[0-9]+")
 def import_parser(fmt: str, encoding: str | None = None, delimiter: str | None = None) -> str:
     if fmt not in DEFAULT_DELIMITER:
         if encoding is not None or delimiter is not None:
-            raise Invalid("编码和分隔符设置适用于 CSV、TSV 和 TXT", ["filename"])
+            raise Invalid("编码和分隔符设置适用于 CSV、TSV 和 TXT", ["filename"], reason="import_text_settings")
         return PARSERS[fmt]
     if encoding is not None and encoding not in ENCODINGS:
-        raise Invalid("编码须为 UTF-8 或 GB18030", ["encoding"])
+        raise Invalid("编码须为 UTF-8 或 GB18030", ["encoding"], reason="import_encoding")
     if delimiter is not None and delimiter not in DELIMITERS:
-        raise Invalid("分隔符须为逗号、制表符或分号", ["delimiter"])
+        raise Invalid("分隔符须为逗号、制表符或分号", ["delimiter"], reason="import_delimiter")
     return f"{PARSERS[fmt]}:{encoding or 'utf-8'}:{delimiter or 'extension'}"
 
 
@@ -40,8 +41,11 @@ def declared_encoding(parser: str | None) -> str | None:
 def file_format(filename: str) -> str:
     suffix = Path(filename).suffix.lower()
     fmt = "csv" if suffix == ".txt" else suffix[1:]
+    if fmt in {"sqlite3", "db"}:
+        return "sqlite"
     if fmt not in PARSERS:
-        raise Invalid(f"只支持 CSV、TSV、Excel .xlsx、JSON 和 JSONL，收到 {suffix or '无扩展名'}", ["filename"])
+        raise Invalid(f"只支持 CSV、TSV、TXT、Excel .xlsx、JSON、JSONL 和 SQLite，收到 {suffix or '无扩展名'}",
+                      ["filename"], reason="import_format", message_args={"suffix": suffix})
     return fmt
 
 
@@ -51,12 +55,16 @@ def worksheets(data: bytes, filename: str) -> list[str]:
 
 def parse_table(data: bytes, filename: str, worksheet: str | None = None,
                 parser: str | None = None) -> tuple[pd.DataFrame, dict]:
+    if parser == _sqlite.SNAPSHOT_PARSER:
+        return _sqlite.parse_snapshot(data)
     fmt = file_format(filename)
+    if fmt == "sqlite":
+        raise Invalid("SQLite 数据库须先执行只读查询，使用保存的快照作为表", ["ref"])
     if fmt == "xlsx":
         if worksheet is None:
             names = _xlsx.worksheets(data)
             if len(names) != 1:
-                raise Invalid("请选择工作表", ["worksheet"])
+                raise Invalid("请选择工作表", ["worksheet"], reason="import_choose_sheet")
             worksheet = names[0]
         return _xlsx.read(data, worksheet)
     if fmt in ("json", "jsonl"):
@@ -67,11 +75,12 @@ def parse_table(data: bytes, filename: str, worksheet: str | None = None,
     version, encoding, setting = parser.split(":")
     delimiter = DEFAULT_DELIMITER[fmt] if setting == "extension" else setting
     if data.startswith(b"\xef\xbb\xbf") and encoding != "utf-8":
-        raise Invalid("文件的 UTF-8 BOM 与所选编码不一致", ["encoding"])
+        raise Invalid("文件的 UTF-8 BOM 与所选编码不一致", ["encoding"], reason="import_bom")
     try:
         text = data.decode(ENCODINGS[encoding])
     except UnicodeDecodeError as error:
-        raise Invalid(f"文件无法按所选 {encoding.upper()} 解码，请核对原件编码后重试", ["encoding"]) from error
+        raise Invalid(f"文件无法按所选 {encoding.upper()} 解码，请核对原件编码后重试", ["encoding"],
+                      reason="import_decode", message_args={"encoding": encoding.upper()}) from error
     frame = _load_text(text, delimiter, preserve_codes=True, preserve_literals=version in ("delimited@4", "delimited@5"),
                        exact_integers=version == "delimited@5")
     if setting == "extension":
@@ -95,7 +104,7 @@ def _legacy_text(data: bytes) -> str:
         try:
             return data.decode("gb18030")
         except UnicodeDecodeError as error:
-            raise Invalid("文件不是 UTF-8 或 GB18030 文本") from error
+            raise Invalid("文件不是 UTF-8 或 GB18030 文本", reason="import_legacy_encoding") from error
 
 
 def _load_text(text: str, delimiter: str, *, preserve_codes: bool, preserve_literals: bool = False,
@@ -125,11 +134,15 @@ def _load_text(text: str, delimiter: str, *, preserve_codes: bool, preserve_lite
         raise
     except pd.errors.ParserError as error:
         label = "TSV" if delimiter == "tab" else "CSV"
-        raise Invalid(f"无法按所选分隔符解析 {label} 表格（{str(error).strip()}）", ["filename"]) from error
+        diagnostic = str(error).strip()
+        raise Invalid(f"无法按所选分隔符解析 {label} 表格（{diagnostic}）", ["filename"],
+                      reason="import_delimited_parse", message_args={"format": label, "diagnostic": diagnostic}) from error
     except Exception as error:
-        raise Invalid(f"无法解析为表格：{type(error).__name__}") from error
+        diagnostic = type(error).__name__
+        raise Invalid(f"无法解析为表格：{diagnostic}", reason="import_table_parse",
+                      message_args={"diagnostic": diagnostic}) from error
     if frame.shape[1] == 0:
-        raise Invalid("文件没有可识别的列")
+        raise Invalid("文件没有可识别的列", reason="import_no_columns")
     return frame
 
 
@@ -170,9 +183,12 @@ def _check_alternate_layouts(text, delimiter, width):
     for name, separator in DELIMITERS.items():
         if name != delimiter and (alternate := _rectangular_width(text, separator)):
             raise Invalid(f"按扩展名用{delimiter}可读出 {width} 列，按 {name} 可读出 {alternate} 列，请明确选择分隔符",
-                          ["delimiter"])
+                          ["delimiter"], reason="import_delimiter_ambiguous",
+                          message_args={"delimiter": delimiter, "width": width, "alternate": name,
+                                        "alternate_width": alternate})
     if width == 1 and _rectangular_width(text, "|"):
-        raise Invalid("按扩展名只读出一列，另有竖线分隔布局，请核对文件的分隔符", ["delimiter"])
+        raise Invalid("文件疑似使用竖线分隔，请另存为逗号、制表符或分号分隔的文件后重试", ["delimiter"],
+                      reason="import_pipe_layout")
 
 
 def _rectangular_width(text, separator):
@@ -210,7 +226,8 @@ def _check_single_column(text: str, delimiter: str) -> None:
                 if row and (len(row) > 1 or row[0].strip()))
         width = len(next(rows, []))
         if width > 1 and any(len(row) == width for row in rows):
-            raise Invalid("按扩展名只能读出一列，原件可能使用其他分隔符，请确认分隔符后重试", ["delimiter"])
+            raise Invalid("按扩展名只能读出一列，原件可能使用其他分隔符，请确认分隔符后重试", ["delimiter"],
+                          reason="import_delimiter_legacy")
 
 
 def _reject_implicit_index(text: str, separator: str) -> None:
@@ -222,11 +239,14 @@ def _reject_implicit_index(text: str, separator: str) -> None:
                 if width is None:
                     width = len(row)
                 elif len(row) > width:
-                    raise Invalid(f"第 {line} 行有 {len(row)} 列，表头只有 {width} 列", ["filename"])
+                    raise Invalid(f"第 {line} 行有 {len(row)} 列，表头只有 {width} 列", ["filename"],
+                                  reason="import_row_width", message_args={"line": line, "width": len(row),
+                                                                           "header_width": width})
             line = rows.line_num + 1
     except csv.Error as error:
-        raise Invalid(f"第 {line} 行无法按表头对齐（{error}）", ["filename"]) from error
-    raise Invalid("数据行字段与表头无法对齐", ["filename"])
+        raise Invalid(f"第 {line} 行无法按表头对齐（{error}）", ["filename"], reason="import_row_parse",
+                      message_args={"line": line, "diagnostic": str(error)}) from error
+    raise Invalid("数据行字段与表头无法对齐", ["filename"], reason="import_row_alignment")
 
 
 def column_summary(frame: pd.DataFrame, infer_values: bool = False) -> list[dict]:

@@ -67,19 +67,25 @@ def assess(config, messages: list[dict], tools: list[dict] | None, reasoning_eff
     另记实际拟发请求体的 UTF-8 字节数：它与 token 软目标分别比较，任一越过即触发收敛，不与 token 上限相加。
     """
     window = config.profile.context_tokens
-    count = count_input(config.profile.tokenizer, messages, tools, reasoning_effort)
-    body_bytes = _wire.build_body(
+    try:
+        count = count_input(config.profile.tokenizer, messages, tools, reasoning_effort)
+    except (OSError, Unavailable):
+        count = None
+    wire = _wire.build_body(
         messages, tools, model=config.model, max_tokens=max_tokens, reasoning_effort=reasoning_effort
-    )[1].body_bytes
+    )[1]
+    margin = window // MARGIN_RATIO if window else None
     report = {"input_tokens": count, "max_tokens": max_tokens, "context_tokens": window,
-              "soft_target": SOFT_TARGET, "bytes_target": BYTES_TARGET, "input_bytes": body_bytes,
-              "bytes_exceeded": body_bytes > BYTES_TARGET}
+              "count_source": "tokenizer" if count is not None else "unconfirmed",
+              "margin_tokens": margin, "max_input_tokens": config.max_input_tokens,
+              "soft_target": SOFT_TARGET, "bytes_target": BYTES_TARGET, "input_bytes": wire.body_bytes,
+              "input_sha256": wire.body_sha256, "bytes_exceeded": wire.body_bytes > BYTES_TARGET,
+              "soft_exceeded": count is not None and count > SOFT_TARGET}
     if not window or count is None:
         return {**report, "decision": "unconfirmed",
                 "reason": "缺少匹配的计数资产或模型窗口资料，无法确认容量"}
-    margin = window // MARGIN_RATIO
     limit = window - margin - max_tokens
     if config.max_input_tokens is not None:
         limit = min(limit, config.max_input_tokens)
     return {**report, "decision": "over" if count > limit else "ok", "limit": limit,
-            "soft_exceeded": count > SOFT_TARGET}
+            "near_limit": count > limit - max_tokens}

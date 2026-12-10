@@ -20,8 +20,9 @@ from data_kratos.read.api import pending_card, read_run, request_answer
 from data_kratos.runtime import api as runtime
 from data_kratos.runtime.api import (Budget, answer_confirmation, cancel_attempt, open_session, replace_source_version,
                                      request_state, resume_confirmation, revoke_source, submit_request, upload_source)
+from data_kratos.storage import _run as stored_runs
 from data_kratos.storage.api import (list_model_calls, read_attempt, read_card, read_events, read_history,
-                                     request_attempts)
+                                     request_attempts, session_run_lock)
 
 LEDGER = b"item,value\namount,120\ncoupon,20\nchannel_fee,15\n"
 LEDGER_V2 = b"item,value\namount,200\ncoupon,20\nchannel_fee,15\n"
@@ -179,6 +180,59 @@ def test_concurrent_identical_submissions_resume_once(app):
     assert (len(app.transport.sent), len(request_attempts(app.store, waiting["request_id"]))) == (4, 1)
 
 
+def test_reopens_accepted_confirmation_before_its_first_claim(app, monkeypatch):
+    session, waiting = waiting_for(app)
+    before = list_model_calls(app.store, session, request_id=waiting["request_id"])
+    with session_run_lock(app.store, session), monkeypatch.context() as stopped:
+        stopped.setattr(runtime, "_start_resume", lambda *args: None)
+        received = resume_confirmation(app, session, waiting["card_id"], BOTH)
+    assert received["state"] == "queued"
+    saved = read_attempt(app.store, waiting["attempt_id"])
+    assert saved["facts"]["resume_pending"] is True and saved["facts"]["resume"]["reply"] == {"answers": BOTH}
+    assert list_model_calls(app.store, session, request_id=waiting["request_id"]) == before
+    reopened = create_app(app.store.root, app.config_dir, transport=app.transport)
+    app.transport.steps[:] = [compute(), FINAL_85, lambda body: verdict("b1")]
+    recovered = read_attempt(reopened.store, waiting["attempt_id"])
+    assert recovered["facts"]["resume_pending"] is True
+    assert resume_confirmation(reopened, session, waiting["card_id"], BOTH)["attempt_id"] == waiting["attempt_id"]
+    with pytest.raises(Conflict):
+        resume_confirmation(reopened, session, waiting["card_id"], COUPON)
+    runtime.recover_pending_resumes(reopened)
+    runtime.recover_pending_resumes(reopened)
+    for _ in range(200):
+        if request_state(reopened, waiting["request_id"])["state"] == "committed":
+            break
+        time.sleep(.05)
+    assert net_value(reopened, session, waiting["request_id"]) == 85
+    calls = list_model_calls(reopened.store, session, request_id=waiting["request_id"])
+    assert [row["purpose"] for row in calls[len(before):]] == ["analysis", "analysis", "review"]
+    assert all(row["attempt_id"] == waiting["attempt_id"] for row in calls)
+
+
+def test_mixed_confirmation_preserves_both_choices_and_verbatim_text(app):
+    session = ledger(app)
+    questions = [
+        {**ASK["questions"][0], "kind": "multi"},
+        {"id": "scope", "kind": "text", "question": "本次的用途？", "impact": "决定展示说明", "options": []},
+    ]
+    app.transport.steps[:] = [lambda _: tool("mixed", "ask_user", subjects=ASK["subjects"], questions=questions)]
+    turn = submit_request(app, session, "先确认扣除项与汇总说明")
+    assert turn["state"] == "awaiting_confirmation"
+    reply = [{"id": "cost", "option_ids": ["both", "coupon"], "text": "  保留我的原话  "},
+             {"id": "scope", "text": "用作财务说明。"}]
+    bad = [{**reply[0], "option_ids": ["both", "both"]}, reply[1]]
+    with pytest.raises(Invalid):
+        answer_confirmation(app, session, turn["card_id"], bad)
+    assert read_card(app.store, turn["card_id"])["state"] == "pending"
+    app.transport.steps[:] = [compute(), FINAL_85, lambda _: verdict("b1")]
+    done = answer_confirmation(app, session, turn["card_id"], reply)
+    assert done["attempt_id"] == turn["attempt_id"] and done["state"] == "committed"
+    assert read_card(app.store, turn["card_id"])["reply"] == {"answers": reply}
+    content = app.transport.sent[1]["body"]["messages"][-1]["content"]
+    assert "option_id=both" in content and "option_id=coupon" in content
+    assert reply[0]["text"] in content and reply[1]["text"] in content
+
+
 BAD_BATCHES = [
     ({"subjects": ["source:ledger:v1"], "questions": []}, "Invalid", ["questions"]),
     ({"subjects": ["source:ledger:v1"], "questions": [ASK["questions"][0]] * 5}, "Invalid", ["questions"]),
@@ -312,6 +366,19 @@ def test_version_change_invalidates_the_old_card_until_the_user_adopts_the_new_v
     sent = len(app.transport.sent)
     late = answer_confirmation(app, session, card_id, BOTH, adopt_current=True)
     assert late == done and len(app.transport.sent) == sent, "旧卡再提交只读回已存状态"
+
+    assert read_attempt(app.store, done["attempt_id"])["facts"]["resume"]["bindings"][0]["ref"] == "source:ledger:v2"
+    revoke_source(app, session, "source:ledger:v2")
+
+    def unrelated(wire):
+        [confirmation] = [message["content"] for message in wire["messages"]
+                          if message["role"] == "user" and message["content"].startswith("[确认答复]")]
+        assert "已撤销读取" in confirmation and "source:ledger:v2" not in confirmation
+        return final("已切换到独立话题。<!--claims:none-->")
+
+    app.transport.steps[:] = [unrelated]
+    separate = submit_request(app, session, "独立说说什么是净额。")
+    assert (separate["state"], separate["calls"], separate["review"]) == ("committed", 1, "none")
     with pytest.raises(Conflict):
         answer_confirmation(app, session, card_id, COUPON, adopt_current=True)
     assert cancel_attempt(app, waiting["attempt_id"])["applied"] is False
@@ -346,6 +413,94 @@ def test_other_session_and_unknown_card_are_refused(app):
     assert read_card(app.store, waiting["card_id"])["state"] == "pending"
 
 
+def test_explicitly_fixed_source_keeps_the_original_attempt_when_current_version_changes(app):
+    session = ledger(app)
+    app.transport.steps[:] = [lambda _: tool("fixed", "ask_user", **ASK, fixed_subjects=["source:ledger:v1"])]
+    waiting = submit_request(app, session, "固定使用 v1 计算这笔净额。")
+    assert waiting["state"] == "awaiting_confirmation"
+    [binding] = read_card(app.store, waiting["card_id"])["bindings"]
+    assert binding["fixed"] and binding["ref"] == "source:ledger:v1"
+    replace_source_version(app, session, "ledger", "ledger.csv", LEDGER_V2)
+
+    def first_send(wire):
+        assert "本次确认沿用的精确来源：source:ledger:v1" in wire["messages"][-1]["content"]
+        return compute()(wire)
+
+    def judge(wire):
+        assert json.loads(wire["messages"][-1]["content"])["confirmation"]["sources"] == ["source:ledger:v1"]
+        return verdict("b1")
+
+    app.transport.steps[:] = [first_send, FINAL_85, judge]
+    done = answer_confirmation(app, session, waiting["card_id"], BOTH)
+    assert done["attempt_id"] == waiting["attempt_id"] and done["number"] == 1
+    assert done["state"] == "committed" and net_value(app, session, done["request_id"]) == 85
+    assert [row["purpose"] for row in list_model_calls(app.store, session, done["request_id"])] == [
+        "analysis", "analysis", "analysis", "review"]
+
+
+def test_card_storage_rolls_back_when_its_tool_group_cannot_be_saved(app, monkeypatch):
+    session = ledger(app)
+    app.transport.steps[:] = [lambda _: tool("ask", "ask_user", **ASK)]
+    append = stored_runs._append_history
+
+    def fail_tool_group(conn, session_id, attempt_id, request_id, messages):
+        if any(message["role"] == "tool" for message in messages):
+            raise RuntimeError("tool group unavailable")
+        return append(conn, session_id, attempt_id, request_id, messages)
+
+    monkeypatch.setattr(stored_runs, "_append_history", fail_tool_group)
+    run = submit_request(app, session, "确认净额口径")
+    assert (run["state"], run["calls"], run["card_id"]) == ("failed", 1, None)
+    assert card_states(app) == []
+    assert not any(row["role"] == "tool" for row in read_history(app.store, session))
+
+
+@pytest.mark.parametrize("invalidated", ["source_version_changed", "revoked"])
+def test_explicit_current_version_restart_is_atomic_and_rechecks_the_adopted_version(app, monkeypatch, invalidated):
+    session, waiting = waiting_for(app)
+    card_id, request_id = waiting["card_id"], waiting["request_id"]
+    replace_source_version(app, session, "ledger", "ledger.csv", LEDGER_V2)
+    before = list_model_calls(app.store, session, request_id)
+
+    def failed_insert(*_):
+        raise RuntimeError("successor insert failed")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(stored_runs, "_insert_attempt", failed_insert)
+        with pytest.raises(RuntimeError, match="successor insert failed"):
+            resume_confirmation(app, session, card_id, BOTH, adopt_current=True)
+    assert read_card(app.store, card_id)["state"] == "pending"
+    [old] = request_attempts(app.store, request_id)
+    assert old["state"] == "awaiting_confirmation"
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(runtime, "_start_resume", lambda *_: None)
+        accepted = resume_confirmation(app, session, card_id, BOTH, adopt_current=True)
+    old, queued = request_attempts(app.store, request_id)
+    assert old["state"] == "superseded"
+    assert (queued["attempt_id"], queued["state"]) == (accepted["attempt_id"], "queued")
+    assert queued["budget"] == old["budget"] and "deadline_epoch" not in queued["facts"]
+    assert queued["facts"]["resume"]["bindings"][0]["ref"] == "source:ledger:v2"
+    assert list_model_calls(app.store, session, request_id) == before
+
+    if invalidated == "source_version_changed":
+        replace_source_version(app, session, "ledger", "ledger.csv", LEDGER_V2.replace(b"200", b"300"))
+    else:
+        revoke_source(app, session, "source:ledger:v1")
+    reopened = create_app(app.store.root, app.config_dir, transport=app.transport)
+    runtime.recover_pending_resumes(reopened)
+    for _ in range(200):
+        state = request_state(reopened, request_id)
+        if state["state"] == "stopped":
+            break
+        time.sleep(.04)
+    assert (state["state"], state["stop_reason"], state["attempt_id"]) == (
+        "stopped", invalidated, queued["attempt_id"])
+    assert list_model_calls(app.store, session, request_id) == before
+    repeated = resume_confirmation(reopened, session, card_id, BOTH, adopt_current=True)
+    assert repeated == state
+
+
 def test_web_shows_the_card_and_resumes_through_the_card_entry(app):
     session = ledger(app)
     server, _ = Web(app).listen(0)
@@ -369,8 +524,8 @@ def test_web_shows_the_card_and_resumes_through_the_card_entry(app):
         assert repeat.status_code == 200 and repeat.json()["state"] == "committed", "同一答复再提交读回原状态"
         for bad in ({"answers": []}, {"answers": BOTH, "adopt_current": "yes"}):
             assert web.post(entry, json=bad).status_code == 400
-        html = web.get("/").text
-        assert "提交答复" in html and ".confirmation {" in html, "卡由页面按持久记录渲染"
+        [turn] = web.get(f"/api/sessions/{session}/turns").json()
+        assert turn["card"] is None and turn["answer_id"] == answer["answer_id"]
     finally:
         web.close()
         server.shutdown()

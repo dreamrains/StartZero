@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 
 CITATION = re.compile(r"\[\[(p\d+)\]\]")
+# Both bracket spellings carry the same exact stored identity.
+RESULT_REFERENCE = re.compile(r"(?<!\[)(?=\[{1,2}(result:[^\[\]\s]+)\])(?:\[\[\1\]\]|\[\1\])(?!\])")
+RESULT_FILE_REFERENCE = re.compile(r"(?<!\[)\[(file:result:[^\[\]\s]+)\](?!\])")
 INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)[^\r\n]*?(?<!`)\1(?!`)")
 
 

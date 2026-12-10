@@ -3,6 +3,12 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .runtime/
+/data/
+/web/.next/
+/web/out/
+/web/node_modules/
+/web/next-env.d.ts
+/web/*.tsbuildinfo
 .env
 .env.*
 !.env.example

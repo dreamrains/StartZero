@@ -1,0 +1,312 @@
+[
+  {
+    "case": "concept",
+    "utc": "2026-12-09T09:30:50.584Z",
+    "model_label": "GLM-5.3-Flash 最高",
+    "visible_question_sha256": "c850ab9e262fe9772d1024415b6290bd79b45f6d6e3b1bcf583ca74c213160ec",
+    "confirmed_original_in_transcript": true,
+    "published_excerpt": "分组计数（Group Count）是一种常见的数据统计操作：先把数据按某个（或某些）字段分成若干组，再统计每一组里有多少条记录。\n核心思路是两步：\n1. 分组：按某个字段的值把数据归类，值相同的归为一组。\n2. 计数：数出每一组各有多少条数据。\n举个直观例子，有一张订单表：\n复制 Markdown\n下载 CSV\n预览表格\n城市\n金额\n北京\n100\n上海\n200\n北京\n300\n上海\n150\n北京\n80\n按「城市」分组计数，结果是：\n复制 ",
+    "native_work_seconds": 11,
+    "samples": [
+      {
+        "ms": 207,
+        "accepted": false,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 739,
+        "accepted": false,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 1083,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 1419,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 1761,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 2118,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 2505,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 2839,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 3182,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 3525,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 3870,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 4208,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 4561,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 4904,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 5257,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 5606,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 5953,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 6309,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 6669,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 7014,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 7376,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 7739,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 8220,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 8563,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 9194,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 9547,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 10161,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 10666,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 11052,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 11526,
+        "accepted": true,
+        "useful": true,
+        "finished": false
+      },
+      {
+        "ms": 11886,
+        "accepted": true,
+        "useful": true,
+        "finished": true
+      }
+    ]
+  },
+  {
+    "case": "filter-group",
+    "utc": "2026-12-09T09:34:24.513Z",
+    "model_label": "GLM-5.3-Flash 最高",
+    "visible_question_sha256": "f7dc2670fe8ced6251652e1c5725bee8e42ec617f07b85bf405fe236ce1d9120",
+    "confirmed_original_in_transcript": true,
+    "published_excerpt": "剔除“已取消”后，各门店的笔数如下（每行一笔，行4金额为空也照常计数）：\n• 门店 A：2 笔（行1、行3；行2 已取消被剔除）\n• 门店 B：1 笔（行4）\n合计共 3 笔。",
+    "native_work_seconds": 5,
+    "samples": [
+      {
+        "ms": 220,
+        "accepted": false,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 589,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 929,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 1273,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 1611,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 1951,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 2300,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 2635,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 3012,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 3353,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 3695,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 4048,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 4385,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 4738,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 5081,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 5419,
+        "accepted": true,
+        "useful": false,
+        "finished": false
+      },
+      {
+        "ms": 5851,
+        "accepted": true,
+        "useful": true,
+        "finished": true
+      }
+    ]
+  }
+]

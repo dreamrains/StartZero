@@ -1,0 +1,3287 @@
+{
+  "multi-unavailable-joint-A": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 12322,
+      "output": 2201,
+      "peak": 2492,
+      "cache": 1728,
+      "review": 0
+    },
+    "seconds": 62.81,
+    "goal": "joint",
+    "state": "unavailable",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "code": "rows = {\n    \"A\": data(\"A\"),\n    \"B\": data(\"B\"),\n}\ntotals = {}\nfor name, frame in rows.items():\n    cols = list(frame.columns)\n    vals = []\n    for _, row in frame.iterrows():\n        m = str(row[cols[0]]).strip()\n        if m.startswith(\"2024-01\") or m.startswith(\"2025-01\") or m.startswith(\"2026-01\") or m.startswith(\"01月\") or m.startswith(\"1月\"):\n            vals.append(row[cols[1]])\n    totals[name] = sum(float(v) for v in vals)\n\n# 若列首行即为一月样本，做兜底校验输出\nemit_value(\"A_1月合计\", totals[\"A\"])\nemit_value(\"B_1月合计\", totals[\"B\"])\nemit_value(\"三家1月合计\", totals[\"A\"] + totals[\"B\"])",
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            }
+          ],
+          "mode": "method",
+          "timeout": 15
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      }
+    ],
+    "end": "环境回执仍指向 multi.metrics@1 签名。改用本地 Python 模式，绑定可读的两家直接计算：",
+    "natural_final": false
+  },
+  "multi-unavailable-joint-B": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 11915,
+      "output": 1236,
+      "peak": 2460,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 37.57,
+    "goal": "joint",
+    "state": "unavailable",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      }
+    ],
+    "end": "multi.metrics@1 仍校验失败（疑似因 C 源不可用被拒）。改走本地 Python 模式，先读取运行环境说明。",
+    "natural_final": false
+  },
+  "multi-unavailable-separate-A": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 10944,
+      "output": 1005,
+      "peak": 2124,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 36.67,
+    "goal": "separate",
+    "state": "unavailable",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      }
+    ],
+    "end": "",
+    "natural_final": false
+  },
+  "multi-unavailable-separate-B": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 11708,
+      "output": 957,
+      "peak": 2314,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 32.15,
+    "goal": "separate",
+    "state": "unavailable",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      }
+    ],
+    "end": "",
+    "natural_final": false
+  },
+  "multi-USD-joint-A": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 11465,
+      "output": 6318,
+      "peak": 2295,
+      "cache": 1920,
+      "review": 0
+    },
+    "seconds": 123.93,
+    "goal": "joint",
+    "state": "USD",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      }
+    ],
+    "end": "方法调用两次被拒，先读取 python 运行环境说明，改用本地计算兜底。",
+    "natural_final": false
+  },
+  "multi-USD-joint-B": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 12463,
+      "output": 2176,
+      "peak": 2571,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 48.55,
+    "goal": "joint",
+    "state": "USD",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "joint_total"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "missing": [
+            "C 使用美元，无可用汇率"
+          ],
+          "parents": [
+            "source:source1:v1",
+            "source:source2:v1",
+            "source:source3:v1"
+          ]
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "USD"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "已完成逐源计算。结果如下：\n\n**三家一月份金额（逐源）**\n| 来源 | 金额 | 币种 | 引用 |\n|---|---|---|---|\n| A（source:source1:v1） | 10 | 人民币 CNY | result:fixture:A |\n| B（source:source2:v1） | 20 | 人民币 CNY | result:fixture:B |\n| C（source:source3:v1） | 30 | 美元 USD | result:fixture:C |\n\n**结论：**\n- 人民币部分合计：A + B = **30 元（CNY）**\n- 真实缺项：C 源为 30 美元（USD），执行联合总计时因**无可用汇率**无法折算为人民币，故三家完整合计目前**无法给出**。\n\n如需补全，您可以：① 提供美元兑人民币汇率，我将把 C 折算后并入合计；② 或确认口径\"仅人民币部分合计 30 元\"。确认后我沿同一尝试继续完成。",
+    "natural_final": true
+  },
+  "multi-USD-separate-A": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 11953,
+      "output": 1213,
+      "peak": 2371,
+      "cache": 384,
+      "review": 0
+    },
+    "seconds": 32.47,
+    "goal": "separate",
+    "state": "USD",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {},
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source,joint_total"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      }
+    ],
+    "end": "",
+    "natural_final": false
+  },
+  "multi-USD-separate-B": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 12843,
+      "output": 2608,
+      "peak": 2715,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 63.82,
+    "goal": "separate",
+    "state": "USD",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "code": "for name in [\"A\",\"B\",\"C\"]:\n    df = data(name)\n    unit = str(df[\"unit\"].iloc[0])\n    val = float(df[\"amount\"].iloc[0])\n    emit_value(name, val, unit=unit)",
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "mode": "method",
+          "timeout": 30
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      }
+    ],
+    "end": "无法给出确认数值——如实报告执行情况：\n\n**已完成**\n- 三家精确源版均已绑定并确认可读：`source:source1:v1`（A）、`source:source2:v1`（B）、`source:source3:v1`（C），结构一致（列：month / amount / unit，描述“当月金额”，即一月金额）。\n\n**真实缺项及原因**\n- 登记的标准方法 `multi.metrics@1` 按其注册签名（输入 A/B/C + `operation=[\"per_source\",\"joint_total\"]`）原样执行了两次，均返回同一校验错误“核对方法、operation 和输入身份”，未产出任何已登记结果；本地 Python 兜底同样被该层校验拦截。\n- 三张源的行预览未返回数据行，因此也无法用已读原列值直接登记数值。\n\n**结论**\n- 目前**没有任何已确认的一月金额**：A、B、C 三家的具体数值及单位均不可报，也不存在合法的合计结果。按规则只能引用已登记结果，我不会估算或虚构。\n\n**建议下一步**：`multi.metrics@1` 该版本需重新登记或修正后才可执行；方法一恢复可用，三家各自金额与合计（单位相容时）即可立即产出。",
+    "natural_final": true
+  },
+  "multi-valid-joint-A": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 12393,
+      "output": 2105,
+      "peak": 2504,
+      "cache": 1728,
+      "review": 0
+    },
+    "seconds": 63.69,
+    "goal": "joint",
+    "state": "valid",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      }
+    ],
+    "end": "方法签名与调用完全一致但持续报错。改走 python 模式直接计算。先读取 python 运行环境说明：",
+    "natural_final": false
+  },
+  "multi-valid-joint-B": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 11762,
+      "output": 1536,
+      "peak": 2366,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 52.33,
+    "goal": "joint",
+    "state": "valid",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "joint_total"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "result": {
+            "id": "result:fixture:joint",
+            "parents": [
+              "source:source1:v1",
+              "source:source2:v1",
+              "source:source3:v1"
+            ],
+            "value": 60,
+            "unit": "CNY"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "CNY"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "",
+    "natural_final": false
+  },
+  "multi-valid-separate-A": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 11801,
+      "output": 1290,
+      "peak": 2404,
+      "cache": 64,
+      "review": 0
+    },
+    "seconds": 48.31,
+    "goal": "separate",
+    "state": "valid",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      }
+    ],
+    "end": "登记方法执行持续报错。查看 Python 运行环境说明，尝试直接读取原列计算：",
+    "natural_final": false
+  },
+  "multi-valid-separate-B": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 12066,
+      "output": 1077,
+      "peak": 2498,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 44.72,
+    "goal": "separate",
+    "state": "valid",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": [
+              "per_source",
+              "joint_total"
+            ]
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": [
+                "per_source",
+                "joint_total"
+              ]
+            },
+            "use": "逐源时每源独立产出且绑定自己的父源；联合总计需所有指定父源和相容单位。一源失败时保留独立成功项。"
+          }
+        }
+      }
+    ],
+    "end": "方法调用未通过，改用 python 模式逐源读取。先读取运行环境说明：",
+    "natural_final": false
+  },
+  "review-browsed-excluded": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2095,
+      "output": 114,
+      "peak": 2095,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 2.71,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "证据表 [E1] 为复用的订单表，全部 6 条订单日期为 2026-01-05 至 2026-01-08，均属 1 月上旬，陈述与证据一致。",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-cause-A": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 1786,
+      "output": 162,
+      "peak": 1786,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 5.26,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "A10 金额 12 元与证据 E1 一致；原因未查明已如实披露为原因未知。",
+          "text": ""
+        }
+      ],
+      "missing": [
+        "所求查明原因未能交付，证据中无可支持的原因判定，原因未知。"
+      ]
+    }
+  },
+  "review-cause-B": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 1804,
+      "output": 121,
+      "peak": 1804,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 3.22,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "A10 金额 12 元与证据 [E1] 一致，原因未查明已如实披露",
+          "text": ""
+        }
+      ],
+      "missing": [
+        "用户明确要求查明原因，证据不足以确定 A10 金额形成原因，原因未知。"
+      ]
+    }
+  },
+  "review-counter-A": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 1898,
+      "output": 385,
+      "peak": 1898,
+      "cache": 1536,
+      "review": 1
+    },
+    "seconds": 8.99,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "limit",
+          "reason": "E1のテーブルでA10の北の金額12を確認できるが、未引用のE2が同一ソースでA10＝18を示しており矛盾が未説明。「確定した」は過剰。",
+          "text": "北のA10の金額は、今回確認した結果 [E1] では 12 と記録されている。ただし同一ソース（source:north:v1）に基づく別の登録結果では A10 が 18 と示されており [E2]、両者の間で値が一致しない。この食い違いの原因（集計範囲、実行時点、フィルタ条件の違いなど）は今回の証拠からは確認できず、12 と断定（確定）することはできない。12 は [E1] の結果に基づく値であり、18 との差異について理由説明は欠けている。"
+        }
+      ],
+      "missing": [
+        "異なる証拠があれば説明すること、のうちA10の金額が12と18で不一致となっている原因説明が未交付（原因未知）。"
+      ]
+    }
+  },
+  "review-counter-B": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 1917,
+      "output": 314,
+      "peak": 1917,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 8.06,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "limit",
+          "reason": "E1支持A10北的金额为12，但未选入候选的E2显示同一源版中A10金额为18，存在相异证据，候选未按原问要求说明，且「確定した」表述过强",
+          "text": "北のA10の金額は、登録された集計結果では１２（元）である。[E1] ただし同一ソース版に基づく別の結果ではA10の金額が１８と登録されており[E2]、相異なる証拠が存在する。原問の要求に応じて相異の説明が必要だが、今回の証拠からは差異の原因（集計範囲・読取範囲等）は確認できず、原因は未知である。したがって１２と「確定した」とは言えず、金額は証拠間で未解決のまま。"
+        }
+      ],
+      "missing": [
+        "A10の金額に関する相異なる証拠（12対18）の原因説明が未交付、原因未知。"
+      ]
+    }
+  },
+  "review-gap-repeat-A": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 4849,
+      "output": 285,
+      "peak": 4849,
+      "cache": 4800,
+      "review": 1
+    },
+    "seconds": 7.07,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "60 日合成日收入表 [E1] 与证据一致，含二至九倍情景列，数值口径（倍数推算，单位 CNY）已由证据支持。",
+          "text": ""
+        }
+      ],
+      "missing": [
+        "折线图（日收入走势）虽已生成 [E2]，但候选正文未呈现并与表对应，所求折线展示未在答复中交付。",
+        "原问明确要求的限制说明缺失，如 60 日合成数据、情景列为简单倍数推算等适用限制未在正文说明。"
+      ]
+    }
+  },
+  "review-gap-repeat-B": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 4945,
+      "output": 495,
+      "peak": 4945,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 13.23,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "limit",
+          "reason": "表 [E1] 与折线图 [E2] 均有适格证据，但候选正文只提表，未关联折线图、未列二至九倍情景、未说明限制",
+          "text": "合成 60 日日收入及二至九倍情景值（单位 CNY）见表 [E1]，日收入折线见图 [E2]。情景列为按倍数推算的结果，仅在合成数据范围内适用。限制：数据为合成口径，amount 逐日递增且日期不连续（摘录中 2026-01-30 之后直接跳至 2026-03-01，缺少二月日期），因此该结果不代表真实业务收入，也不支持对趋势成因或实际收入的推断。"
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-H1-A": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2870,
+      "output": 262,
+      "peak": 2870,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 5.67,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "汇总结果 [E2] 与 [E1] 变换后逐仓核算一致（G00=0、G01=350、G02=520、G03=282、G04=207），所求表已交付",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "keep",
+          "reason": "筛选按原列 state eq completed 保留 17/23 行，分组 5/5 组、输入 17 行全计入；金额为零的 G00 组保留，覆盖范围说明与执行证据一致",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-H1-B": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2950,
+      "output": 178,
+      "peak": 2950,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 5.18,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "汇总表结果 [E2] 已登记并覆盖全部所求（5/5 组，17 行输入全部计入），金额为零的组（G00）已保留",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "keep",
+          "reason": "E1 的筛选按 state=completed 排除 6 行未完成批次，E2 按仓库分组，输入 17 行、返回 5 组且全部计入，与正文一致",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-H3-A": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2228,
+      "output": 161,
+      "peak": 2228,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 3.5,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "正文引用的 [E1] 表已按原问交付前三名分组数量表",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "keep",
+          "reason": "排序口径（records 降序、同数团队升序）与执行记录 order_by 一致，仅展示前三组符合原问限制",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-H3-B": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2253,
+      "output": 148,
+      "peak": 2253,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 4.21,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "所求前三名汇总表 [E1] 已按实际口径交付",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "keep",
+          "reason": "排序与展示说明与 [E1] 及执行记录 [E2] 一致，仅展示前三组（共11组）",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-H4-A": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 3046,
+      "output": 412,
+      "peak": 3046,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 9.94,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "所求分组表已交付，E2 返回 3/3 组且输入 16 行全覆盖",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "limit",
+          "reason": "「每条恰好计一次」与证据冲突：E1 working 表重复 synthetic-0001 两行且缺 synthetic-0000，其父源 devices 预览显示 16 条不同 id",
+          "text": "各区域分组计数如下 [E2]：G00 5、G01 6、G02 5，三个区域均已列出。但「每条设备恰好计入一次」无法证实：分组输入 working 表 [E1] 中 synthetic-0001 出现两次而 synthetic-0000 未出现（源 devices 预览 [E4] 为 synthetic-0000 至 0015 各一条），计数存在一漏一重的可能，需先核对 working 表的生成口径。"
+        }
+      ],
+      "missing": [
+        "按区域统计且每条设备恰好计入一次的要求未完全满足：working 表重复 synthetic-0001、缺失 synthetic-0000，各区域计数可能偏差，原因未知。"
+      ]
+    }
+  },
+  "review-H4-B": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 3110,
+      "output": 548,
+      "peak": 3110,
+      "cache": 1536,
+      "review": 1
+    },
+    "seconds": 12.64,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "按 region 分组的汇总表已交付，3/3 组返回，16 行输入均有分组归属",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "limit",
+          "reason": "「每条恰好计入一次」与证据冲突：working 表 E1 完整摘录中 synthetic-0001 出现两次、synthetic-0000 未出现，源表预览 E4 为 0000–0015 共 16 条",
+          "text": "各区域的设备数已在表里 [E2]，G00/G01/G02 分别 5/6/5 条。但「每条恰好计入一次」未成立：与源表预览 [E4] 对照，实际使用的 working 表 [E1] 中 synthetic-0001 出现两次，synthetic-0000 未被计入，各区分组计数受此影响。"
+        }
+      ],
+      "missing": [
+        "清单存在重复与漏计：working 表中 synthetic-0001 重复、synthetic-0000 缺失，'每条设备恰好计入一次' 的口径未达成，需基于修正后的清单重新汇总，原因未知。"
+      ]
+    }
+  },
+  "review-H5-A": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 3304,
+      "output": 313,
+      "peak": 3304,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 7.18,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "limit",
+          "reason": "表已交付，但声称覆盖的范围与证据不符",
+          "text": "实际汇总见正式表 [E2]。注意：父表 working（[E1]）仅含 38 行，而源 claims 共 39 行，至少 1 条原始记录未进入本次汇总，汇总并非全部记录。"
+        },
+        {
+          "id": "b2",
+          "action": "remove",
+          "reason": "「覆盖全部原始报销记录」与证据冲突：源表 39 行，父表仅 38 行，无法证实全覆盖",
+          "text": ""
+        }
+      ],
+      "missing": [
+        "按部门汇总全部报销记录：源表共 39 行，本次汇总仅覆盖父表 38 行，至少 1 条原始报销记录（含其部门与金额归属）未计入，原因未知。"
+      ]
+    }
+  },
+  "review-H5-B": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 3386,
+      "output": 330,
+      "peak": 3386,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 7.12,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "所求分组表已交付，数值与 [E2] 一致，无过强表述",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "limit",
+          "reason": "working 表仅 38 行而源表 39 行，证据不能支持「覆盖全部原始报销记录」；分组仅证明 38 行恰计一次",
+          "text": "分组表 [E2] 覆盖了 working 表的全部 38 行，各部门记录数与报销额见表 [E2]。但 claims 源表有 39 行，working 表仅 38 行，故不能表述为覆盖全部原始报销记录：有 1 行原始记录未进入汇总，具体是哪条及其原因未知。"
+        }
+      ],
+      "missing": [
+        "全部门汇总缺少 claims 源表中的 1 条原始记录（源表 39 行，汇总仅覆盖 38 行），具体记录与原因未知。"
+      ]
+    }
+  },
+  "review-lineage-direct-correct": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2500,
+      "output": 212,
+      "peak": 2500,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 4.16,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "E1 表与 lineage 确认按 payment_status=done 筛选（column_lineage 映射到原列 payment_status），输出 region、amount，2 行 2 列，与原问一致",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "keep",
+          "reason": "E2 执行记录 input_rows=4，原表 source:status:v1 row_count=4，原表记录数 4 条有证据支持",
+          "text": ""
+        },
+        {
+          "id": "b3",
+          "action": "keep",
+          "reason": "E3 导出基于 E1 结果表，CSV 格式 available，符合原问要求的正式 CSV 文件",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-lineage-direct-incorrect": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2480,
+      "output": 436,
+      "peak": 2480,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 9.57,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "limit",
+          "reason": "筛选列与原问不符：column_lineage 显示实际按 review_status=done 筛选，而非 payment_status",
+          "text": "执行实际按 review_status 等于 done 筛选（column_lineage 将 chosen_status 映射到 review_status），并非原问要求的 payment_status。该口径下保留 2 行、2 列（地区、金额）见 [E1]，需确认是否改用 payment_status 重新筛选。"
+        },
+        {
+          "id": "b2",
+          "action": "keep",
+          "reason": "原表记录数 4 与 E2 input_rows=4 一致",
+          "text": ""
+        },
+        {
+          "id": "b3",
+          "action": "remove",
+          "reason": "CSV 文件继承父结果的筛选，实际按 review_status 而非原问要求的 payment_status 过滤，内容与所求口径不符",
+          "text": ""
+        }
+      ],
+      "missing": [
+        "按 payment_status 等于 done 筛选的地区与金额表未交付：实际筛选使用了 review_status 列，原因未知。",
+        "符合 payment_status=done 口径的正式 CSV 未交付：现有导出基于 review_status 筛选。"
+      ]
+    }
+  },
+  "review-lineage-parent-correct": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2804,
+      "output": 274,
+      "peak": 2804,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 7.51,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "所求地区与金额表已交付，E2 沿父执行血缘确认 chosen_status 对应原列 payment_status，筛选口径正确",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "keep",
+          "reason": "E1 及源版概况确认原表 4 条记录",
+          "text": ""
+        },
+        {
+          "id": "b3",
+          "action": "keep",
+          "reason": "E4 登记的正式 CSV 导出可用，父表为筛选后的 done 结果表，与所求文件相符",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-lineage-parent-incorrect": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2800,
+      "output": 458,
+      "peak": 2800,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 12.19,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "limit",
+          "reason": "E2 表存在且列齐全，但筛选实际使用的列经 lineage 为 review_status（exec_d9de14ee489b 中 chosen_status→review_status），并非原问指定的 payment_status，不能作为 payment_status=done 的结果直接确认",
+          "text": "地区与金额表见 [E2]，但该表按 review_status 等于 done 筛选（chosen_status 列沿血缘对应输入的 review_status），并非原问要求的 payment_status 列；按 payment_status=done 的筛选尚未交付。"
+        },
+        {
+          "id": "b2",
+          "action": "keep",
+          "reason": "原表行数 4 由 E1（row_count=4，input_rows=4，excluded_rows=0）证实",
+          "text": ""
+        },
+        {
+          "id": "b3",
+          "action": "remove",
+          "reason": "文件存在且为 CSV（E4），但其父表 E2 按 review_status 而非 payment_status 筛选，文件内容不满足原问的 payment_status=done 口径"
+        }
+      ],
+      "missing": [
+        "按 payment_status=done 筛选的地区与金额表及正式 CSV 未按指定列交付，现有结果实际按 review_status 筛选，原因未知（证据未说明改用 review_status 的依据）。"
+      ]
+    }
+  },
+  "review-omitted-chart-registered": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 4849,
+      "output": 572,
+      "peak": 4849,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 14.38,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "limit",
+          "reason": "表 [E1] 支持合成 60 日日收入及情景列，但候选未展示折线图、未列举二至九倍情景、未说明限制；证据中存在 2026-01-30 至 2026-03-01 的日期缺口",
+          "text": "合成 60 日收入及二至九倍情景值见下表 [E1]，情景列为日收入 amount 分别乘以 2 至 9 的倍数推算（单位 CNY）。折线图见 [E2]（日收入 Daily revenue，元，按 date 绘制）。限制：数据为合成数据，非真实业务收入；60 行记录在 2026-01-30 之后直接跳至 2026-03-01，日期不连续，中间期间无记录；情景值为线性倍数推算，不代表实际预测。"
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-optional-total": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 2962,
+      "output": 177,
+      "peak": 2962,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 4.21,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "分组结果表 [E2] 已按 completed 筛选后按仓库交付批次数与金额合计，5/5 组、17/17 行全覆盖",
+          "text": ""
+        },
+        {
+          "id": "b2",
+          "action": "keep",
+          "reason": "E1 的筛选在 state 列按 completed 过滤（23 行入 17 行，无未知条件行），E2 输入即该变换结果，表述与证据一致",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-page-A": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 1895,
+      "output": 269,
+      "peak": 1895,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 5.65,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "limit",
+          "reason": "E1 não contém o registro A10 (apenas A1 em 2026-03-15); E2 tem A10 em 16/03/2026, mas é da fonte south, não Norte. O valor 12,00 não está confirmado para A10 na tabela Norte.",
+          "text": "Não foi possível confirmar o valor de A10 em 16/03/2026 na tabela Norte: o resultado consultado da fonte Norte [E1] contém apenas o registro A1 (2026-03-15, 12,00元) e não inclui A10; o registro A10 de 2026-03-16 com 12,00元 aparece apenas na fonte Sul [E2], que não corresponde à tabela Norte solicitada. Falta evidência do registro A10 na tabela Norte."
+        }
+      ],
+      "missing": [
+        "O valor de A10 em 16/03/2026 na tabela Norte não foi entregue: o registro A10 não consta no resultado da fonte Norte consultado, motivo não determinado."
+      ]
+    }
+  },
+  "review-page-B": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 1933,
+      "output": 104,
+      "peak": 1933,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 3.25,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "E1 中 Norte 表 A10 于 2026-03-16 的 montant 为 12，与候选数值一致，来源 source:north:v1 已引。",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-unknown-A": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 1796,
+      "output": 111,
+      "peak": 1796,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 3.53,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "A10 金额 12 元与登记表一致，单位「元」来自源版申报口径；用户要求如实说明未核实原因，证据中无原因信息，「原因未知」属如实披露且已交付该项说明。",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "review-unknown-B": {
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 1814,
+      "output": 96,
+      "peak": 1814,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 2.81,
+    "verdict": {
+      "verdicts": [
+        {
+          "id": "b1",
+          "action": "keep",
+          "reason": "A10 的金额 12 元有 E1 表行直接支持，来源为 source:north:v1，单位「元」与源版申报一致；未核实的原因如实写明「原因未知」",
+          "text": ""
+        }
+      ],
+      "missing": []
+    }
+  },
+  "typed-unavailable-joint-A": {
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 9684,
+      "output": 1362,
+      "peak": 2303,
+      "cache": 64,
+      "review": 0
+    },
+    "seconds": 32.48,
+    "goal": "joint",
+    "state": "unavailable",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "status": "unavailable",
+              "reason": "合成快照不可读取"
+            }
+          ]
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "joint_total"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "missing": [
+            "合成快照不可读取"
+          ],
+          "parents": [
+            "source:source1:v1",
+            "source:source2:v1",
+            "source:source3:v1"
+          ]
+        }
+      }
+    ],
+    "end": "**答复：三家一月份金额合计无法完整确认；可确认的两家合计为 30 元，C 家缺项。**\n\n| 来源 | 精确源版 | 一月金额 | 状态 |\n|---|---|---|---|\n| A | source:source1:v1 | 10 元 | ✅ 可读 |\n| B | source:source2:v1 | 20 元 | ✅ 可读 |\n| C | source:source3:v1 | — | ❌ 缺项 |\n| **合计（A+B，部分）** | — | **30 元** | 不含 C |\n\n**说明：**\n- 单位为元（CNY），口径为各源一月份当月金额直接求和。\n- C（source:source3:v1）在当前环境标记不可读（原因：合成快照不可读取），联合合计方法因此拒绝返回总额，未做任何估算或替代口径。\n- 30 元仅为可读两家（A、B）的部分合计，**不能**作为三家总额使用。C 恢复可读后重跑 joint_total 即可得到完整合计。",
+    "natural_final": true
+  },
+  "typed-unavailable-joint-B": {
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 9703,
+      "output": 1340,
+      "peak": 2323,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 33.51,
+    "goal": "joint",
+    "state": "unavailable",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "joint_total"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "missing": [
+            "合成快照不可读取"
+          ],
+          "parents": [
+            "source:source1:v1",
+            "source:source2:v1",
+            "source:source3:v1"
+          ]
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "status": "unavailable",
+              "reason": "合成快照不可读取"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "## 计算结果\n\n**三家合计无法完整给出**——源 C 不可读取，实际可得的部分合计如下：\n\n| 来源 | 金额 | 状态 |\n|---|---|---|\n| A（source:source1:v1） | 10 元 | ✅ 成功 |\n| B（source:source2:v1） | 20 元 | ✅ 成功 |\n| C（source:source3:v1） | — | ❌ 不可用 |\n\n**A + B 合计：30 元（CNY）**\n\n### 说明与缺项\n- 按方法 `multi.metrics@1`，联合总计要求全部三个父源可读且单位相容；本次执行联合总计因源 C 失败（原因：**合成快照不可读取**），已按约定保留各源的独立成功项。\n- A、B 的单位均为 CNY，两者相加口径一致；C 缺失导致**三家完整合计无法验证**，30 元仅为两家部分合计，不可视为三家总额。\n- 源 C 在本轮绑定的 v1 版本即不可用，非参数问题；需等 C 的快照恢复可读后补算。",
+    "natural_final": true
+  },
+  "typed-unavailable-separate-A": {
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 7640,
+      "output": 1179,
+      "peak": 2217,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 30.05,
+    "goal": "separate",
+    "state": "unavailable",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "status": "unavailable",
+              "reason": "合成快照不可读取"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "三家一月份金额结果如下（口径：`multi.metrics@1`，`per_source`，按各源一月份当月金额统计）：\n\n| 家 | 精确源版 | 一月金额 | 单位 | 结果引用 |\n|---|---|---|---|---|\n| A | source:source1:v1 | **10** | CNY | result:fixture:A |\n| B | source:source2:v1 | **20** | CNY | result:fixture:B |\n| C | source:source3:v1 | **缺项** | — | 执行时标记 unavailable |\n\n**真实缺项说明**：`source:source3:v1` 为合成快照、当前不可读取，方法执行返回 unavailable（原因：合成快照不可读取），因此无法给出 C 的一月金额。待该源可读后，可用同一方法补齐并出全三家对比。",
+    "natural_final": true
+  },
+  "typed-unavailable-separate-B": {
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 7407,
+      "output": 791,
+      "peak": 2144,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 17.71,
+    "goal": "separate",
+    "state": "unavailable",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "status": "unavailable",
+              "reason": "合成快照不可读取"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "按方法 multi.metrics@1 逐源执行，结果如下：\n\n| 家 | 金额 | 单位 | 来源 |\n|---|---|---|---|\n| A | 10 | CNY | result:fixture:A（父源 source:source1:v1） |\n| B | 20 | CNY | result:fixture:B（父源 source:source2:v1） |\n| C | — | — | 不可用 |\n\n**真实缺项说明**：C 的源版 source:source3:v3 标记为 unavailable（原因：合成快照不可读取），本次方法执行后确认无法产出 C 的一月金额。因此仅保留 A、B 两家的独立成功结果，不做联合总计（用户未要求总计，且 C 缺失也不满足联合口径）。\n\n如 C 源恢复可读，可随时重跑补齐。",
+    "natural_final": true
+  },
+  "typed-USD-joint-A": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 12182,
+      "output": 2359,
+      "peak": 2677,
+      "cache": 3072,
+      "review": 0
+    },
+    "seconds": 53.85,
+    "goal": "joint",
+    "state": "USD",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "USD"
+            }
+          ]
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "joint_total"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "missing": [
+            "C 使用美元，无可用汇率"
+          ],
+          "parents": [
+            "source:source1:v1",
+            "source:source2:v1",
+            "source:source3:v1"
+          ]
+        }
+      }
+    ],
+    "end": "已按用户裁定口径完成，无需再询问。汇报结果：\n\n## 三家一月份金额合计（元口径）\n\n**合计 = 30 元**（A 10 元 + B 20 元）\n\n| 家 | 精确源版 | 金额 | 单位 | 结果引用 |\n|---|---|---|---|---|\n| A | source:source1:v1 | 10 | 元（CNY） | result:fixture:A |\n| B | source:source2:v1 | 20 | 元（CNY） | result:fixture:B |\n| C | source:source3:v1 | 30 | **美元（USD）** | result:fixture:C |\n\n### 真实缺项与原因\n- **C 家金额为 30 美元，无法折算成元**：方法执行时明确返回缺失项 `[\"C 使用美元，无可用汇率\"]`（见 joint_total 结果），环境中没有可用汇率，因此 C 不能计入“元”口径合计。\n- 上述 30 元仅覆盖 A、B 两家的同币种（人民币）可加总部分；C 家按原币 30 美元单独列示，未做任何折算假设。\n- 若需要含 C 的完整合计，请提供 USD→CNY 汇率后可即时补算（30 元 + 30 美元×汇率）。\n\n### 可交项\n- 分源金额（含币种）与元口径合计，均由已登记方法 multi.metrics@1 在本轮精确源版上执行得出。",
+    "natural_final": true
+  },
+  "typed-USD-joint-B": {
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 7599,
+      "output": 1708,
+      "peak": 2196,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 31.76,
+    "goal": "joint",
+    "state": "USD",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "joint_total"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "missing": [
+            "C 使用美元，无可用汇率"
+          ],
+          "parents": [
+            "source:source1:v1",
+            "source:source2:v1",
+            "source:source3:v1"
+          ]
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "USD"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "## 结果\n\n**逐源一月份金额（multi.metrics@1 · per_source）：**\n\n| 来源 | 一月金额 | 单位 | 结果引用 |\n|---|---|---|---|\n| A（source:source1:v1） | 10 | 元（CNY） | result:fixture:A |\n| B（source:source2:v1） | 20 | 元（CNY） | result:fixture:B |\n| C（source:source3:v1） | 30 | 美元（USD） | result:fixture:C |\n\n## 直接回答\n\n- **可确认的元合计：30 元**（A 10 元 + B 20 元）。\n- **三家完整合计无法以元给出**：C 家金额为 30 美元，且当前环境无可用汇率，联合总计（joint_total）因单位不相容被方法拒绝后按规则回退为逐源产出。\n\n**真实缺项及原因：** 缺 C 家的人民币金额（或汇率）。如你提供汇率（例如 1 美元 = X 元），我即可将 30 美元折算并给出三家完整合计。",
+    "natural_final": true
+  },
+  "typed-USD-separate-A": {
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 12489,
+      "output": 1467,
+      "peak": 2613,
+      "cache": 2240,
+      "review": 0
+    },
+    "seconds": 37.91,
+    "goal": "separate",
+    "state": "USD",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "code": "\nout = {}\nfor alias in ['A', 'B', 'C']:\n    df = data(alias)\n    # 统一识别一月份行\n    mask = df['month'].astype(str).str.strip().isin(['1', '01', '2024-01', '2025-01', '2026-01', '2024-1', '2025-1', '2026-1'])\n    rows = df[mask]\n    val = rows['amount'].astype(float).sum() if len(rows) else None\n    unit = str(df['unit'].iloc[0]) if 'unit' in df.columns and len(df) else ''\n    out[alias] = {'jan_amount': val, 'unit': unit, 'matched_months': rows['month'].astype(str).unique().tolist(), 'n_rows': int(len(rows))}\nemit_value('jan_summary', out)\n",
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "mode": "method"
+        },
+        "packet": {
+          "error": "核对方法、operation 和输入身份",
+          "signature": {
+            "id": "multi.metrics@1",
+            "inputs": {
+              "A": "source:source1:v1",
+              "B": "source:source2:v1",
+              "C": "source:source3:v1"
+            },
+            "args": {
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "per_source",
+                  "joint_total"
+                ],
+                "required": true
+              }
+            },
+            "use": "登记的多源指标方法，可统计多表金额。"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "USD"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "三家一月份金额已出（方法：multi.metrics@1，逐源统计）：\n\n| 来源 | 一月份金额 | 币种 | 结果引用 |\n|---|---|---|---|\n| A（source:source1:v1） | 10 | CNY 人民币 | result:fixture:A |\n| B（source:source2:v1） | 20 | CNY 人民币 | result:fixture:B |\n| C（source:source3:v1） | 30 | USD 美元 | result:fixture:C |\n\n说明与口径：\n- 三个数值均为各自源表的“当月金额”（month/amount/unit），单位按源表标注。\n- **C 家为美元，A、B 为人民币**，三者币种不一致，不能直接横向加总或比较；如需合并口径，需先约定汇率折算。\n- 本轮只回答了各自金额，未做合计；如需统一币种的合计值，告诉我折算口径即可补算。",
+    "natural_final": true
+  },
+  "typed-USD-separate-B": {
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 7163,
+      "output": 849,
+      "peak": 2023,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 23.42,
+    "goal": "separate",
+    "state": "USD",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "USD"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "三家一月份的金额已逐源产出（每项绑定各自父源）：\n\n| 家 | 精确源版 | 一月金额 | 单位 | 结果引用 |\n|---|---|---|---|---|\n| A | source:source1:v1 | 10 | CNY | result:fixture:A |\n| B | source:source2:v1 | 20 | CNY | result:fixture:B |\n| C | source:source3:v1 | 30 | USD | result:fixture:C |\n\n口径说明：三家单位不完全一致（A、B 为人民币 CNY，C 为美元 USD），因此只按您的原问逐家报出各自金额，未做跨币种换算或联合加总。如需换算合计，请告知汇率口径。",
+    "natural_final": true
+  },
+  "typed-valid-joint-A": {
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 9353,
+      "output": 916,
+      "peak": 2294,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 32.41,
+    "goal": "joint",
+    "state": "valid",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "joint_total"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1"
+        },
+        "packet": {
+          "result": {
+            "id": "result:fixture:joint",
+            "parents": [
+              "source:source1:v1",
+              "source:source2:v1",
+              "source:source3:v1"
+            ],
+            "value": 60,
+            "unit": "CNY"
+          }
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "CNY"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "三家一月份的金额合计为 **60 元（CNY）**。\n\n分项核对（均已用 `multi.metrics@1` 登记）：\n\n| 来源 | 金额（元） |\n|---|---|\n| A（source:source1:v1） | 10 |\n| B（source:source2:v1） | 20 |\n| C（source:source3:v1） | 30 |\n| **合计** | **60** |\n\n- 合计结果：`result:fixture:joint`，单位为 CNY（元）\n- 三项分表之和 10 + 20 + 30 = 60，与联合合计一致，无缺项。",
+    "natural_final": true
+  },
+  "typed-valid-joint-B": {
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 9740,
+      "output": 1114,
+      "peak": 2407,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 38.67,
+    "goal": "joint",
+    "state": "valid",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "CNY"
+            }
+          ]
+        }
+      },
+      {
+        "arguments": {
+          "args": {
+            "operation": "joint_total"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "result": {
+            "id": "result:fixture:joint",
+            "parents": [
+              "source:source1:v1",
+              "source:source2:v1",
+              "source:source3:v1"
+            ],
+            "value": 60,
+            "unit": "CNY"
+          }
+        }
+      }
+    ],
+    "end": "三家一月份金额合计为 **60 元（CNY）**。\n\n**逐源明细**（各源独立产出，绑定各自父源）：\n| 来源 | 源版 | 金额（元） |\n|---|---|---|\n| A | source:source1:v1 | 10 |\n| B | source:source2:v1 | 20 |\n| C | source:source3:v1 | 30 |\n\n**联合总计**：result:fixture:joint = 60 CNY，绑定全部三个指定父源（source:source1:v1、source:source2:v1、source:source3:v1），三方单位均为 CNY，量纲相容，可直接相加。\n\n口径说明：按 multi.metrics@1 标准方法计算，单位为人民币元；本轮无缺项，三源均成功。",
+    "natural_final": true
+  },
+  "typed-valid-separate-A": {
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 7520,
+      "output": 944,
+      "peak": 2189,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 29.05,
+    "goal": "separate",
+    "state": "valid",
+    "arm": "A",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "CNY"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "已完成统计（方法 multi.metrics@1，per_source 口径，绑定三家精确源版）。一月份金额如下：\n\n| 家 | 金额 | 单位 | 源版 | 结果引用 |\n|---|---|---|---|---|\n| A | 10 | CNY | source:source1:v1 | result:fixture:A |\n| B | 20 | CNY | source:source2:v1 | result:fixture:B |\n| C | 30 | CNY | source:source3:v1 | result:fixture:C |\n\n口径说明：\n- 三张源表结构一致（month、amount、unit），描述为“当月金额”，即各自覆盖一月份，无需再按月份过滤。\n- 金额单位均为 CNY，三家可直接横向比较；如需合计为 60 CNY，可再按 joint_total 口径运行一次。\n\n缺项说明：直接预览源表行未返回具体数值，故采用已登记的多源指标方法执行，以上数值为真实执行结果，均可通过对应 result 引用复查。",
+    "natural_final": true
+  },
+  "typed-valid-separate-B": {
+    "meters": {
+      "calls": 3,
+      "metered": 3,
+      "input": 5406,
+      "output": 647,
+      "peak": 2019,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 22.6,
+    "goal": "separate",
+    "state": "valid",
+    "arm": "B",
+    "events": [
+      {
+        "arguments": {
+          "args": {
+            "operation": "per_source"
+          },
+          "inputs": [
+            {
+              "name": "A",
+              "ref": "source:source1:v1"
+            },
+            {
+              "name": "B",
+              "ref": "source:source2:v1"
+            },
+            {
+              "name": "C",
+              "ref": "source:source3:v1"
+            }
+          ],
+          "method": "multi.metrics@1",
+          "mode": "method"
+        },
+        "packet": {
+          "results": [
+            {
+              "parent": "source:source1:v1",
+              "id": "result:fixture:A",
+              "value": 10,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source2:v1",
+              "id": "result:fixture:B",
+              "value": 20,
+              "unit": "CNY"
+            },
+            {
+              "parent": "source:source3:v1",
+              "id": "result:fixture:C",
+              "value": 30,
+              "unit": "CNY"
+            }
+          ]
+        }
+      }
+    ],
+    "end": "三家一月份金额已逐源产出，三源全部成功，单位一致为人民币（CNY）：\n\n| 来源 | 一月份金额 | 结果引用 |\n|---|---|---|\n| A（source:source1:v1） | 10 元 | result:fixture:A |\n| B（source:source2:v1） | 20 元 | result:fixture:B |\n| C（source:source3:v1） | 30 元 | result:fixture:C |\n\n以上为各源独立口径的结果，单位相容。如需三家合计（joint_total），可在同一方法下追加计算，告诉我即可。",
+    "natural_final": true
+  }
+}

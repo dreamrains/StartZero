@@ -111,8 +111,11 @@ def test_catalog_signature_and_search():
                           "hint": "按项目口径汇报数值分布、有效数、缺失及分位数"},
                          {"id": "compare.periods@1", "title": "两期合计比较",
                           "hint": "比较同一表两个闭自然日窗口的可加指标合计、差和相对变化"}]
-    assert hints[-1] == {"id": "python@1", "title": "本地 Python 自由计算",
-                         "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图"}
+    assert hints[-2:] == [{"id": "python@1", "title": "本地 Python 自由计算",
+                           "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图"},
+                          {"id": "clean.missing@1", "title": "缺失值处理", "hint": "保留缺失、按列删行或填补"}]
+    grouping_hint = next(item["hint"] for item in hints if item["id"] == "aggregate.groups@1")
+    assert "transform.table@1" in grouping_hint and "result:" in grouping_hint
     full = signature("describe.numeric@1")
     assert set(full["params"]) == {"input", "column"} and full["example"]["method"] == "describe.numeric@1"
     assert full["unknown_rule"] and full["not_applicable"] and "q25" in full["result_shape"]

@@ -49,13 +49,15 @@ def _workbook(data: bytes, cached: bool):
         from openpyxl import load_workbook
         from openpyxl.utils.exceptions import InvalidFileException
     except ImportError:
-        raise Unavailable("缺少 Excel 读取引擎 openpyxl") from None
+        raise Unavailable("缺少 Excel 读取引擎 openpyxl", reason="import_excel_engine") from None
     book = None
     try:
         book = load_workbook(BytesIO(data), read_only=True, data_only=cached, keep_links=False)
         yield book
     except (BadZipFile, InvalidFileException, ParseError, KeyError, ValueError, TypeError, IndexError, OSError) as error:
-        raise Invalid(f"无法读取 Excel 工作簿（{type(error).__name__}）", ["filename"]) from error
+        diagnostic = type(error).__name__
+        raise Invalid(f"无法读取 Excel 工作簿（{diagnostic}）", ["filename"], reason="import_excel_parse",
+                      message_args={"diagnostic": diagnostic}) from error
     finally:
         if book is not None:
             book.close()
@@ -74,7 +76,7 @@ def worksheets(data: bytes) -> list[str]:
     with _workbook(data, cached=True) as book:
         names = [sheet.title for sheet in book.worksheets if _has_header(_header(sheet))]
     if not names:
-        raise Invalid("工作簿没有首行含表头的可用工作表", ["worksheet"])
+        raise Invalid("工作簿没有首行含表头的可用工作表", ["worksheet"], reason="import_excel_no_sheets")
     return names
 
 
@@ -85,11 +87,13 @@ def _width(row: tuple) -> int:
 def read(data: bytes, worksheet: str) -> tuple[pd.DataFrame, dict]:
     with _workbook(data, cached=True) as values_book, _workbook(data, cached=False) as formulas_book:
         if worksheet not in values_book.sheetnames:
-            raise Invalid(f"工作表不存在：{worksheet}", ["worksheet"])
+            raise Invalid(f"工作表不存在：{worksheet}", ["worksheet"], reason="import_excel_sheet_missing",
+                          message_args={"sheet": worksheet})
         values, formulas = values_book[worksheet], formulas_book[worksheet]
         header = _header(values)
         if not _has_header(header):
-            raise Invalid(f"工作表首行没有可识别表头：{worksheet}", ["worksheet"])
+            raise Invalid(f"工作表首行没有可识别表头：{worksheet}", ["worksheet"], reason="import_excel_sheet_header",
+                          message_args={"sheet": worksheet})
         formulas.reset_dimensions()
         width, last, missing_cache = _width(header), 0, 0
         rows: list[tuple] = []

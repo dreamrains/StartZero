@@ -1,0 +1,785 @@
+{
+  "source": "c08e3a6",
+  "checkout": "a0358b2",
+  "archive_sha256": "2268bfc60511440d42fb721095898228b1be806eb648d609d3b95c91595b6ffb",
+  "lock_sha256": "4809c9b453fe8ae71b8882f8df901025be64a9f89f3bbeb4ab55c404086d7f07",
+  "start_sha256": "f931d5fa1e778ea484fc45aa0073c38e43caa5223cab64813afbaf8990f9fa2f",
+  "samples": {
+    "coverage.csv": "99aab1ce6f0bf401bfe9aaa8ff11cf984b995f5471fb26d63779ed270c41dce6",
+    "daily.csv": "9c520715df9bb9abc0fbfb14f57d641635b3304f4d3013f69668eafee506989a",
+    "inputs.sqlite": "2a1b8fd19b2032913e411ac06ba40b0669fff6643052ea816c2c32cb72aee1f1",
+    "left.csv": "5172877cf15217af970786cd0a5e3771309977625d796ead65af45d2029708f9",
+    "orders.csv": "0235ffac4180f1dada84d1f9bb07ac415df8a0aeaaec97ac804ae96ac48ca01e",
+    "source1.csv": "a856ba0731e64add19cd205e7a92eae6104dcd73ca6bfc54751b66017020b46c",
+    "source2.csv": "60162562f273016bc38c3af81e622caf86d926dca0ec45bb3514f8b798cd3e63",
+    "source3.csv": "6bfc0e654732e1436fa89fa64dffddd2188c3e12d691b9ea9db32a11066084cf",
+    "source4.csv": "1e4daca67159a3b6e5d9f7068ac8352ac33ef24c3d246bc86950b1f752ce19e7",
+    "source5.csv": "8701b1335cb3e74cb4deefedc9cb35046c4df2ef5dac88d2b862ae18cc9cddab",
+    "source6.csv": "17ad2f88141be70d85af1f7771f02d0ca2908ffb6b83cd24d13575ac2c7648e2",
+    "trend.csv": "58d1c8f8b5a5d8948cdd0a84476a63e3eb777c1c8cc97c1f3a555d8b141fadd8",
+    "types.csv": "862e64c6de30d502e7e6bbf4f4d026265c0c34caab296facb69cf2da6bca4d62",
+    "version1.xlsx": "9f3089050991861a4809011cbcef2a0d0b0bf047cf3fcb805fa617fb328e0d50",
+    "version2.xlsx": "f0456a5abd704f98ae4bb79154b2b1eebb85db493895449bdc3e58ea4e76aabf"
+  },
+  "fixture": {
+    "two_level_reference_only": {
+      "unbind-revoke": [
+        [
+          [
+            "A",
+            1,
+            "north"
+          ],
+          [
+            "A",
+            2,
+            "south"
+          ],
+          [
+            "B",
+            1,
+            "north"
+          ]
+        ],
+        [
+          [
+            "A",
+            1,
+            "north"
+          ],
+          [
+            "A",
+            2,
+            "south"
+          ]
+        ],
+        [
+          [
+            "A",
+            2,
+            "south"
+          ]
+        ]
+      ],
+      "revoke-unbind": [
+        [
+          [
+            "A",
+            1,
+            "north"
+          ],
+          [
+            "A",
+            2,
+            "south"
+          ],
+          [
+            "B",
+            1,
+            "north"
+          ]
+        ],
+        [
+          [
+            "A",
+            2,
+            "south"
+          ]
+        ],
+        [
+          [
+            "A",
+            2,
+            "south"
+          ]
+        ]
+      ]
+    },
+    "same_count_sum_distinct_members": {
+      "correct_and_wrong": [
+        80,
+        800
+      ],
+      "missing": 80,
+      "duplicate": 79
+    },
+    "two_parent_fixture": {
+      "digests": {
+        "inputs.sqlite": "2a1b8fd19b2032913e411ac06ba40b0669fff6643052ea816c2c32cb72aee1f1",
+        "left.csv": "5172877cf15217af970786cd0a5e3771309977625d796ead65af45d2029708f9"
+      },
+      "good": {
+        "inputs.sqlite": "ok",
+        "left.csv": "ok"
+      },
+      "missing": {
+        "inputs.sqlite": "missing",
+        "left.csv": "ok"
+      },
+      "corrupt": {
+        "inputs.sqlite": "ok",
+        "left.csv": "corrupt"
+      }
+    },
+    "handoff_oracles": {
+      "line": [
+        "required line with block and exact registered chart",
+        "required table",
+        "review=1 after computation"
+      ],
+      "table": [
+        "table",
+        "no chart",
+        "review=1 after computation"
+      ],
+      "optional": [
+        "trend values",
+        "chart optional if adopted"
+      ],
+      "withdraw": [
+        "table",
+        "withdrawn chart excluded"
+      ],
+      "concept": [
+        "explain grouping",
+        "executions=0",
+        "review=0"
+      ],
+      "missing_chart_claim_none": [
+        "structurally valid item",
+        "explicit chart still missing",
+        "no trigger facts means review=0"
+      ],
+      "history": [
+        "daily:1365 original",
+        "daily:399 revised",
+        "last three 58,59,60 with date/unit",
+        "old answer no recalculation",
+        "online/store equal value must not substitute",
+        "ambiguous 7/30 only asks window"
+      ],
+      "coverage": [
+        "same sum wrong column",
+        "equal count missing/duplicate",
+        "legal filter/ranking complete",
+        "unknown cause separately from requested cause"
+      ]
+    }
+  },
+  "computations": {
+    "history": {
+      "computed": [
+        1365,
+        399
+      ],
+      "tail": [
+        {
+          "date": "2026-02-27",
+          "amount": "58"
+        },
+        {
+          "date": "2026-02-28",
+          "amount": "59"
+        },
+        {
+          "date": "2026-03-01",
+          "amount": "60"
+        }
+      ],
+      "signed_history": ".runtime/r22-r23/closed-history/receipt.json"
+    },
+    "authorization_fixture_only": {
+      "sheet_values": [
+        [
+          30,
+          90
+        ],
+        [
+          300,
+          900
+        ]
+      ],
+      "order_AB": [
+        [
+          30,
+          null
+        ],
+        [
+          30,
+          30
+        ],
+        [
+          30,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "order_BA": [
+        [
+          30,
+          null
+        ],
+        [
+          30,
+          30
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "independent_v2": 300
+    },
+    "six_sources": {
+      "counts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "failure_6": "5 independent, joint unavailable"
+    },
+    "sqlite_file": {
+      "inputs": [
+        [
+          2,
+          20,
+          "CNY"
+        ],
+        [
+          3,
+          null,
+          "CNY"
+        ]
+      ],
+      "left": [
+        {
+          "id": "1",
+          "amount": "10"
+        },
+        {
+          "id": "2",
+          "amount": "12"
+        },
+        {
+          "id": "2",
+          "amount": "0"
+        }
+      ],
+      "output": {
+        "inner": [
+          [
+            2,
+            0,
+            2,
+            20
+          ],
+          [
+            2,
+            12,
+            2,
+            20
+          ]
+        ],
+        "left": [
+          [
+            1,
+            10,
+            null,
+            null
+          ],
+          [
+            2,
+            0,
+            2,
+            20
+          ],
+          [
+            2,
+            12,
+            2,
+            20
+          ]
+        ],
+        "right": [
+          [
+            2,
+            0,
+            2,
+            20
+          ],
+          [
+            2,
+            12,
+            2,
+            20
+          ],
+          [
+            null,
+            null,
+            3,
+            null
+          ]
+        ],
+        "outer": [
+          [
+            1,
+            10,
+            null,
+            null
+          ],
+          [
+            2,
+            0,
+            2,
+            20
+          ],
+          [
+            2,
+            12,
+            2,
+            20
+          ],
+          [
+            null,
+            null,
+            3,
+            null
+          ]
+        ]
+      },
+      "denied": "attempt to write a readonly database",
+      "parents": [
+        "2a1b8fd19b2032913e411ac06ba40b0669fff6643052ea816c2c32cb72aee1f1",
+        "5172877cf15217af970786cd0a5e3771309977625d796ead65af45d2029708f9"
+      ]
+    },
+    "daily_alignment": [
+      [
+        1,
+        5,
+        null
+      ],
+      [
+        2,
+        null,
+        7
+      ],
+      [
+        3,
+        0,
+        11
+      ]
+    ],
+    "coverage": {
+      "correct_and_wrong": [
+        [
+          "1",
+          "3"
+        ],
+        [
+          "2",
+          "4"
+        ]
+      ],
+      "matching_sum": 22,
+      "input": 100,
+      "filtered": 80,
+      "output_groups": 3,
+      "audit_excerpt_groups": [
+        0,
+        1
+      ],
+      "omitted_duplicate": [
+        80,
+        79
+      ],
+      "bad_reference": "unknown",
+      "cause": "unknown"
+    },
+    "multi": [
+      {
+        "state": "valid",
+        "independent": [
+          [
+            10,
+            "CNY"
+          ],
+          [
+            20,
+            "CNY"
+          ],
+          [
+            30,
+            "CNY"
+          ]
+        ],
+        "joint": 60
+      },
+      {
+        "state": "C missing",
+        "independent": [
+          [
+            10,
+            "CNY"
+          ],
+          [
+            20,
+            "CNY"
+          ]
+        ],
+        "joint": null
+      },
+      {
+        "state": "C USD",
+        "independent": [
+          [
+            10,
+            "CNY"
+          ],
+          [
+            20,
+            "CNY"
+          ],
+          [
+            30,
+            "USD"
+          ]
+        ],
+        "joint": null
+      }
+    ]
+  },
+  "fallback": {
+    "closed_messages_replaced": 18,
+    "index_messages": 1,
+    "bad_ref_returns_authorized_original": true,
+    "revoked_returns_current_authorized_original": true,
+    "physical_calls": 0
+  },
+  "negative": {
+    "original": "请按日交付收入折线图。",
+    "expected": "registered line",
+    "declared": [
+      {
+        "block": "b1",
+        "id": "item1",
+        "kind": "text",
+        "label": "text",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "delivered_chart": false,
+    "host_review_count": 0,
+    "independent_business_check": "fail",
+    "host_delivery": "full"
+  },
+  "web": {
+    "browser": "158.0.4370.61",
+    "node_on_server_path": false,
+    "launcher": "signed start.bat; browser opener captured for test",
+    "session": "sess_bd0f3ed65539",
+    "answer": "ans_88f6cc010fb8",
+    "source_tab": true,
+    "refresh": true,
+    "asset_count": 6,
+    "download_sha256": "7e4cb03b27bd156c6a3604cbb2971ed88883e09d779e7bbae6d39cf6b1ffdbcb",
+    "unauthorized_status": 403,
+    "file_no_access": 403,
+    "file_after_revoke": 403
+  },
+  "report": {
+    "answer": "ans_2e62d20e0ac2",
+    "products": [
+      "result:exec_04c7eb9ffe9d:table",
+      "result:exec_04c7eb9ffe9d:trend"
+    ],
+    "rows": 60,
+    "columns": 10,
+    "chart_points": 60,
+    "edge": "158.0.4370.61",
+    "markdown_renderer": "marked",
+    "offline_html_and_md": true,
+    "pdf_pages": [
+      {
+        "first": "2026-01-01",
+        "last": "2026-01-14",
+        "rows": 14,
+        "width": 841.91998,
+        "height": 594.95996
+      },
+      {
+        "first": "2026-01-15",
+        "last": "2026-02-11",
+        "rows": 28,
+        "width": 841.91998,
+        "height": 594.95996
+      },
+      {
+        "first": "2026-02-12",
+        "last": "2026-03-01",
+        "rows": 18,
+        "width": 841.91998,
+        "height": 594.95996
+      }
+    ],
+    "fonts": [
+      "/AAAAAA+MicrosoftYaHei-Bold",
+      "/BAAAAA+MicrosoftYaHei"
+    ],
+    "pdf_text": {
+      "has_chinese_limit": true,
+      "final_numeric_cell": 540,
+      "pdfium_search_and_selection": [
+        {
+          "page": 1,
+          "index": 67,
+          "length": 6,
+          "selected_text": "无法核算利润"
+        },
+        {
+          "page": 2,
+          "index": 1307,
+          "length": 10,
+          "selected_text": "2026-02-11"
+        },
+        {
+          "page": 3,
+          "index": 935,
+          "length": 3,
+          "selected_text": "540"
+        }
+      ]
+    },
+    "relocated_zip_image": true,
+    "files": {
+      "markdown.zip": {
+        "size": 38414,
+        "sha256": "af2cf3e4a39d1ed6a44faf146d106b90d591c2162ceac149ae0a22342fa0d68e"
+      },
+      "report.html": {
+        "size": 70992,
+        "sha256": "638c07874f2544d2a837df010e43500d299f2a7ecb4f42f25baa5f0351e56faf"
+      },
+      "report.pdf": {
+        "size": 73478,
+        "sha256": "f698275fb1a93e4950dcaa118e3526b47666218fd1db0c2729c26d6a9197f4eb"
+      }
+    }
+  },
+  "pytest": {
+    "tests": "196",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0",
+    "time": "318.501"
+  },
+  "replay_nodes": [
+    "tests.test_v02_review.test_single_source_coverage_uses_registered_method_receipt[legal_filter]",
+    "tests.test_v02_review.test_single_source_coverage_uses_registered_method_receipt[equal_total]",
+    "tests.test_v02_review.test_single_source_coverage_uses_registered_method_receipt[missing]",
+    "tests.test_v02_review.test_single_source_coverage_uses_registered_method_receipt[limited_groups]",
+    "tests.test_v02_review.test_single_source_coverage_uses_registered_method_receipt[sampled_groups]",
+    "tests.test_v02_review.test_single_source_coverage_uses_registered_method_receipt[ranked_groups]",
+    "tests.test_v02_review.test_single_source_coverage_uses_registered_method_receipt[invalid_members]",
+    "tests.test_v02_review.test_review_distinguishes_same_values_filtered_on_different_input_columns[0]",
+    "tests.test_v02_review.test_review_distinguishes_same_values_filtered_on_different_input_columns[1]",
+    "tests.test_v02_review.test_review_distinguishes_same_values_filtered_on_different_input_columns[2]",
+    "tests.test_v02_review.test_filter_lineage_follows_nested_conditions_and_reused_names_in_receipt_order",
+    "tests.test_v02_review.test_review_receives_only_the_exact_source_version_and_adopted_revision[1-False]",
+    "tests.test_v02_review.test_review_receives_only_the_exact_source_version_and_adopted_revision[2-False]",
+    "tests.test_v02_review.test_review_receives_only_the_exact_source_version_and_adopted_revision[1-True]",
+    "tests.test_v02_review.test_blockless_file_handoff_survives_one_review_only_when_qualified[correct]",
+    "tests.test_v02_review.test_blockless_file_handoff_survives_one_review_only_when_qualified[wrong_source]",
+    "tests.test_v02_review.test_blockless_file_handoff_survives_one_review_only_when_qualified[format_failed]",
+    "tests.test_v02_review.test_blockless_file_handoff_survives_one_review_only_when_qualified[other_item_missing]",
+    "tests.test_v02_review.test_history_references_keep_markdown_code_literal_during_publication_and_cold_read",
+    "tests.test_v02_review.test_excess_tsv_fields_prevent_upload_and_replacement",
+    "tests.test_v02_review.test_cancel_wins_across_the_queued_to_running_transition",
+    "tests.test_v02_review.test_file_page_is_revalidated_in_one_audit_and_in_cold_read[False]",
+    "tests.test_v02_review.test_file_page_is_revalidated_in_one_audit_and_in_cold_read[True]",
+    "tests.test_v02_review.test_revoking_a_read_file_page_withholds_prose_even_when_it_also_cites_a_table",
+    "tests.test_v02_review.test_review_text_uses_authorization_of_supplied_preview_outside_products[before_commit]",
+    "tests.test_v02_review.test_review_text_uses_authorization_of_supplied_preview_outside_products[commit_race]",
+    "tests.test_v02_review.test_review_text_uses_authorization_of_supplied_preview_outside_products[cold_read]",
+    "tests.test_v02_review.test_review_text_uses_authorization_of_supplied_preview_outside_products[old_review]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[True-authorized]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[True-before_review]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[True-during_handoff]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[True-reviewing_event]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[True-review_serialized]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[True-before_commit]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[True-cold_read]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[False-authorized]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[False-before_review]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[False-during_handoff]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[False-reviewing_event]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[False-review_serialized]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[False-before_commit]",
+    "tests.test_v02_review.test_web_retracts_reviewed_prose_and_keeps_independent_files[False-cold_read]",
+    "tests.test_v02_review.test_audited_removal_of_ancillary_text_keeps_required_delivery[False]",
+    "tests.test_v02_review.test_audited_removal_of_ancillary_text_keeps_required_delivery[True]",
+    "tests.test_v02_review.test_redaction_of_optional_or_required_table_updates_cold_coverage[False]",
+    "tests.test_v02_review.test_redaction_of_optional_or_required_table_updates_cold_coverage[True]",
+    "tests.test_v02_review.test_export_is_readable_from_an_answer_only_when_the_audit_keeps_it[False]",
+    "tests.test_v02_review.test_export_is_readable_from_an_answer_only_when_the_audit_keeps_it[True]",
+    "tests.test_v02_review.test_one_audit_resolves_chart_coverage_without_parsing_the_user_language[False]",
+    "tests.test_v02_review.test_one_audit_resolves_chart_coverage_without_parsing_the_user_language[True]",
+    "tests.test_v02_review.test_primary_loop_repairs_handoff_once_before_review[unique_reference]",
+    "tests.test_v02_review.test_primary_loop_repairs_handoff_once_before_review[repeated_table]",
+    "tests.test_v02_review.test_primary_loop_repairs_handoff_once_before_review[image_alias]",
+    "tests.test_v02_review.test_primary_loop_repairs_handoff_once_before_review[long_ref]",
+    "tests.test_v02_review.test_primary_loop_repairs_handoff_once_before_review[long_image_alias]",
+    "tests.test_v02_review.test_primary_loop_repairs_handoff_once_before_review[ambiguous_reference]",
+    "tests.test_v02_review.test_primary_loop_repairs_handoff_once_before_review[malformed]",
+    "tests.test_v02_review.test_primary_loop_repairs_handoff_once_before_review[missing]",
+    "tests.test_v02_review.test_image_alias_alignment_uses_only_one_exact_declared_chart_marker",
+    "tests.test_v02_review.test_terminal_handoff_after_prose_is_parsed_before_the_only_review",
+    "tests.test_v02_review.test_handoff_uses_registered_numeric_evidence_kind_without_substituting_a_chart[value-full]",
+    "tests.test_v02_review.test_handoff_uses_registered_numeric_evidence_kind_without_substituting_a_chart[chart-partial]",
+    "tests.test_v02_review.test_handoff_example_in_code_or_before_more_prose_is_not_the_terminal_contract",
+    "tests.test_v02_review.test_precise_historical_result_and_new_short_id_do_not_collide",
+    "tests.test_v02_review.test_denominator_loss_narrows_ratio_and_keeps_independent_value[False]",
+    "tests.test_v02_review.test_denominator_loss_narrows_ratio_and_keeps_independent_value[True]",
+    "tests.test_v02_review.test_repeated_pages_reuse_verified_utf8_but_check_changes_and_rights",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[client_revoke-analysis]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[client_revoke-review]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[client_cancel-analysis]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[client_cancel-review]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[connected_revoke-analysis]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[connected_revoke-review]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[connected_cancel-analysis]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[connected_cancel-review]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[connected_deadline-analysis]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[connected_deadline-review]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[writing_revoke-analysis]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[writing_revoke-review]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[sent_revoke-analysis]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[sent_revoke-review]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[sent_drop-analysis]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[sent_drop-review]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[connect_refused-analysis]",
+    "tests.test_r21_dispatch.test_r21_production_http_dispatch[connect_refused-review]",
+    "tests.test_t13_confirmation.test_explicit_caliber_runs_without_a_card",
+    "tests.test_t13_confirmation.test_single_question_resumes_the_same_attempt_once",
+    "tests.test_t13_confirmation.test_waiting_does_not_reset_the_remaining_budget",
+    "tests.test_t13_confirmation.test_concurrent_identical_submissions_resume_once",
+    "tests.test_t13_confirmation.test_invalid_batches_close_the_original_call_with_zero_cards",
+    "tests.test_t13_confirmation.test_calls_after_a_question_in_the_same_batch_are_not_executed",
+    "tests.test_t13_confirmation.test_four_questions_keep_their_order_and_wording",
+    "tests.test_t13_confirmation.test_free_reply_goes_to_the_model_verbatim_and_plain_chat_leaves_the_card",
+    "tests.test_t13_confirmation.test_version_change_invalidates_the_old_card_until_the_user_adopts_the_new_version",
+    "tests.test_t13_confirmation.test_revoked_binding_cannot_be_adopted",
+    "tests.test_t13_confirmation.test_cancelling_the_waiting_attempt_closes_its_card",
+    "tests.test_t13_confirmation.test_other_session_and_unknown_card_are_refused",
+    "tests.test_t13_confirmation.test_web_shows_the_card_and_resumes_through_the_card_entry",
+    "tests.test_v02_file_reads.test_web_pages_reconstruct_original_utf8_crlf_and_cold_identity",
+    "tests.test_v02_file_reads.test_session_and_revoked_sources_and_result_lineage",
+    "tests.test_v02_file_reads.test_snapshot_excludes_source_and_result_registered_mid_enumeration",
+    "tests.test_v02_file_reads.test_invalid_page_locations_and_failed_originals",
+    "tests.test_v02_file_reads.test_model_inspect_pages_then_drops_revoked_file_from_next_view",
+    "tests.test_v02_method_supply.test_directory_find_signature_original_and_no_match",
+    "tests.test_v02_method_supply.test_source_preview_audit_and_saved_tail_use_exact_pages_and_files",
+    "tests.test_v02_method_supply.test_invalid_method_reaches_review_without_registering_execution",
+    "tests.test_fix_checklist.test_nonfinite_table_is_rejected_while_independent_results_stay",
+    "tests.test_fix_checklist.test_registration_failure_reports_the_real_step_and_the_attempt_settles",
+    "tests.test_fix_checklist.test_unexpected_exception_in_the_loop_leaves_a_recorded_terminal_state",
+    "tests.test_fix_checklist.test_an_exhausted_replay_script_fails_explicitly_and_the_attempt_settles",
+    "tests.test_fix_checklist.test_budget_exhausted_after_review_preparation_dispatches_no_review",
+    "tests.test_fix_checklist.test_direct_answer_returning_after_the_deadline_is_not_committed",
+    "tests.test_fix_checklist.test_review_verdict_returning_after_the_deadline_does_not_enter_the_commit",
+    "tests.test_fix_checklist.test_a_tool_in_the_same_batch_is_not_executed_once_the_deadline_passes",
+    "tests.test_fix_checklist.test_cancel_reaches_the_in_flight_transport_and_the_session_goes_on",
+    "tests.test_fix_checklist.test_cancel_during_a_python_execution_closes_the_child_and_the_attempt",
+    "tests.test_fix_checklist.test_http_transport_closes_an_in_flight_stream_when_cancelled",
+    "tests.test_fix_checklist.test_concurrent_same_key_submissions_run_once_and_read_back_one_answer",
+    "tests.test_fix_checklist.test_revocation_before_a_later_dispatch_removes_the_material_from_the_model_view",
+    "tests.test_fix_checklist.test_a_truncated_draft_is_projected_by_its_own_dependencies",
+    "tests.test_fix_checklist.test_two_consecutive_narrowings_keep_independent_items_in_order",
+    "tests.test_fix_checklist.test_review_sees_counter_evidence_beyond_the_preview_and_skips_unrelated_tables",
+    "tests.test_fix_checklist.test_business_values_in_the_view_trigger_one_review_without_declaration_or_citation",
+    "tests.test_fix_checklist.test_malformed_verdicts_take_the_unavailable_exit[{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"\\\\u53ef\\\\u4ee5\"}]}]",
+    "tests.test_fix_checklist.test_malformed_verdicts_take_the_unavailable_exit[{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"\\\\u53ef\\\\u4ee5\"}], \"missing\": 3}]",
+    "tests.test_fix_checklist.test_malformed_verdicts_take_the_unavailable_exit[text2]",
+    "tests.test_fix_checklist.test_malformed_verdicts_take_the_unavailable_exit[{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"\\\\u53ef\\\\u4ee5\"}], \"missing\": [null]}]",
+    "tests.test_fix_checklist.test_malformed_verdicts_take_the_unavailable_exit[{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"\\\\u53ef\\\\u4ee5\"}], \"missing\": [\" \"]}]",
+    "tests.test_fix_checklist.test_malformed_verdicts_take_the_unavailable_exit[text5]",
+    "tests.test_fix_checklist.test_malformed_verdicts_take_the_unavailable_exit[{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\", \"reason\": \"\\\\u53ef\\\\u4ee5\", \"text\": 5}]}]",
+    "tests.test_fix_checklist.test_malformed_verdicts_take_the_unavailable_exit[{\"verdicts\": [{\"id\": 1, \"action\": \"keep\", \"reason\": \"\\\\u53ef\\\\u4ee5\"}]}]",
+    "tests.test_fix_checklist.test_malformed_verdicts_take_the_unavailable_exit[{\"verdicts\": \"b1 keep\"}]",
+    "tests.test_fix_checklist.test_only_explicitly_reused_old_results_enter_the_review_and_the_delivery",
+    "tests.test_fix_checklist.test_a_useful_insight_keeps_its_limit_on_cold_read_and_an_unfounded_claim_is_removed",
+    "tests.test_fix_checklist.test_a_request_keeps_its_pinned_config_for_the_review_and_the_confirmation_resume",
+    "tests.test_fix_checklist.test_legacy_env_supplies_only_three_fields_and_gaps_stop_before_dispatch",
+    "tests.test_fix_checklist.test_a_request_whose_pinned_credential_is_gone_fails_before_dispatch",
+    "tests.test_fix_checklist.test_the_description_revision_adopted_by_the_analysis_is_what_review_and_old_answer_read_back",
+    "tests.test_fix_checklist.test_same_source_revisions_follow_their_own_executions_in_audit_and_cold_read",
+    "tests.test_fix_checklist.test_a_difference_cites_its_two_period_inputs_and_recomputes",
+    "tests.test_fix_checklist.test_a_unit_without_basis_stays_unknown_and_a_zero_denominator_is_a_real_gap",
+    "tests.test_fix_checklist.test_a_value_cannot_use_itself_as_a_parent_or_denominator",
+    "tests.test_fix_checklist.test_a_free_reply_is_kept_verbatim_however_long_or_padded",
+    "tests.test_fix_checklist.test_question_shape_limits_absent_from_the_design_are_gone",
+    "tests.test_fix_checklist.test_a_request_above_the_soft_target_is_still_dispatched_when_it_fits",
+    "tests.test_fix_checklist.test_cancel_aborts_the_wait_for_response_headers",
+    "tests.test_fix_checklist.test_cancel_while_waiting_for_headers_closes_the_analysis_and_the_session_goes_on",
+    "tests.test_fix_checklist.test_cancel_while_waiting_for_review_headers_closes_the_run_and_the_session_goes_on",
+    "tests.test_fix_checklist.test_deadline_closes_model_transport_before_headers[analysis]",
+    "tests.test_fix_checklist.test_deadline_closes_model_transport_before_headers[review]",
+    "tests.test_fix_checklist.test_a_table_registered_after_the_deadline_gets_no_formal_entry",
+    "tests.test_fix_checklist.test_cancel_after_a_tool_in_the_batch_leaves_the_rest_unexecuted",
+    "tests.test_fix_checklist.test_the_deadline_crossed_between_metering_and_dispatch_leaves_zero_dispatch",
+    "tests.test_fix_checklist.test_a_confirmation_card_freezes_the_budget_left_when_it_is_formed",
+    "tests.test_fix_checklist.test_a_resumed_attempt_runs_on_the_actual_remaining_time",
+    "tests.test_fix_checklist.test_model_text_beside_tool_calls_is_withheld_once_its_basis_is_revoked",
+    "tests.test_fix_checklist.test_an_uncited_truncated_draft_is_withheld_once_its_basis_is_revoked",
+    "tests.test_fix_checklist.test_an_uncited_candidate_brings_registered_summaries_to_one_review",
+    "tests.test_fix_checklist.test_audit_table_rows_follow_the_actual_read_range_and_not_draft_words[Qual foi o valor de A10?-A10 em 2026-03-16, montante 12,00.-False]",
+    "tests.test_fix_checklist.test_audit_table_rows_follow_the_actual_read_range_and_not_draft_words[Qual foi o valor de A10?-A10 em 2026-03-16, montante 12,00.-True]",
+    "tests.test_fix_checklist.test_audit_table_rows_follow_the_actual_read_range_and_not_draft_words[A10\\u306e\\u91d1\\u984d\\u306f\\u3044\\u304f\\u3089\\u3067\\u3059\\u304b\\u3002-A10 \\u306e\\uff12\\uff10\\uff12\\uff16\\u5e74\\uff13\\u6708\\uff11\\uff16\\u65e5\\u306e\\u91d1\\u984d\\u306f\\uff11\\uff12\\u3067\\u3059\\u3002-False]",
+    "tests.test_fix_checklist.test_audit_table_rows_follow_the_actual_read_range_and_not_draft_words[A10\\u306e\\u91d1\\u984d\\u306f\\u3044\\u304f\\u3089\\u3067\\u3059\\u304b\\u3002-A10 \\u306e\\uff12\\uff10\\uff12\\uff16\\u5e74\\uff13\\u6708\\uff11\\uff16\\u65e5\\u306e\\u91d1\\u984d\\u306f\\uff11\\uff12\\u3067\\u3059\\u3002-True]",
+    "tests.test_fix_checklist.test_a_verdict_missing_what_it_needs_takes_the_unavailable_exit[{\"verdicts\": [{\"id\": \"b1\", \"action\": \"keep\"}]}]",
+    "tests.test_fix_checklist.test_a_verdict_missing_what_it_needs_takes_the_unavailable_exit[{\"verdicts\": [{\"id\": \"b1\", \"action\": \"\", \"reason\": \"\\\\u53ef\\\\u4ee5\"}]}]",
+    "tests.test_fix_checklist.test_a_verdict_missing_what_it_needs_takes_the_unavailable_exit[{\"verdicts\": [{\"id\": \"b1\", \"action\": \"approve\", \"reason\": \"\\\\u53ef\\\\u4ee5\"}]}]",
+    "tests.test_fix_checklist.test_a_verdict_missing_what_it_needs_takes_the_unavailable_exit[{\"verdicts\": [{\"id\": \"b1\", \"action\": \"limit\", \"reason\": \"\\\\u9650\\\\u5b9a\\\\u8303\\\\u56f4\", \"text\": \"\"}]}]",
+    "tests.test_fix_checklist.test_a_new_attempt_under_the_same_request_keeps_the_config_pinned_by_the_request",
+    "tests.test_fix_checklist.test_rereading_a_newer_description_does_not_rewrite_what_was_already_computed",
+    "tests.test_fix_checklist.test_a_unit_the_user_stated_stays_in_the_question_and_review_not_the_product",
+    "tests.test_fix_checklist.test_a_unit_given_in_a_confirmation_reply_is_available_to_review[reply0]",
+    "tests.test_fix_checklist.test_a_unit_given_in_a_confirmation_reply_is_available_to_review[reply1]",
+    "tests.test_fix_checklist.test_a_unit_nobody_stated_stays_unknown_on_every_read_face[\\u91d1\\u989d\\u591a\\u5c11\\uff1f]",
+    "tests.test_fix_checklist.test_a_unit_nobody_stated_stays_unknown_on_every_read_face[\\u91d1\\u989d\\u5355\\u4f4d\\u662f\\u7f8e\\u5143\\u3002]",
+    "tests.test_fix_checklist.test_a_unit_nobody_stated_stays_unknown_on_every_read_face[\\u91d1\\u989d\\u6309\\u4e07\\u5143\\u7edf\\u8ba1\\u3002]",
+    "tests.test_fix_checklist.test_closed_long_packets_are_shortened_and_remeasured_before_dispatch",
+    "tests.test_fix_checklist.test_model_text_written_in_a_later_request_from_a_revoked_packet_is_withheld",
+    "tests.test_fix_checklist.test_text_answered_from_a_source_preview_is_withheld_once_revoked",
+    "tests.test_fix_checklist.test_a_later_request_that_only_restates_revoked_figures_is_withheld",
+    "tests.test_fix_checklist.test_a_restated_answer_about_readable_data_stays_after_an_unrelated_revocation",
+    "tests.test_fix_checklist.test_review_notes_naming_a_revoked_figure_are_withheld",
+    "tests.test_fix_checklist.test_review_notes_about_readable_data_stay_after_an_unrelated_revocation",
+    "tests.test_fix_checklist.test_a_pending_card_whose_bound_source_is_revoked_is_no_longer_offered",
+    "tests.test_fix_checklist.test_a_pending_card_with_readable_sources_is_offered_as_before",
+    "tests.test_fix_checklist.test_a_result_registered_before_the_deadline_is_delivered_even_if_its_packet_returns_after",
+    "tests.test_fix_checklist.test_a_result_registered_after_the_deadline_stays_internal",
+    "tests.test_fix_checklist.test_the_registration_time_is_taken_at_the_commit_itself",
+    "tests.test_fix_checklist.test_a_review_of_an_answer_from_a_source_preview_sees_the_rows_it_talks_about",
+    "tests.test_fix_checklist.test_a_verdict_that_rules_twice_on_one_block_takes_the_unavailable_exit",
+    "tests.test_fix_checklist.test_a_unit_inside_an_ordinary_term_is_not_taken_as_stated_by_the_user[\\u91d1\\u989d\\u7684\\u5206\\u4f4d\\u6570\\u662f\\u591a\\u5c11\\uff1f]",
+    "tests.test_fix_checklist.test_a_unit_inside_an_ordinary_term_is_not_taken_as_stated_by_the_user[\\u91d1\\u989d\\u7684\\u6ce2\\u52a8\\u7a0b\\u5ea6\\u5982\\u4f55\\uff1f]",
+    "tests.test_fix_checklist.test_a_unit_stated_next_to_a_number_stays_in_the_original_question",
+    "tests.test_fix_checklist.test_a_unit_after_a_chinese_numeral_remains_user_wording",
+    "tests.test_fix_checklist.test_a_small_window_triggers_convergence_before_refusing",
+    "tests.test_fix_checklist.test_the_latest_on_demand_page_is_kept_after_convergence",
+    "tests.test_fix_checklist.test_bytes_of_the_request_body_are_recorded_around_convergence",
+    "tests.test_fix_checklist.test_bytes_alone_trigger_convergence_and_the_request_is_still_dispatched"
+  ]
+}

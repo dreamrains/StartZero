@@ -58,7 +58,7 @@ def test_default_entry_executes_local_python_and_registers(app):
     result = submit_request(app, session, "每行是一笔订单。给我每日订单笔数的表和折线图。")
     assert (result["state"], result["executions"]) == ("committed", 1)
     assert app.transport.sent[0]["body"]["tools"][1]["function"]["parameters"]["properties"]["mode"]["enum"] == [
-        "method", "python", "export"]
+        "method", "python", "export", "sqlite"]
     run = packet(app.transport.sent, 1, "c1")
     assert (run["status"], run["mode"]) == ("completed", "python")
     stdout, table, chart, value = run["results"]

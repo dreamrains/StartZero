@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 import re
 
-from data_kratos.contracts.citations import citations, marker_values, replace_citations, replace_markers
+from data_kratos.contracts.citations import (RESULT_FILE_REFERENCE, RESULT_REFERENCE, citations, marker_values,
+                                            replace_citations, replace_markers, with_refs)
 from data_kratos.contracts.errors import KratosError
-from data_kratos.evidence.read_api import (AUDIT_BASIS_LOST, answer_sources, attempt_results, delivery_after_loss,
-                                           execution_coverage, execution_revisions, file_page_available,
+from data_kratos.evidence.read_api import (AUDIT_BASIS_LOST, FILE_PAGE_GAP, answer_sources, answer_view, attempt_results, delivery_after_loss,
+                                           execution_coverage, execution_revisions, file_page_available, published_result_answers,
                                            file_page_sources, read_execution, read_members, read_ref, readable_blocks,
                                            result_files, retained_review_content, review_note_digest, source_preview,
                                            source_refs, source_summaries, visible_delivery_item)
 
-__all__ = ["prepare_candidate", "review_messages", "parse_verdict", "apply_verdict", "direct_delivery",
-           "product_only", "compose", "resolve_delivery", "withhold_author", "handoff_feedback", "align_handoff",
+__all__ = ["parse_candidate", "prepare_candidate", "has_review_subjects", "review_messages", "parse_verdict", "apply_verdict", "direct_delivery",
+           "product_only", "compose", "resolve_delivery", "withhold_author", "align_handoff",
            "REVIEW_SYSTEM", "NO_REVIEW"]
 
 REVIEW_SYSTEM = """你是数据分析答复的审核模型。对照原问、候选答复的分块内容和证据，逐块裁决。
@@ -24,6 +25,7 @@ REVIEW_SYSTEM = """你是数据分析答复的审核模型。对照原问、候�
 证据里没有的数值、已证因果或收益不能写成已确认事实；与证据冲突的陈述必须处理。
 每项证据带 sources（它实际依赖的源版）和 parents（父结果）。未选入候选的证据可能改变结论，须一并核对。
 表的 profile 是各列的非空数和数值列的最小、最大值。rows 按登记的读取范围、适用的表首和最值行供给；omitted 是本次未送审的结果行数。只在完整记录对照、逐条回执或其他实际记录级证据直接证实时，才在理由、正文或缺项中点名漏计、重计的记录及其金额、分组。某条记录未出现在有省略的摘录里不能证明它未计入。只有总行数短缺时，说明能核到的行数缺口，具体记录、金额和分组保持未知。
+row_offsets 是 rows 各项在登记结果中从零开始的行位。摘录跳过的行表示没有送审。日期差异、连续性或业务断档只在所供实际记录或覆盖凭据直接证实时才能判断。不能把不相邻的行位当成连续记录。
 summary_only 表示候选没有精确引用，只提供本轮登记摘要与实际读过的页。只能核这些材料直接支持的主张，证据不足时限定原段或写具体缺项。
 file_page 是本轮实际读取的文件字符区间，offset 含端点、end_offset 不含端点。只核该页内容能够支持的陈述。
 sources 是这些源版的概况；其中的 description 是本次分析实际采用的已确认说明及其修订。同一源版有多套修订时，按 execution_ids 分别核每次执行的口径。
@@ -39,16 +41,19 @@ parameter_rejections 是宿主在执行前拒绝的实际工具调用，可核�
 - remove：数值或来源错误、无依据的已证因果或收益、引用了不存在的产物。
 对照原问和有效修订核 items，保留有证据支持的所求项，也检查候选漏报的明确所求。不要补写终稿交接字段。
 按原问核实际表、图和文件。正文里的「见附件」或原始结果定位符没有建立正式引用。所求产物已有适格证据且可与该段准确对应时，在同次 limit 改写中用它的 [E数字] 关联；缺适格产物或无法绑定时写入 missing。无关的试作失败不写入 missing。
-candidate 中带 file 的审查项对应 items 中的具体文件。按原问逐项核对 ref 的来源、处理和 format，沿该审查项的 id 给 keep 或 remove；只认可符合原问的实际文件。正文的 keep 只裁决正文，同一结果的不同文件格式分别裁决。文件项的 remove reason 写明该文件实际缺口，发布会按文件项展示，missing 不重复。候选漏报或文件裁决未覆盖的真实缺项仍列入 missing。文件项不会生成正文。
+candidate 中带 file 的审查项对应 items 中实际可用的文件。按原问逐项核对 ref 的来源、处理和 format，沿该审查项的 id 给 keep 或 remove。同结果的不同格式独立裁决。正文裁决只作用于该段，文件裁决不生成正文。文件的 remove reason 和 items 已记录的 missing 由发布按项展示，missing 不重复。候选漏报的实际所求仍须列明。
+candidate 中带 result 的审查项是作者用精确引用独立交付的表、数值或摘要。核对 ref、登记类型、父源、范围与所求。适格时对此项给 keep，实际缺口时给 remove 并说明缺失。该项的裁决不会生成正文，也不代替对正文或实际文件的裁决。
 已核事实、带明确限制的有用洞察和通用说明可以保留。候选里的 [E数字] 对应同号证据。
 同次审核核对探索图、图旁说明和关联正文。图的数据与计算可核但归因不足时，保留图及原证据短号，写明来源口径、所欠条件和可成立的观察。若已有反证，就近披露。原问要求确定原因而证据不够时明确列为缺项。
 分组计数只支持总差对应哪些组。如果正文把组别差值写成已证实的业务原因（例如依据两期笔数断言「下降由该渠道造成」），保留实际分组差值，并在同一处写明证据能否确定原因。
 confirmation 若给出，是宿主本轮向用户发出的确认卡及用户的答复，它确定本次请求采用的口径，与原问同等有效：
 口径与用户答复一致的陈述按已确认处理，不要因为原问本身没有写明而改弱或列为缺项；它不是数据证据，数值仍须有证据支持。
+revisions 若给出，是已送入本轮分析的用户补充原话，按顺序核对最后仍有效的所求与口径。
 
 missing 只记录原问或最后有效修订所求、应用本次裁决后仍未交付的部分。即使保留了部分结果，或 limit 的 text 已说明缺口，实际未交付的所求仍须列明。仅收窄表述且所求均已交付时没有缺项。
+原问明确要求联合总额或差值，而登记表只含分源并列值时，保留可交的并列表，在 missing 记录缺少的联合量及已知原因。
 逐条区分未交付的目标与它的原因状态。已核原因随该缺口说明，无法确认时写「原因未知」。用户只要求如实说明数据范围或限制时，明确披露原因未知已经交付这项说明，不能再把原因说明列为未交付。只有用户明确要求查明原因、裁决后仍不能确定时，才把查明原因列为所求缺项。
-所有所求项已交付时必须返回 "missing": []。已交付的判断写在 reason，必要的适用限制随 text 说明。合法筛选排除的记录、按要求只取前 N 时未展示的组、可选展示建议，以及只要求各组时未要求的总计，都不得写入 missing。
+所有所求项已交付时必须返回 "missing": []。已交付的判断写在 reason，必要的适用限制随 text 说明。仅用于内部取材、排除异源或交叉核对的步骤不构成所求交付。合法筛选排除的记录、按要求只取前 N 时未展示的组、可选展示建议和未要求的总计同样不写入 missing。
 missing 是非空字符串组成的数组。每个缺项用一条字符串同时承载所求及缺口，不使用对象。比如原问明确要求汇总整个期间，而结果缺四月记录时，使用 "missing": ["全期间汇总缺少四月原始记录，原因未知。"]。
 
 只输出一个 JSON 对象，不要输出其他文字：
@@ -58,13 +63,14 @@ verdicts 必须覆盖每一个候选块；action 为 limit 时 text 不能为空
 AUDIT_ROWS = 30  # 被引表固定给出的首部行；实际读到的行和最值行按各自规则取材
 EXTREME_ROWS = 20
 ACTIONS = ("keep", "limit", "remove")
+CLAIM_NONE = "<!--claims:none-->"
+CLAIM_NEW = "<!--claims:new-->"
+HANDOFF = "<!--handoff:"
 UNREADABLE = "引用的产物不存在或当前不可读"
 NO_REVIEW = {"state": "none", "call_id": None}
 PRODUCTS = ("table", "chart", "value", "summary")
-HISTORY_REF = re.compile(r"(?<!\[)\[(result:[^\[\]\s]+)\](?!\])")
 EVIDENCE_REF = re.compile(r"\[E\d+\]")
 CHART_IMAGE_ALIAS = re.compile(r"^!\[([^\[\]\r\n]*)\]\((p[0-9]+)\)[ \t]*(?=\r?$)")
-FILE_PAGE_GAP = "用于作答的文件页当前不可读，相应内容未提供。"
 FILE_HANDOFF_GAP = "导出文件未完成有效交接，未提供下载。"
 FILE_REVIEW_GAP = "本次审核未明确保留该文件。"
 
@@ -90,58 +96,126 @@ def _blocks(body: str) -> list[str]:
     return [block for block in blocks if block]
 
 
-def handoff_feedback(candidate: dict) -> str:
-    """定位已提交交接的结构偏差。"""
-    return _check_handoff(candidate, align=False)[1]
+def parse_candidate(text: str) -> dict:
+    """读取终稿末尾的交接标记，并兼容同一行紧接正文的有效 JSON。"""
+    body = text.rstrip()
+    before, marker, tail = body.rpartition(HANDOFF)
+    own_line = not before.rsplit("\n", 1)[-1].strip()
+    if marker and (own_line or tail.endswith("-->")) and not sum(
+            line.lstrip().startswith("```") for line in before.splitlines()) % 2:
+        try:
+            handoff = json.loads(tail[:-3]) if tail.endswith("-->") else None
+        except ValueError:
+            handoff = None
+        if own_line or isinstance(handoff, dict):
+            claim = handoff.get("claim") if isinstance(handoff, dict) else None
+            compact_handoff = (isinstance(handoff, dict) and set(handoff) == {"version", "claim", "items"}
+                               and type(handoff["version"]) is int and handoff["version"] == 2)
+            valid_shape = isinstance(handoff, dict) and (set(handoff) == {"claim", "items"} or compact_handoff)
+            items = (_handoff_items(handoff.get("items"), compact_handoff)
+                     if valid_shape and claim in ("new", "none") else None)
+            return {"body": before.rstrip(), "claimed_new": claim if claim in ("new", "none") else None,
+                    "items": items, **({"handoff_error": True} if items is None else {}),
+                    **({"handoff_version": 2} if compact_handoff and items is not None else {})}
+    for token, claim in ((CLAIM_NONE, "none"), (CLAIM_NEW, "new")):
+        if body.endswith(token):
+            return {"body": body[:-len(token)].rstrip(), "claimed_new": claim, "items": None}
+    return {"body": body, "claimed_new": None, "items": None}
 
 
-def align_handoff(candidate: dict) -> tuple[dict, str]:
+def _handoff_items(items, compact_handoff: bool = False) -> list[dict] | None:
+    if not isinstance(items, list) or not items:
+        return None
+    fields = {"id", "label", "kind", "required", "block", "ref", "chart_kind", "format", "missing"}
+    ids = set()
+    normalized = []
+    for index, item in enumerate(items, 1):
+        if not isinstance(item, dict) or (compact_handoff and "id" in item):
+            return None
+        if compact_handoff:
+            item = {**item, "id": f"item{index}"}
+        if (set(item) - fields
+                or not all(isinstance(value, str) and value.strip()
+                           for name, value in item.items() if name != "required")
+                or not item.get("id") or not item.get("label") or item["id"] in ids
+                or type(item.get("required")) is not bool):
+            return None
+        kind = item.get("kind")
+        if (kind not in ("text", "table", "chart", "file", "value", "summary")
+                or ("chart_kind" in item and kind != "chart")
+                or ("format" in item) != (kind == "file")
+                or (kind == "file" and item["format"] not in ("csv", "xlsx", "json", "html"))
+                or (kind == "text" and "ref" in item)):
+            return None
+        if "missing" not in item and (kind != "text" and "ref" not in item
+                                      or (kind == "text" or kind == "chart" and not compact_handoff) and "block" not in item):
+            return None
+        ids.add(item["id"])
+        normalized.append(item)
+    return normalized
+
+
+def align_handoff(candidate: dict, *, ref_aliases: dict | None = None) -> tuple[dict, str]:
     """按作者给出的精确引用对齐图的标记和交接位置。"""
-    return _check_handoff(candidate, align=True)
-
-
-def _check_handoff(candidate: dict, *, align: bool, ref_aliases: dict | None = None) -> tuple[dict, str]:
     if candidate.get("handoff_error"):
         return candidate, "末行交接字段不符合合同。文字项只填 block；登记品用 ref，图种和文件格式沿相应字段。"
     if not candidate.get("items"):
         return candidate, ""
+    file_refs = {item["ref"]: item["ref"].removeprefix("file:") for item in candidate["items"]
+                 if item["kind"] == "file" and item.get("ref", "").startswith("file:result:")}
+    if file_refs:
+        body = replace_markers(candidate["body"], RESULT_FILE_REFERENCE,
+                               lambda match: f"[{file_refs[match[1]]}]" if match[1] in file_refs else match[0])
+        items = [{**item, "ref": file_refs[item["ref"]]}
+                 if item["kind"] == "file" and item.get("ref") in file_refs else item for item in candidate["items"]]
+        candidate = {**candidate, "body": body, "items": items}
     ref_aliases = ref_aliases or {}
-    if align:
-        body = candidate["body"]
-        chart_aliases = {ref_aliases.get(item["ref"], item["ref"]) for item in candidate["items"]
-                         if item["kind"] == "chart" and "ref" in item and "missing" not in item}
-        if chart_aliases:
-            images = Counter()
+    body = candidate["body"]
+    chart_aliases = {ref_aliases.get(item["ref"], item["ref"]) for item in candidate["items"]
+                     if item["kind"] == "chart" and "ref" in item and "missing" not in item}
+    if chart_aliases:
+        images = Counter()
 
-            def collect(match):
-                images[match[2]] += 1
-                return match[0]
+        def collect(match):
+            images[match[2]] += 1
+            return match[0]
 
-            replace_markers(body, CHART_IMAGE_ALIAS, collect)
-            unique = {alias for alias, count in images.items() if count == 1}
-            convertible = (unique & chart_aliases) - set(citations(body))
-            if convertible:
-                body = replace_markers(body, CHART_IMAGE_ALIAS, lambda match: (
-                    f"{match[1]} [[{match[2]}]]".lstrip() if match[2] in convertible else match[0]))
-                candidate = {**candidate, "body": body}
-    blocks = {f"b{index}": set(citations(text)) | set(marker_values(text, HISTORY_REF))
+        replace_markers(body, CHART_IMAGE_ALIAS, collect)
+        unique = {alias for alias, count in images.items() if count == 1}
+        convertible = (unique & chart_aliases) - set(citations(body))
+        if convertible:
+            body = replace_markers(body, CHART_IMAGE_ALIAS, lambda match: (
+                f"{match[1]} [[{match[2]}]]".lstrip() if match[2] in convertible else match[0]))
+            candidate = {**candidate, "body": body}
+    blocks = {f"b{index}": {ref_aliases.get(ref, ref) for ref in (*citations(text), *marker_values(text, RESULT_REFERENCE))}
               for index, text in enumerate(_blocks(candidate["body"]), 1)}
+    has_markers = any(blocks.values())
     feedback, items = [], []
     for item in candidate["items"]:
         block, ref = item.get("block"), item.get("ref")
-        aliases = {ref, ref_aliases.get(ref)} if item["kind"] in PRODUCTS else {ref}
-        if block and ref and not aliases.intersection(blocks.get(block, ())):
-            found = [key for key, refs in blocks.items() if aliases.intersection(refs)]
-            if align and len(found) == 1 and "missing" not in item:
+        if item["kind"] == "text" and "missing" not in item and block not in blocks:
+            feedback.append(f"文字项 {item['id']} 关联的 {block} 没有正文；请给出正文及准确段号，或写明实际缺项。")
+        alias = ref_aliases.get(ref, ref)
+        infer_chart_block = (candidate.get("handoff_version") == 2 and item["kind"] == "chart"
+                             and not block and "missing" not in item)
+        if ref and (infer_chart_block or block and alias not in blocks.get(block, ())):
+            found = [key for key, refs in blocks.items() if alias in refs]
+            if len(found) == 1 and "missing" not in item:
                 item = {**item, "block": found[0]}
-            elif align and found and item["kind"] in ("table", "value", "summary") and "missing" not in item:
+            elif found and item["kind"] in ("table", "value", "summary") and "missing" not in item:
                 # 独立结果的精确引用已在正文；重复引用无需再指定展示段。
                 item = {key: value for key, value in item.items() if key != "block"}
+            elif infer_chart_block and found:
+                feedback.append(f"图项 {item['id']} 在 {'、'.join(found)} 多处引用 {ref}，请填写实际图注所在的 block。")
             elif found:
                 feedback.append(f"项 {item['id']} 指向 {block}，正文中的 {ref} 实际出现在 {'、'.join(found)}。")
             elif item["kind"] == "file" and "missing" not in item:
                 feedback.append(f"文件项 {item['id']} 指向 {block}，该块没有 {ref} 的正式引用。"
                                 "如按原问独立交文件，省略 block；原问要求正文留空时只给末行交接。")
+            elif (block and item["kind"] in ("table", "value", "summary") and ref.startswith("result:")
+                  and "missing" not in item and not has_markers):
+                feedback.append(f"项 {item['id']} 声明关联正文 {block}，正文没有正式引用标记。"
+                                f"将 [{ref}] 放在实际承载该结果的段落，并校对 block。")
         items.append(item)
     return {**candidate, "items": items}, " ".join(feedback)
 
@@ -154,19 +228,42 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     候选漏引时只供本轮登记摘要和实际读取证据。
     """
     candidate = attempt["facts"].get("candidate") or {"body": "", "claimed_new": None}
-    late = set(attempt["facts"].get("late_results") or [])  # 整轮时限用尽后才登记的结果没有正式入口
+    facts = attempt["facts"]
+    late = set(facts.get("late_results") or [])  # 整轮时限用尽后才登记的结果没有正式入口
     own = {item["product_ref"]: item for item in attempt_results(store, session_id, attempt["attempt_id"])
            if item["product_ref"] and item["ref"] not in late}
-    if any(item["kind"] in PRODUCTS and item.get("ref", "").startswith("result:") and item.get("block")
-           for item in candidate.get("items") or []):
-        # 同一登记结果可用长 ID 交接、用短号引正文。身份映射沿已有可读结果，不另读登记表。
-        aliases = {view["ref"]: cite for cite, view in own.items() if view["status"] == "available"}
-        candidate, _ = _check_handoff(candidate, align=True, ref_aliases=aliases)
-    carried = attempt["facts"].get("carried") or {}
-    reused = _reused(store, session_id, attempt["facts"].get("reused") or [], own)
+    carried = dict(facts.get("carried") or {})
+    handoff_refs = {item["ref"] for item in candidate.get("items") or [] if item.get("ref")}
+    explicit_refs = set(marker_values(candidate["body"], RESULT_REFERENCE))
+    requested = explicit_refs.copy()
+    requested.update(carried[cite] for cite in set(citations(candidate["body"])) | handoff_refs
+                     if cite in carried and cite not in own)
+    requested.update(ref for ref in handoff_refs if ref.startswith("result:"))
+    prior_answers = published_result_answers(store, session_id, requested - {view["ref"] for view in own.values()})
+    published = {ref for answer in prior_answers for ref in answer["products"] if ref in requested}
+    prior_aliases = defaultdict(set)
+    for original in prior_answers:
+        for cite, ref in original["citations"].items():
+            if ref in published:
+                prior_aliases[cite].add(ref)
+    for cite, refs in prior_aliases.items():
+        if cite in carried:
+            refs.add(carried[cite])
+        if len(refs) == 1 and cite not in (facts.get("carried_conflicts") or []):
+            carried[cite] = next(iter(refs))
+        else:
+            carried.pop(cite, None)
+    browsed = set(facts.get("browsed_results", facts.get("reused")) or [])
+    reused = _reused(store, session_id, sorted(((requested & browsed) | published) - late), own)
     by_ref = {view["ref"]: view for view in reused}
-    body, historical = _history_cites(candidate["body"], own, carried, by_ref)
-    facts = attempt["facts"]
+    if any(item["kind"] in PRODUCTS and (explicit_refs or item.get("ref", "").startswith("result:"))
+           and (item.get("block") or candidate.get("handoff_version") == 2 and item["kind"] == "chart")
+           for item in candidate.get("items") or []):
+        # 正文和交接可用同一登记结果的不同写法。沿已知、可读的身份对齐。
+        aliases = {view["ref"]: cite for cite, view in own.items() if view["status"] == "available"}
+        aliases.update({ref: cite for cite, ref in carried.items() if cite not in own and ref in by_ref})
+        candidate, _ = align_handoff(candidate, ref_aliases=aliases)
+    body, historical = _result_cites(candidate["body"], own, carried, by_ref)
     seen_pages = facts.get("file_pages", [])
     checked_pages = {_file_page_key(page) for page in file_pages}
     blocks = []
@@ -193,7 +290,6 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     cited_refs = {ref for block in surviving for ref in block["refs"]}
     views = {view["ref"]: view for view in (*own.values(), *reused)}
     items = candidate.get("items")
-    named = set()
     if items is not None:
         items = [dict(item) for item in items]
         for item in items:
@@ -204,17 +300,40 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
                     actual_kind = views[ref]["kind"]
                     if {item["kind"], actual_kind} == {"value", "summary"}:
                         item["kind"] = actual_kind
-                    named.add(ref)
-    summary_only = not cited_refs
+    file_gaps = _file_gaps(store, items, views, surviving)
+    named = {item["ref"] for item in items or [] if item.get("ref") in views and "missing" not in item
+             and item["id"] not in file_gaps}
+    standalone = [
+        item for item in items or []
+        if surviving and item["kind"] in ("table", "value", "summary") and not item.get("block")
+        and "missing" not in item and (view := views.get(item.get("ref")))
+        and view["status"] == "available" and view["kind"] == item["kind"] and view["ref"] not in cited_refs
+    ]
+    qualified_file = any(item["kind"] == "file" and item["id"] not in file_gaps for item in items or [])
+    summary_only = not (cited_refs or standalone or qualified_file)
+    selected = cited_refs | named
+    old_business = {ref for ref in (selected & published) if ref in by_ref and by_ref[ref]["kind"] in PRODUCTS}
+    verbatim = False
+    if old_business and not facts["data_seen"]:
+        normalized = _blocks(with_refs(body, resolve))
+        for original in prior_answers:
+            if old_business <= original["products"]:
+                visible = answer_view(store, session_id, original["answer_id"])
+                if (old_business <= set(visible["products"])
+                        and normalized == _blocks(with_refs(visible["body"], visible["citations"]))):
+                    verbatim = True
+                    break
     # 本轮登记的产物：被引的（``used`` 记它是否作为审核依据），以及与依据同源、同父结果而可能改变结论的
     evidence = [{"reused": False, "key": key, "view": view, "cited": key in cited,
                  "used": key in cited or summary_only or view["ref"] in named}
                 for key, view in own.items() if view["status"] == "available"]
-    old = [view for view in reused if view["ref"] in cited_refs or view["ref"] in named]
-    lineage = {dep for item in evidence if item["used"] for dep in item["view"]["depends"]}
-    lineage |= {parent for item in evidence if item["used"] for parent in item["view"]["parents"]}
+    old = [view for view in reused if view["ref"] in selected and view["status"] == "available"]
+    seeds = [item["view"] for item in evidence if item["used"]] + old
+    parents = _with_parents(store, session_id, seeds)
+    lineage = {member for view in parents if view["status"] == "available"
+               for member in (view["ref"], *view["depends"], *view["parents"])}
     evidence = [item for item in evidence if item["used"] or _related(item["view"], lineage)]
-    parents = _with_parents(store, session_id, [item["view"] for item in evidence] + old)
+    parents = _with_parents(store, session_id, parents + [item["view"] for item in evidence if not item["used"]])
     included = {item["view"]["ref"] for item in evidence}
     for view in parents:  # 当前证据、明确复用的旧产物及其父依赖
         if view["status"] == "available" and view["ref"] not in included:
@@ -234,17 +353,18 @@ def prepare_candidate(store, session_id: str, attempt: dict, file_pages: tuple |
     exports = [view for view in own.values() if view["kind"] == "export" and view["status"] == "available"]
     return {
         "blocks": blocks, "products": own, "evidence": evidence, "broken_blocks": broken,
-        "resolve": resolve, "exports": exports, "items": items, "views": views,
+        "resolve": resolve, "exports": exports, "items": items, "views": views, "standalone": standalone, "file_gaps": file_gaps,
         "author_basis": candidate.get("input_basis"),
         "file_only": bool(not blocks and items and all(item["kind"] == "file" for item in items)),
         "file_pages": file_pages, "file_pages_lost": bool(lost), "summary_only": summary_only,
         "deliverable": any(view["status"] == "available" for view in own.values()),
-        "needs_audit": bool(facts["data_seen"] or candidate.get("claimed_new") == "new"
+        "needs_audit": bool(facts["data_seen"] or (candidate.get("claimed_new") == "new" and not verbatim)
+                            or (old_business and items is not None and not verbatim) or standalone
                             or any(cite in own and own[cite]["kind"] in PRODUCTS for block in blocks for cite in block["cites"])),
         "truncated": bool(candidate.get("truncated"))}
 
 
-def withhold_author(prepared: dict) -> None:
+def withhold_author(store, prepared: dict) -> None:
     """失权稿件只保可核验的结构化交接，候选原文留内部。"""
     prepared["author_withheld"] = True
     prepared["broken_blocks"] = [block["id"] for block in prepared["blocks"]]
@@ -264,15 +384,17 @@ def withhold_author(prepared: dict) -> None:
             item.pop("block")
         items.append(item)
     prepared["items"] = items
+    prepared["file_gaps"] = _file_gaps(store, items, prepared["views"], ())
 
 
-def _history_cites(body: str, own: dict, carried: dict, by_ref: dict) -> tuple[str, dict]:
-    """按已读回的精确结果身份还原历史标记，避开本轮作者短号。"""
+def _result_cites(body: str, own: dict, carried: dict, by_ref: dict) -> tuple[str, dict]:
+    """将精确结果身份映射为本轮及已复用的短号。"""
     historical = {cite: ref for cite, ref in carried.items() if cite not in own}
     aliases = {ref: cite for cite, ref in historical.items()}
+    aliases.update({view["ref"]: cite for cite, view in own.items()})
     occupied = {*own, *carried, *citations(body)}
     next_id = 1
-    for ref in marker_values(body, HISTORY_REF):
+    for ref in marker_values(body, RESULT_REFERENCE):
         if ref not in aliases:
             while f"p{next_id}" in occupied:
                 next_id += 1
@@ -280,7 +402,7 @@ def _history_cites(body: str, own: dict, carried: dict, by_ref: dict) -> tuple[s
             next_id += 1
             if ref in by_ref:
                 historical[cite] = ref
-    return replace_markers(body, HISTORY_REF, lambda match: f"[[{aliases[match[1]]}]]"), historical
+    return replace_markers(body, RESULT_REFERENCE, lambda match: f"[[{aliases[match[1]]}]]"), historical
 
 
 def _related(view: dict, lineage: set) -> bool:
@@ -290,18 +412,20 @@ def _related(view: dict, lineage: set) -> bool:
 
 def _with_parents(store, session_id: str, views: list[dict]) -> list[dict]:
     """明确复用的旧产物及其父结果链：父结果仍在且属于本会话的才列入。"""
-    found, pending = list(views), [parent for view in views for parent in view["parents"]]
+    found = {view["ref"]: view for view in views}
+    pending = [parent for view in views if view["status"] == "available" for parent in view["parents"]]
     while pending:
         ref = pending.pop()
-        if any(item["ref"] == ref for item in found):
+        if ref in found:
             continue
         try:
             view = read_ref(store, session_id, ref, load=False)
         except KratosError:
             continue
-        found.append(view)
-        pending += view["parents"]
-    return found
+        found[ref] = view
+        if view["status"] == "available":
+            pending.extend(view["parents"])
+    return list(found.values())
 
 
 def _reused(store, session_id: str, refs: list[str], own: dict) -> list[dict]:
@@ -327,6 +451,7 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
     """
     evidence, numbers = [], {}
     result_pages = attempt["facts"].get("result_pages", [])
+    standalone_refs = {item["ref"] for item in prepared["standalone"]}
     sources = source_refs(store, {dep for item in prepared["evidence"] for dep in item["view"]["depends"]})
     for item in prepared["evidence"]:
         view, meta = item["view"], item["view"]["meta"]
@@ -346,7 +471,8 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
                 evidence.append({**entry, "columns": view["columns"], "row_count": view["row_count"],
                                  "scope": view["scope"], **({"pages": pages} if pages else {})})
             else:
-                evidence.append({**entry, **_table_evidence(store, session_id, view, pages, item["cited"])})
+                evidence.append({**entry, **_table_evidence(
+                    store, session_id, view, pages, item["cited"] or view["ref"] in standalone_refs)})
         elif view["kind"] == "value":
             entry.update(label=meta.get("label"), value=meta.get("value"), unit=meta.get("unit"), scope=meta.get("scope"),
                          **({"unit_declared": meta["unit_declared"]} if meta.get("unit_declared") else {}),
@@ -374,6 +500,9 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
     candidate.extend({"id": f"b{index}", "text": item["label"],
                       "file": {key: item[key] for key in ("id", "ref", "format", "missing") if key in item}}
                      for index, item in _file_subjects(prepared))
+    candidate.extend({"id": f"b{index}", "text": item["label"],
+                      "result": {key: item[key] for key in ("id", "ref", "kind")}}
+                     for index, item in _result_subjects(prepared))
     # 来源概况只给证据实际依赖的源版，以及本轮读过详情、据此作答的来源
     relevant = set(sources) | set(attempt["facts"].get("inspected") or [])
     executions = [read_execution(store, execution_id) for execution_id in dict.fromkeys(
@@ -381,11 +510,13 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
     adopted = execution_revisions(executions)
     for source_id, revision in (attempt["facts"].get("descriptions") or {}).items():
         adopted.setdefault(source_id, {revision: []})  # 没有计算结果回指的来源按本次读到的修订
-    summaries = source_summaries(store, session_id, relevant, adopted)
     views = {item["view"]["ref"]: item["view"] for item in prepared["evidence"]}
+    summaries = source_summaries(store, session_id, relevant, adopted, result_refs=views)
     tables = {view["execution_id"]: view for view in views.values() if view["kind"] == "table"}
-    authorized_refs = {item["ref"] for item in summaries}
-    readable_sources = {source_id: ref for source_id, ref in sources.items() if ref in authorized_refs}
+    authorized_refs = {item["ref"] for item in summaries if "source_id" not in item}
+    authorized_inherited = {item["source_id"] for item in summaries if "source_id" in item}
+    readable_sources = {source_id: ref for source_id, ref in sources.items()
+                        if ref in authorized_refs or source_id in authorized_inherited}
     execution_details = []
     for execution in executions:
         details = _execution_limits(execution)
@@ -395,12 +526,20 @@ def review_messages(store, session_id: str, prepared: dict, attempt: dict) -> li
             if coverage is not None:
                 details["coverage"] = coverage
         execution_details.append(details)
+    items = prepared["items"]
+    if prepared["file_gaps"]:
+        items = [({**{key: value for key, value in item.items() if key != "ref"},
+                   "missing": prepared["file_gaps"][item["id"]]} if item["id"] in prepared["file_gaps"] else item)
+                 for item in items]
     basis = {"question": attempt["question"], "candidate": candidate, "evidence": evidence, "citations": numbers,
-             "items": prepared["items"], "claim": (attempt["facts"].get("candidate") or {}).get("claimed_new"),
+             "items": items, "claim": (attempt["facts"].get("candidate") or {}).get("claimed_new"),
+             **({"revisions": attempt["facts"]["revisions"]} if attempt["facts"].get("revisions") else {}),
              **({"sources": summaries} if summaries else {}),
              **({"executions": execution_details} if execution_details else {}),
              **({"parameter_rejections": attempt["facts"]["parameter_rejections"]}
                 if attempt["facts"].get("parameter_rejections") else {}),
+             **({"input_failures": list(attempt["facts"]["input_failures"].values())}
+                if attempt["facts"].get("input_failures") else {}),
              **({"confirmation": _confirmation(attempt)} if attempt["facts"].get("resume") else {})}
     return [{"role": "system", "content": REVIEW_SYSTEM},
             {"role": "user", "content": json.dumps(basis, ensure_ascii=False)}]
@@ -454,11 +593,12 @@ def _table_evidence(store, session_id: str, view: dict, recorded: list[dict], ci
     profile, extreme_rows = _table_profile(columns, rows)
     extremes = sorted(extreme_rows - head - read)[:EXTREME_ROWS]
     page = sorted(head | read | set(extremes))
+    omitted = max(view["row_count"] - len(page), 0)
     return {"columns": columns, "row_count": view["row_count"], "scope": view.get("scope"),
             "profile": profile,
             "rows": [dict(zip(columns, rows[index])) for index in page],
             "sampled": {"head": len(head), "read": len(read), "extremes": len(extremes)},
-            "omitted": max(view["row_count"] - len(page), 0)}
+            "omitted": omitted, **({"row_offsets": page} if omitted else {})}
 
 
 def _table_profile(columns: list[str], rows: list[list]) -> tuple[dict, set[int]]:
@@ -503,6 +643,8 @@ def _confirmation(attempt: dict) -> dict:
     replies = [{**item, "choice": labels[item["id"], item["option_id"]]} if "option_id" in item else item
                for item in resume["reply"]["answers"]]
     confirmation = {"card_id": resume["card_id"], "questions": resume["questions"], "reply": replies}
+    if resume.get("bindings"):
+        confirmation["sources"] = [binding["ref"] for binding in resume["bindings"]]
     if resume.get("kind") == "superseded":
         confirmation["note"] = "卡绑定的来源已换到当前版本，用户选择按当前版本继续"
     return confirmation
@@ -551,9 +693,32 @@ def _key(block_id: str) -> str:
     return block_id.strip().lower().lstrip("b")
 
 
+def _file_gaps(store, items, views, surviving) -> dict:
+    visible = {block["id"]: block for block in surviving}
+    gaps = {}
+    for item in items or []:
+        if item["kind"] == "file":
+            available, reason = _item_coverage(store, item, views.get(item.get("ref")), visible.get(item.get("block")), ())
+            if not available:
+                gaps[item["id"]] = reason
+    return gaps
+
+
 def _file_subjects(prepared: dict):
     files = (item for item in prepared["items"] or [] if item["kind"] == "file")
-    return enumerate(files, len(prepared["blocks"]) + 1)
+    return ((index, item) for index, item in enumerate(files, len(prepared["blocks"]) + 1)
+            if item["id"] not in prepared["file_gaps"])
+
+
+def _result_subjects(prepared: dict):
+    first = len(prepared["blocks"]) + sum(item["kind"] == "file" for item in prepared["items"] or []) + 1
+    return enumerate(prepared["standalone"], first)
+
+
+def has_review_subjects(prepared: dict) -> bool:
+    """Require a surviving candidate, including a separately eligible file or result."""
+    return bool(next(_file_subjects(prepared), None) or prepared["standalone"] or any(
+        block["id"] not in prepared["broken_blocks"] for block in prepared["blocks"]))
 
 
 def apply_verdict(prepared: dict, verdict: dict) -> dict | None:
@@ -569,6 +734,14 @@ def apply_verdict(prepared: dict, verdict: dict) -> dict | None:
             files[item["id"]] = FILE_REVIEW_GAP
         else:
             files[item["id"]] = None if ruling["action"] == "keep" else ruling["reason"][:300]
+    results = {}
+    for index, item in _result_subjects(prepared):
+        ruling = rulings.get(str(index))
+        results[item["id"]] = (
+            None if ruling and ruling["action"] == "keep"
+            else ruling["reason"][:300] if ruling and ruling["reason"].strip()
+            else "本次审核未明确保留该登记结果。"
+        )
     for block in prepared["blocks"]:
         if block["id"] in prepared["broken_blocks"]:  # 坏引用块不送审，按实际原因扣留，不需要裁决
             withheld.append({"id": block["id"], "reason": UNREADABLE})
@@ -589,7 +762,7 @@ def apply_verdict(prepared: dict, verdict: dict) -> dict | None:
             kept.append({**block, "action": action})
         else:
             withheld.append({"id": block["id"], "reason": reason})
-    return {"blocks": kept, "withheld": withheld, "gaps": gaps[:20], "file_rulings": files}
+    return {"blocks": kept, "withheld": withheld, "gaps": gaps[:20], "file_rulings": files, "result_rulings": results}
 
 
 def _restore(text: str, back: dict) -> str:
@@ -617,8 +790,12 @@ def compose(store, delivery: dict, prepared: dict, status: str, review: dict) ->
     """可提交组成：保留块、它们实际引用的产物、具名缺项与已知扣留。"""
     reviewed = status == "complete" and review["state"] == "passed"
     blocks = delivery["blocks"]
+    result_rulings = delivery.get("result_rulings", {}) if reviewed else {}
+    withheld_results = {item["ref"] for item in prepared["standalone"] if result_rulings.get(item["id"])}
+    blocks = [_without_refs(block, withheld_results) for block in blocks]
     own = [view["ref"] for view in prepared["products"].values()
-           if view["status"] == "available" and view["kind"] != "export" and (not reviewed or view["kind"] != "chart")]
+           if view["status"] == "available" and view["ref"] not in withheld_results
+           and view["kind"] != "export" and (not reviewed or view["kind"] != "chart")]
     notes = [delivery["note"]] if delivery.get("note") else []
     refs = list(dict.fromkeys(ref for block in blocks for ref in block["refs"]))
     items = prepared["items"]
@@ -647,14 +824,17 @@ def compose(store, delivery: dict, prepared: dict, status: str, review: dict) ->
             ref = item.get("ref")
             view = prepared["views"].get(ref)
             block = by_block.get(item.get("block"))
-            refusal = None
+            refusal = prepared["file_gaps"].get(item["id"])
+            standalone_approved = item["id"] in result_rulings and result_rulings[item["id"]] is None
             if item["kind"] == "file":
                 if reviewed:
-                    refusal = delivery["file_rulings"][item["id"]]
-                elif status != "complete":
+                    refusal = refusal or delivery["file_rulings"][item["id"]]
+                elif status != "complete" and not refusal:
                     refusal = FILE_REVIEW_GAP
+            elif reviewed:
+                refusal = result_rulings.get(item["id"])
             fulfilled, reason = ((False, refusal) if refusal else
-                                 _item_coverage(store, item, view, block, refs))
+                                 _item_coverage(store, item, view, block, refs, standalone_approved=standalone_approved))
             if fulfilled and ref and ref not in refs:
                 refs.append(ref)
             if not fulfilled and item["required"]:
@@ -679,7 +859,7 @@ def compose(store, delivery: dict, prepared: dict, status: str, review: dict) ->
         refs = [ref for ref in refs if ref not in withheld_exports]
         blocks = [_without_refs(block, withheld_exports) for block in blocks]
     if reviewed:
-        scoped = {item.get("ref") for _, item in _file_subjects(prepared)}
+        scoped = {item.get("ref") for item in items or [] if item["kind"] == "file"}
         review = {**review, "file_scoped_refs": sorted(scoped & prepared["views"].keys()), "note_digests": []}
     if gaps:
         gap_note = "未完成项：\n" + "\n".join(f"- {gap}" for gap in dict.fromkeys(gaps))
@@ -713,7 +893,7 @@ def _without_refs(block, excluded):
             "text": replace_citations(block["text"], lambda m: m.group() if m.group(1) in cites else "")}
 
 
-def _item_coverage(store, item, view, block, refs):
+def _item_coverage(store, item, view, block, refs, *, standalone_approved=False):
     """核终稿声明与实际保留的块、登记品、图种和文件，不解释自然语言标签。"""
     kind = item["kind"]
     if "missing" in item:
@@ -736,7 +916,7 @@ def _item_coverage(store, item, view, block, refs):
             return False, file.get("error", "所求文件当前不可下载。") if file else "结果未提供所求文件格式。"
     elif kind != view["kind"]:
         return False, "实际登记结果类型与所求不符。"
-    if ref not in refs and kind != "file":
+    if ref not in refs and kind != "file" and not standalone_approved:
         return False, "正式答复未保留该结果。"
     return True, ""
 
@@ -769,7 +949,7 @@ def resolve_delivery(store, session_id: str, composed: dict) -> tuple[dict, list
     blocks, notes = retained_review_content(blocks, composed["notes"], composed["review"], review_visible)
     with_files = [block for block in blocks if all(page_usable(page) for page in block.get("file_pages", []))]
     if len(with_files) != len(blocks):
-        notes = []
+        notes = [FILE_PAGE_GAP]
     if not review_visible:
         notes = notes if AUDIT_BASIS_LOST in notes else [*notes, AUDIT_BASIS_LOST]
     surviving = {block["id"] for block in with_files}

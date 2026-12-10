@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats as scipy_stats
 
-from data_kratos.analysis import _aggregate, _cleaning, _derive, _explore, _period_detail, _periods, _python, _transform, _types
+from data_kratos.analysis import _aggregate, _cleaning, _derive, _explore, _join, _multi, _period_detail, _periods, _python, _transform, _types
 from data_kratos.contracts.errors import Invalid
 
 SHAPIRO_MAX = 5000
@@ -155,7 +155,8 @@ def _transform_table(args: dict, frame: pd.DataFrame, adopted: dict) -> MethodRe
 
 def _group_table(args: dict, frame: pd.DataFrame, adopted: dict) -> MethodResult:
     table, stats, effects = _aggregate.aggregate(args, frame, adopted)
-    scope = f"按 {', '.join(args['group_by'])} 分组，输入 {len(frame)} 行，返回 {len(table)}／{stats['groups_total']} 组"
+    basis = f"按 {', '.join(args['group_by'])} 分组" if args["group_by"] else "整表汇总"
+    scope = f"{basis}，输入 {len(frame)} 行，返回 {len(table)}／{stats['groups_total']} 组"
     return MethodResult("grouped", "基础分组结果", scope, stats,
                         {key: stats[key] for key in ("input_rows", "output_rows", "groups_total", "groups_omitted")}, table, effects)
 
@@ -208,16 +209,21 @@ class Method:
     unknown_rule: str
     example_args: dict
     validate: Callable[[dict, dict[str, pd.DataFrame]], dict]
-    run: Callable[[dict, pd.DataFrame, dict], MethodResult]
+    run: Callable
     inline_hint: bool = True
+    example_inputs: tuple = (("orders", "source:orders:v1"),)
+    independent_example: dict | None = None
 
     def signature(self) -> dict:
+        example = {"mode": "method", "inputs": [{"name": name, "ref": ref} for name, ref in self.example_inputs],
+                   "method": self.id, "args": self.example_args}
         return {"id": self.id, "title": self.title, "hint": self.hint, "aliases": list(self.aliases),
                 "applicable": self.applicable, "not_applicable": self.not_applicable,
                 "params": self.params, "result_shape": self.result_shape,
                 "unknown_rule": self.unknown_rule,
-                "example": {"mode": "method", "inputs": [{"name": "orders", "ref": "source:orders:v1"}],
-                            "method": self.id, "args": self.example_args}}
+                "example": example,
+                **({"independent_example": {**example, "args": self.independent_example}}
+                   if self.independent_example is not None else {})}
 
 
 _OP_INPUT = {"type": "string", "required": True, "description": "本次唯一的表输入别名"}
@@ -309,7 +315,8 @@ METHODS: dict[str, Method] = {
         aliases=("分组", "基础分组", "分组聚合", "分组统计", "按组求和", "按组汇总", "每组多少行", "非空计数", "唯一值数", "nunique"),
         applicable="一张表按一个或多个键计算 SIZE、COUNT、NUNIQUE、SUM、MEAN、MIN、MAX",
         not_applicable="跨表汇总或重采样",
-        params={"input": _OP_INPUT, "group_by": {**_OP_COLUMNS, "required": True},
+        params={"input": _OP_INPUT, "group_by": {**_OP_COLUMNS, "required": True,
+                "description": "分组列 ID；显式空数组表示整表汇总"},
                 "aggregations": {"type": "array", "required": True,
                                  "items": {"type": "object"},
                                  "description": "每项为 {name,op,column}，op 使用 SIZE/COUNT/NUNIQUE/SUM/MEAN/MIN/MAX，"
@@ -374,6 +381,27 @@ METHODS: dict[str, Method] = {
         result_shape="table 及 summary：各期覆盖、指标、公式、差和相对变化；原时间戳及行号在执行记录",
         unknown_rule="无有限样本、分母为零或覆盖没有依据时保留未知及原因；基期为零时仍交可算绝对差。",
         example_args=_periods.EXAMPLE, validate=_period_detail.validate, run=_compare_with_coverage),
+    _multi.ID: Method(
+        id=_multi.ID, title="多源独立分析与自然日联合", hint="逐源同批执行，或按自然日对齐全部必要来源",
+        aliases=("逐源", "独立分析", "多源", "自然日对齐", "联合计算", "单位对齐", "各来源"),
+        applicable="显式指定各输入单独的分析，或对全部输入按自然日并列、求和或作差",
+        not_applicable="无共同单位、度量、粒度和观测窗口的联合量，换汇或按键连接",
+        params=_multi.PARAMS,
+        result_shape="独立项按确切输入分别登记结果、范围或失败。联合表保各源真实值、联合所求和分源范围。",
+        unknown_rule="无观测保留空，真实零保留。缺任一必要来源时联合计算不登记。并列表可交而所求联合量缺少依据时，"
+                     "交接须各列一项，分别引用实际并列表和说明所求联合量的缺项。",
+        example_args=_multi.EXAMPLE, example_inputs=_multi.EXAMPLE_INPUTS, independent_example=_multi.INDEPENDENT_EXAMPLE,
+        validate=_multi.validate, run=_multi.align),
+    _join.ID: Method(
+        id=_join.ID, title="两表连接", hint="按真实键连接两份确切表，明确要求时另存并生成指定格式",
+        aliases=("显式连接", "两表连接", "多父连接", "连接", "合并两张表", "join", "merge"),
+        applicable="两个确切源表或已登记表，用共同列或左右键做 inner、left、right、outer",
+        not_applicable="自然日汇总、按行追加或用相似名称自动猜键",
+        params=_join.PARAMS,
+        result_shape="table 与 summary，回执保实际行对、双方覆盖、输出列来源和重复键扩展。",
+        unknown_rule="键的对应空值可以匹配；缺侧保为空。类型不一致时要求先明确转换。"
+                     "只有用户要求另存时填写 save_as，明确替换另给当前确切结果引用。",
+        example_args=_join.EXAMPLE, example_inputs=_join.EXAMPLE_INPUTS, validate=_join.validate, run=_join.join),
 }
 
 
@@ -382,10 +410,17 @@ def get(method_id: str) -> Method | None:
 
 
 def catalog(python: bool = True, *, include_all: bool = False) -> list[dict]:
-    """从同一个登记表取短提示或完整目录；自由计算入口排在后面。"""
+    """从登记表取会话短提示或完整目录。"""
     entries = [{"id": method.id, "title": method.title, "hint": method.hint}
                for method in METHODS.values() if include_all or method.inline_hint]
-    return entries + [_python.hint()] if python else entries
+    if python:
+        entries.append(_python.hint())
+    if not include_all:
+        grouping = next(item for item in entries if item["id"] == "aggregate.groups@1")
+        grouping["hint"] += "。需要先剔除行再分组时，可先执行 transform.table@1，再用其登记表的 result: 引用作本方法的输入。"
+        cleaning = METHODS["clean.missing@1"]
+        entries.append({"id": cleaning.id, "title": cleaning.title, "hint": cleaning.hint})
+    return entries
 
 
 def signature(method_id: str, python: bool = True) -> dict | None:

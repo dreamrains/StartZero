@@ -1,0 +1,1200 @@
+<!doctype html>
+<html lang="zh-CN" data-palette="b" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StartZero · V0.3 Web 设计方向样张</title>
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/components.css">
+<style>
+/* ===== 样张页自身的版式（不属于产品组件） ===== */
+html { font-family: var(--font-sans); font-size: 14px; line-height: 20px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg-sidebar); color: var(--text); transition: background var(--dur-slow) var(--ease); }
+
+.doc-bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); min-height: 56px; padding: 8px var(--sp-6); border-bottom: 1px solid var(--border); background: var(--bg-sidebar); }
+.doc-bar__brand { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-15); font-weight: 600; }
+.doc-bar__brand .sk-logo { width: 24px; height: 24px; margin: 0; border-radius: 7px; }
+.doc-bar__brand .sk-logo .ic { width: 14px; height: 14px; }
+.doc-bar__sub { margin-left: var(--sp-1); color: var(--text-2); font-size: var(--fs-13); font-weight: 400; }
+.doc-bar__spacer { flex: 1; }
+.doc-ctl { display: flex; align-items: center; gap: var(--sp-2); }
+.doc-ctl__label { color: var(--text-2); font-size: var(--fs-13); }
+
+.doc-main { max-width: 1280px; margin: 0 auto; padding: var(--sp-8) var(--sp-6) 120px; }
+.doc-hero h1 { margin: 0 0 var(--sp-2); font-size: 28px; font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; }
+.doc-hero > p { max-width: 820px; margin: 0; color: var(--text-2); font-size: var(--fs-15); line-height: 1.7; }
+.doc-hero > p.doc-decided { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); max-width: 820px; margin-top: var(--sp-4); padding: 10px 14px; border: 1px solid var(--accent-border); border-radius: var(--r-12); background: var(--accent-tint); color: var(--text); font-size: var(--fs-14); line-height: 1.65; }
+.doc-decided a { color: var(--accent); }
+.toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--sp-4); }
+.toc a { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--bg); color: var(--text-2); font-size: var(--fs-13); text-decoration: none; }
+.toc a:hover { background: var(--surface-hover); color: var(--text); }
+.principles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); margin-top: var(--sp-6); }
+.principle { padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-12); background: var(--bg); }
+.principle b { display: block; margin-bottom: 4px; font-size: var(--fs-14); font-weight: 600; }
+.principle span { display: block; color: var(--text-2); font-size: var(--fs-13); line-height: 1.6; }
+
+.sec { margin-top: 64px; }
+.sec__head { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 0 var(--sp-3); margin-bottom: var(--sp-4); }
+.sec__num { padding-top: 5px; font-family: var(--font-mono); font-size: var(--fs-13); color: var(--text-3); }
+.sec__title { margin: 0; font-size: var(--fs-20); font-weight: 600; line-height: 1.3; letter-spacing: var(--tracking-heading); }
+.sec__desc { grid-column: 2; max-width: 880px; margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-14); line-height: 1.65; }
+.sec__desc b { color: var(--text); font-weight: 500; }
+
+.sub { margin-top: var(--sp-8); }
+.sub:first-of-type { margin-top: 0; }
+.sub__t { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--sp-3); margin: 0 0 var(--sp-3); font-size: var(--fs-15); font-weight: 600; }
+.sub__t span { color: var(--text-2); font-size: var(--fs-13); font-weight: 400; }
+
+.stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--border); border-radius: var(--r-16); overflow: hidden; background: var(--bg); }
+.stage > .sk-scope { position: relative; padding: var(--sp-6); }
+.stage > .sk-scope + .sk-scope { border-top: 1px solid var(--border); }
+.scope-tag { position: absolute; top: 10px; right: 14px; z-index: 30; padding: 1px 8px; border-radius: var(--r-full); background: var(--surface-muted); color: var(--text-2); font-family: var(--font-mono); font-size: 12px; pointer-events: none; }
+.cap { display: flex; flex-wrap: wrap; gap: 4px var(--sp-5); margin-top: var(--sp-3); color: var(--text-2); font-size: var(--fs-13); line-height: 1.6; }
+.cap code { padding: 1px 6px; border-radius: 4px; background: var(--surface-muted); color: var(--text); font-family: var(--font-mono); font-size: 12px; }
+
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
+.grid-3-2 { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-4); align-items: start; }
+.stack { display: flex; flex-direction: column; gap: var(--sp-3); }
+.panel { padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-12); background: var(--bg); min-width: 0; }
+.panel__t { margin-bottom: var(--sp-3); color: var(--text-2); font-size: var(--fs-12); font-weight: 500; }
+.backdrop { display: flex; justify-content: center; padding: var(--sp-8) var(--sp-6); border-radius: var(--r-12); background: var(--surface-muted); }
+.demo-side { align-self: start; width: 272px; padding: 6px 8px 10px; border: 1px solid var(--border); border-radius: var(--r-12); background: var(--bg-sidebar); }
+.sk-row.is-hover { background: var(--surface-hover); }
+.col { max-width: var(--max-text); margin: 0 auto; }
+
+.fit { position: relative; width: 100%; }
+.fit__in { position: absolute; top: 0; left: 0; transform-origin: 0 0; border-radius: var(--r-12); overflow: hidden; box-shadow: var(--shadow-float); }
+
+/* 配色卡 */
+.pals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
+.pal { border: 1px solid var(--border); border-radius: var(--r-16); background: var(--bg); overflow: hidden; }
+.pal__head { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-4) var(--sp-4) var(--sp-3); }
+.pal__name { font-size: var(--fs-16); font-weight: 600; }
+.pal__tag { margin-top: 2px; color: var(--text-2); font-size: var(--fs-13); line-height: 1.5; }
+.pal__pick { flex: none; margin-left: auto; padding: 2px 8px; border-radius: var(--r-6); background: var(--surface-selected); color: var(--text-2); font-size: var(--fs-12); white-space: nowrap; }
+.pal__stage { display: block; padding: var(--sp-4); border-top: 1px solid var(--border); background: var(--bg); }
+.pal__theme { display: flex; align-items: center; gap: 6px; margin-bottom: var(--sp-3); color: var(--text-2); font-size: var(--fs-12); font-weight: 500; }
+.sw { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; margin: 0 0 var(--sp-2); }
+.sw i { display: block; height: 28px; border-radius: 6px; background: var(--c); box-shadow: inset 0 0 0 1px var(--border); }
+.swleg { display: flex; flex-wrap: wrap; gap: 0 12px; margin-bottom: var(--sp-3); color: var(--text-2); font-size: var(--fs-12); line-height: 1.7; }
+.swleg b { color: var(--text); font-family: var(--font-mono); font-weight: 400; }
+.mini { display: grid; grid-template-columns: 156px minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-12); background: var(--bg-sidebar); }
+.mini__list { padding: 4px 6px 8px; border-right: 1px solid var(--border); }
+.mini__list .sk-row { height: 30px; margin: 1px 0; }
+.mini__list .sk-new { height: 30px; margin: 0 0 4px; border-radius: var(--r-8); font-size: var(--fs-13); }
+.mini__row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mini__row + .mini__row, .mini__row + .sk-composer, .sk-composer + .mini__row { margin-top: var(--sp-2); }
+.mini .sk-composer { border-radius: var(--r-12); }
+.mini__bars { display: flex; align-items: flex-end; gap: 5px; height: 48px; margin-top: var(--sp-3); }
+.mini__bars i { flex: 1; border-radius: 3px 3px 1px 1px; background: var(--chart-1-soft); }
+.mini__bars i.is-hot { background: var(--chart-1); }
+.pal__note { padding: var(--sp-3) var(--sp-4) var(--sp-4); border-top: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-13); line-height: 1.65; }
+.pal__note b { color: var(--text); font-weight: 500; }
+
+/* 字体 */
+.type-row { display: grid; grid-template-columns: 88px minmax(0, 1.4fr) minmax(0, 1fr); align-items: baseline; gap: var(--sp-4); padding: 10px 0; border-top: 1px solid var(--border); }
+.type-row:first-of-type { border-top: 0; padding-top: 0; }
+.type-row:last-of-type { padding-bottom: 0; }
+.type-row__k { color: var(--text-3); font-family: var(--font-mono); font-size: 12px; }
+.type-row__u { color: var(--text-2); font-size: var(--fs-13); }
+
+/* 间距 / 圆角 / 尺寸 */
+.space-list { display: flex; flex-direction: column; gap: 7px; }
+.space-row { display: grid; grid-template-columns: 44px 120px minmax(0, 1fr); align-items: center; gap: var(--sp-3); }
+.space-row i { display: block; height: 12px; border-radius: 3px; background: var(--chart-1-soft); }
+.space-row span, .radius span, .dim b { color: var(--text-2); font-family: var(--font-mono); font-size: 12px; }
+.space-row em, .radius em { color: var(--text-2); font-style: normal; font-size: var(--fs-13); }
+.radii { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: var(--sp-2); }
+.radius { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.radius i { display: block; width: 100%; max-width: 64px; height: 40px; border: 1.5px solid var(--chart-1); background: var(--accent-tint); }
+.radius span { color: var(--text); }
+.radius em { color: var(--text-3); line-height: 1.4; text-align: center; }
+.dims { display: flex; flex-direction: column; gap: 7px; }
+.dim { display: grid; grid-template-columns: 168px minmax(0, 1fr) 76px; align-items: center; gap: var(--sp-3); }
+.dim span { color: var(--text-2); font-size: var(--fs-13); }
+.dim i { display: block; height: 18px; border-radius: 4px; background: var(--surface-selected); box-shadow: inset 0 0 0 1px var(--border); }
+.dim b { text-align: right; }
+
+/* 状态总表 */
+.states { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); }
+.states__h { grid-column: 1 / -1; margin-top: var(--sp-2); color: var(--text-3); font-size: var(--fs-12); font-weight: 500; }
+.states__h:first-child { margin-top: 0; }
+.state-cell { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-8); font-size: var(--fs-13); }
+.state-cell .ic { color: var(--text-2); }
+.state-cell--ok .ic { color: var(--ok); }
+.state-cell--warn .ic { color: var(--warn); }
+.state-cell--err .ic { color: var(--err); }
+.state-cell--info .ic { color: var(--accent); }
+
+/* 设置里的外观缩略图：颜色固定，不随主题变 */
+.sk-mini { display: block; height: 52px; overflow: hidden; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 6px; background: #ffffff; }
+.sk-mini::before { content: ""; display: block; width: 16px; height: 100%; background: #ececef; }
+.sk-mini--dark { border-color: #3a3a3a; background: #212121; }
+.sk-mini--dark::before { background: #2f2f2f; }
+.sk-mini--auto { border: 0; background: linear-gradient(90deg, #ffffff 0 50%, #212121 50% 100%); box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.35); }
+.sk-mini--auto::before { background: linear-gradient(90deg, #ececef 0 50%, #2f2f2f 50% 100%); }
+
+/* 待确认 */
+.decisions { border: 1px solid var(--border); border-radius: var(--r-16); overflow: hidden; background: var(--bg); }
+.decision { display: grid; grid-template-columns: 32px 180px minmax(0, 1fr) 210px; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); border-top: 1px solid var(--border); font-size: var(--fs-14); line-height: 1.65; }
+.decision:first-child { border-top: 0; }
+.decision__n { padding-top: 2px; color: var(--text-3); font-family: var(--font-mono); font-size: 12px; }
+.decision__q { font-weight: 500; }
+.decision__a { color: var(--text-2); }
+.decision__a b { color: var(--text); font-weight: 500; }
+.decision__alt { color: var(--text-2); font-size: var(--fs-13); }
+
+@media (max-width: 1100px) {
+  .principles, .pals, .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid2, .grid-3-2, .states { grid-template-columns: minmax(0, 1fr); }
+  .decision { grid-template-columns: 32px minmax(0, 1fr); }
+  .decision__a, .decision__alt { grid-column: 2; }
+}
+</style>
+</head>
+<body>
+
+<!-- 图标：线性 24 网格，描边 1.6，尺寸与颜色随文字。路径风格源自 Lucide（ISC，许可全文见 assets/lucide-LICENSE.txt） -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M6.5 15.5 10.5 11l3 2.5L17.5 8.5"/><path d="M13.5 8.5h4v4"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.8 12 3.8l8.5 7"/><path d="M5.8 9.2V20h12.4V9.2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4.2l2 2.3h6.8a2 2 0 0 1 2 2v7.7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4.2l2 2.3h6.8a2 2 0 0 1 2 2v.9"/><path d="M3.5 7.5v9.5a2 2 0 0 0 2 2h11.9a2 2 0 0 0 1.9-1.4l1.4-4.3a1.3 1.3 0 0 0-1.2-1.7H7.9a2 2 0 0 0-1.9 1.4l-2.5 7"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-new" viewBox="0 0 24 24"><path d="M12 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V12"/><path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L11.6 16l-3.8.8.8-3.8z"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6.5" cy="5.5" r="2.2"/><circle cx="6.5" cy="18.5" r="2.2"/><circle cx="17.5" cy="8" r="2.2"/><path d="M6.5 7.7v8.6M17.5 10.2c0 4.2-4.3 4.3-8.8 5.6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-check-c" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 19.5h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2M7 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4L17 7M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.5h7l5 5V19a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5z"/><path d="M14 3.5V9h5"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M7 3.5h7l5 5V19a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5z"/><path d="M14 3.5V9h5M9 13h6M9 16.5h6"/></symbol>
+  <symbol id="i-file-grid" viewBox="0 0 24 24"><path d="M7 3.5h7l5 5V19a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5z"/><path d="M14 3.5V9h5M8.7 12.5h6.6v5H8.7zM12 12.5v5M8.7 15h6.6"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V13M12 16.5h.01"/></symbol>
+  <symbol id="i-triangle" viewBox="0 0 24 24"><path d="M12 4.5 21 19.5H3zM12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="11" width="13" height="9.5" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m6.3 6.3 11.4 11.4"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m18 11.5-7 7a4.2 4.2 0 0 1-6-6l7.8-7.8a2.8 2.8 0 0 1 4 4L9 16.5a1.4 1.4 0 0 1-2-2l6.4-6.4"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4.5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.5a2.3 2.3 0 1 1 3.3 2.1c-.7.3-1 .8-1 1.4M12 16.5h.01"/></symbol>
+  <symbol id="i-unknown" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 3.2"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 19.5 6.3v5.6c0 4.3-3.2 7.4-7.5 8.6-4.3-1.2-7.5-4.3-7.5-8.6V6.3z"/><path d="m9 12 2.2 2.2 4-4.4"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L11 21l8-10.5h-6z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="m3.5 15.5 4.5-4.5 4 4 3-3 5.5 5.5"/><circle cx="9" cy="9" r="1.3"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M9.5 10v9.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3.5 13.5h5l1.5 2.5h4l1.5-2.5h5M5.5 6.5h13l2 7V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3.5 18v-4.5z"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M9.5 5v14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-13.7-5.2L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 13.7 5.2L20 15.5M20 20v-4.5h-4.5"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r=".9" fill="currentColor" stroke="none"/><circle cx="4.8" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="4.8" cy="17.5" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-plus-c" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.5" cy="14.5" r="4"/><path d="m11.5 11.5 8-8M17 6l2.5 2.5M14.5 8.5 17 11"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3.5 20 7.5v9L12 20.5 4 16.5v-9zM4 7.5l8 4 8-4M12 11.5v9"/></symbol>
+  <symbol id="i-offline" viewBox="0 0 24 24"><path d="M3 9.5a14 14 0 0 1 18 0M6.5 13a9 9 0 0 1 11 0M10 16.5a4 4 0 0 1 4 0M12 20h.01"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.2-3.6-8.5s1.2-6.2 3.6-8.5z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5"/></symbol>
+  <symbol id="i-package" viewBox="0 0 24 24"><path d="m4 7.5 8-4 8 4v9l-8 4-8-4zM12 11.5 4 7.5M12 11.5l8-4M12 11.5V21.5"/></symbol>
+</svg>
+
+<header class="doc-bar">
+  <div class="doc-bar__brand"><span class="sk-logo"><svg class="ic"><use href="#i-logo"/></svg></span>StartZero<span class="doc-bar__sub">V0.3 Web · 设计方向样张</span></div>
+  <div class="doc-bar__spacer"></div>
+  <div class="doc-ctl"><span class="doc-ctl__label">配色</span>
+    <div class="sk-seg" role="group" aria-label="配色方向">
+      <button class="sk-seg__tab" data-ctl="palette" data-value="a">A 墨与钴</button>
+      <button class="sk-seg__tab" data-ctl="palette" data-value="b">B 石墨长春花</button>
+      <button class="sk-seg__tab" data-ctl="palette" data-value="c">C 纸与靛</button>
+    </div>
+  </div>
+  <div class="doc-ctl"><span class="doc-ctl__label">主题</span>
+    <div class="sk-seg" role="group" aria-label="主题">
+      <button class="sk-seg__tab" data-ctl="theme" data-value="light">浅色</button>
+      <button class="sk-seg__tab" data-ctl="theme" data-value="dark">深色</button>
+      <button class="sk-seg__tab" data-ctl="theme" data-value="both">上下对照</button>
+    </div>
+  </div>
+</header>
+
+<main class="doc-main">
+  <section class="doc-hero">
+    <h1>V0.3 Web 设计方向</h1>
+    <p>以你的参考图为骨架，对齐 Codex 的间距、圆角与克制程度。下面每个组件都能用右上角的「配色 / 主题」切换查看。页面内所有数字与文件名均为合成示例。</p>
+    <p class="doc-decided"><b>已确认 · 2026-12-09</b><span>配色选 <b>B 石墨与长春花</b>，其余 11 条按建议值。完整的可点击交互稿见 <a href="index.html">index.html</a>；本页保留为讨论记录，取舍说明见 <a href="README.md">README</a>。</span></p>
+    <nav class="toc" aria-label="目录">
+      <a href="#s01">01 配色方向</a><a href="#s02">02 整屏预览</a><a href="#s03">03 字体与数字</a><a href="#s04">04 间距与圆角</a><a href="#s05">05 会话列表</a><a href="#s06">06 对话流</a><a href="#s07">07 输入区</a><a href="#s08">08 提问卡</a><a href="#s09">09 状态与提示</a><a href="#s10">10 数据空间</a><a href="#s11">11 设置与浮层</a><a href="#s12">12 待确认</a>
+    </nav>
+    <div class="principles">
+      <div class="principle"><b>平面优先</b><span>侧栏与画布之间只有一根发丝线；阴影只给浮层和输入框。</span></div>
+      <div class="principle"><b>彩色只给需要留意的地方</b><span>选定的配色 B 里，选中、主操作、未读、链接、焦点和信息提示用长春花，其余保持石墨中性色。</span></div>
+      <div class="principle"><b>状态读得出来</b><span>每个状态都有图标和文字，不靠颜色单独表意。</span></div>
+      <div class="principle"><b>让位给结果</b><span>助手正文无气泡、无卡片；表格和图表与正文左对齐。</span></div>
+    </div>
+  </section>
+
+<!-- ======================= 01 配色 ======================= -->
+<section class="sec" id="s01">
+  <div class="sec__head"><div class="sec__num">01</div><h2 class="sec__title">配色方向</h2>
+    <p class="sec__desc">三套配色共用同一组语义令牌和全部组件，切换不影响布局。<b>A</b> 最接近 Codex 与你的参考图；<b>B</b> 取 Codex 品牌渐变里的长春花色做主操作色；<b>C</b> 用暖纸底色换取更舒适的长时间阅读。</p>
+  </div>
+
+  <div class="pals">
+    <!-- A -->
+    <article class="pal">
+      <div class="pal__head"><div><div class="pal__name">A · 墨与钴</div><div class="pal__tag">冷灰中性色，钴蓝只做点睛</div></div></div>
+      <div class="sk-scope pal__stage" data-palette="a" data-theme="light">
+        <div class="pal__theme">浅色</div>
+        <div class="sw"><i style="--c:#ffffff"></i><i style="--c:#f7f7f8"></i><i style="--c:#f3f3f5"></i><i style="--c:#e6e6ea"></i><i style="--c:#141417"></i><i style="--c:#65656d"></i><i style="--c:#2563eb"></i><i style="--c:#138038"></i><i style="--c:#c92a24"></i></div>
+        <div class="swleg"><span>画布 <b>#FFF</b></span><span>侧栏 <b>#F7F7F8</b></span><span>选中 <b>#E6E6EA</b></span><span>正文 <b>#141417</b></span><span>强调 <b>#2563EB</b></span></div>
+        <div class="mini">
+          <div class="mini__list">
+            <button class="sk-new"><svg class="ic"><use href="#i-new"/></svg>新会话</button>
+            <div class="sk-row is-active"><span class="sk-row__title">内购收入复盘</span></div>
+            <div class="sk-row"><span class="sk-row__title">退款原因复核</span><span class="sk-row__status"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+            <div class="sk-row"><span class="sk-row__title">临时分析</span><span class="sk-row__status"><i class="sk-dot"></i></span></div>
+          </div>
+          <div>
+            <div class="mini__row"><span class="sk-badge sk-badge--ok"><svg class="ic"><use href="#i-shield"/></svg>已核实</span><span class="sk-badge sk-badge--warn"><svg class="ic"><use href="#i-clock"/></svg>等待确认</span></div>
+            <div class="sk-composer"><div style="padding:8px 12px 0;color:var(--text-3)">给 StartZero 发消息…</div>
+              <div class="sk-composer__bar" style="min-height:36px;padding:2px 6px 6px"><svg class="ic" style="color:var(--text-3)"><use href="#i-plus"/></svg><span class="sk-spacer"></span><span class="sk-send" style="width:24px;height:24px"><svg class="ic"><use href="#i-up"/></svg></span></div></div>
+            <div class="mini__row"><span class="sk-btn sk-btn--primary sk-btn--sm">提交答案</span><span class="sk-btn sk-btn--secondary sk-btn--sm">立即发送</span></div>
+            <div class="mini__bars"><i style="height:44%"></i><i style="height:58%"></i><i style="height:52%"></i><i style="height:68%"></i><i style="height:78%"></i><i class="is-hot" style="height:96%"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="sk-scope pal__stage" data-palette="a" data-theme="dark">
+        <div class="pal__theme">深色</div>
+        <div class="sw"><i style="--c:#212121"></i><i style="--c:#1a1a1a"></i><i style="--c:#2a2a2a"></i><i style="--c:#3d3d3d"></i><i style="--c:#f3f3f3"></i><i style="--c:#acacb4"></i><i style="--c:#8db9fb"></i><i style="--c:#62d892"></i><i style="--c:#f78e88"></i></div>
+        <div class="swleg"><span>画布 <b>#212121</b></span><span>侧栏 <b>#1A1A1A</b></span><span>选中 <b>#3D3D3D</b></span><span>正文 <b>#F3F3F3</b></span><span>强调 <b>#8DB9FB</b></span></div>
+        <div class="mini">
+          <div class="mini__list">
+            <button class="sk-new"><svg class="ic"><use href="#i-new"/></svg>新会话</button>
+            <div class="sk-row is-active"><span class="sk-row__title">内购收入复盘</span></div>
+            <div class="sk-row"><span class="sk-row__title">退款原因复核</span><span class="sk-row__status"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+            <div class="sk-row"><span class="sk-row__title">临时分析</span><span class="sk-row__status"><i class="sk-dot"></i></span></div>
+          </div>
+          <div>
+            <div class="mini__row"><span class="sk-badge sk-badge--ok"><svg class="ic"><use href="#i-shield"/></svg>已核实</span><span class="sk-badge sk-badge--warn"><svg class="ic"><use href="#i-clock"/></svg>等待确认</span></div>
+            <div class="sk-composer"><div style="padding:8px 12px 0;color:var(--text-3)">给 StartZero 发消息…</div>
+              <div class="sk-composer__bar" style="min-height:36px;padding:2px 6px 6px"><svg class="ic" style="color:var(--text-3)"><use href="#i-plus"/></svg><span class="sk-spacer"></span><span class="sk-send" style="width:24px;height:24px"><svg class="ic"><use href="#i-up"/></svg></span></div></div>
+            <div class="mini__row"><span class="sk-btn sk-btn--primary sk-btn--sm">提交答案</span><span class="sk-btn sk-btn--secondary sk-btn--sm">立即发送</span></div>
+            <div class="mini__bars"><i style="height:44%"></i><i style="height:58%"></i><i style="height:52%"></i><i style="height:68%"></i><i style="height:78%"></i><i class="is-hot" style="height:96%"></i></div>
+          </div>
+        </div>
+      </div>
+      <p class="pal__note"><b>主操作 = 墨黑</b>（深色下为纸白），与你参考图里的黑色发送键一致。钴蓝只出现在未读点、链接、焦点环与信息提示。</p>
+    </article>
+
+    <!-- B -->
+    <article class="pal">
+      <div class="pal__head"><div><div class="pal__name">B · 石墨与长春花</div><div class="pal__tag">带紫调的石墨灰，主操作用长春花</div></div><span class="pal__pick">已选</span></div>
+      <div class="sk-scope pal__stage" data-palette="b" data-theme="light">
+        <div class="pal__theme">浅色</div>
+        <div class="sw"><i style="--c:#ffffff"></i><i style="--c:#f4f4f8"></i><i style="--c:#f1f1f6"></i><i style="--c:#e3e3fa"></i><i style="--c:#1b1a28"></i><i style="--c:#62617a"></i><i style="--c:#5455db"></i><i style="--c:#14805a"></i><i style="--c:#cf2e4b"></i></div>
+        <div class="swleg"><span>画布 <b>#FFF</b></span><span>侧栏 <b>#F4F4F8</b></span><span>选中 <b>#E3E3FA</b></span><span>正文 <b>#1B1A28</b></span><span>强调 <b>#5455DB</b></span></div>
+        <div class="mini">
+          <div class="mini__list">
+            <button class="sk-new"><svg class="ic"><use href="#i-new"/></svg>新会话</button>
+            <div class="sk-row is-active"><span class="sk-row__title">内购收入复盘</span></div>
+            <div class="sk-row"><span class="sk-row__title">退款原因复核</span><span class="sk-row__status"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+            <div class="sk-row"><span class="sk-row__title">临时分析</span><span class="sk-row__status"><i class="sk-dot"></i></span></div>
+          </div>
+          <div>
+            <div class="mini__row"><span class="sk-badge sk-badge--ok"><svg class="ic"><use href="#i-shield"/></svg>已核实</span><span class="sk-badge sk-badge--warn"><svg class="ic"><use href="#i-clock"/></svg>等待确认</span></div>
+            <div class="sk-composer"><div style="padding:8px 12px 0;color:var(--text-3)">给 StartZero 发消息…</div>
+              <div class="sk-composer__bar" style="min-height:36px;padding:2px 6px 6px"><svg class="ic" style="color:var(--text-3)"><use href="#i-plus"/></svg><span class="sk-spacer"></span><span class="sk-send" style="width:24px;height:24px"><svg class="ic"><use href="#i-up"/></svg></span></div></div>
+            <div class="mini__row"><span class="sk-btn sk-btn--primary sk-btn--sm">提交答案</span><span class="sk-btn sk-btn--secondary sk-btn--sm">立即发送</span></div>
+            <div class="mini__bars"><i style="height:44%"></i><i style="height:58%"></i><i style="height:52%"></i><i style="height:68%"></i><i style="height:78%"></i><i class="is-hot" style="height:96%"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="sk-scope pal__stage" data-palette="b" data-theme="dark">
+        <div class="pal__theme">深色</div>
+        <div class="sw"><i style="--c:#1f1f28"></i><i style="--c:#191920"></i><i style="--c:#272731"></i><i style="--c:#37375c"></i><i style="--c:#f2f1fa"></i><i style="--c:#adacc4"></i><i style="--c:#bebeff"></i><i style="--c:#5fdbb4"></i><i style="--c:#f78ca3"></i></div>
+        <div class="swleg"><span>画布 <b>#1F1F28</b></span><span>侧栏 <b>#191920</b></span><span>选中 <b>#37375C</b></span><span>正文 <b>#F2F1FA</b></span><span>强调 <b>#BEBEFF</b></span></div>
+        <div class="mini">
+          <div class="mini__list">
+            <button class="sk-new"><svg class="ic"><use href="#i-new"/></svg>新会话</button>
+            <div class="sk-row is-active"><span class="sk-row__title">内购收入复盘</span></div>
+            <div class="sk-row"><span class="sk-row__title">退款原因复核</span><span class="sk-row__status"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+            <div class="sk-row"><span class="sk-row__title">临时分析</span><span class="sk-row__status"><i class="sk-dot"></i></span></div>
+          </div>
+          <div>
+            <div class="mini__row"><span class="sk-badge sk-badge--ok"><svg class="ic"><use href="#i-shield"/></svg>已核实</span><span class="sk-badge sk-badge--warn"><svg class="ic"><use href="#i-clock"/></svg>等待确认</span></div>
+            <div class="sk-composer"><div style="padding:8px 12px 0;color:var(--text-3)">给 StartZero 发消息…</div>
+              <div class="sk-composer__bar" style="min-height:36px;padding:2px 6px 6px"><svg class="ic" style="color:var(--text-3)"><use href="#i-plus"/></svg><span class="sk-spacer"></span><span class="sk-send" style="width:24px;height:24px"><svg class="ic"><use href="#i-up"/></svg></span></div></div>
+            <div class="mini__row"><span class="sk-btn sk-btn--primary sk-btn--sm">提交答案</span><span class="sk-btn sk-btn--secondary sk-btn--sm">立即发送</span></div>
+            <div class="mini__bars"><i style="height:44%"></i><i style="height:58%"></i><i style="height:52%"></i><i style="height:68%"></i><i style="height:78%"></i><i class="is-hot" style="height:96%"></i></div>
+          </div>
+        </div>
+      </div>
+      <p class="pal__note"><b>主操作与选中态 = 长春花</b>，界面更有「产品色」。代价是按钮、选中项和强调色同源，画面里彩色面积明显变多。</p>
+    </article>
+
+    <!-- C -->
+    <article class="pal">
+      <div class="pal__head"><div><div class="pal__name">C · 纸与靛</div><div class="pal__tag">暖纸底色，靛蓝点缀</div></div></div>
+      <div class="sk-scope pal__stage" data-palette="c" data-theme="light">
+        <div class="pal__theme">浅色</div>
+        <div class="sw"><i style="--c:#fdfcfa"></i><i style="--c:#f5f3ef"></i><i style="--c:#f2efea"></i><i style="--c:#e5e0d7"></i><i style="--c:#1e1a16"></i><i style="--c:#665d54"></i><i style="--c:#3a47c9"></i><i style="--c:#2e7d42"></i><i style="--c:#c43636"></i></div>
+        <div class="swleg"><span>画布 <b>#FDFCFA</b></span><span>侧栏 <b>#F5F3EF</b></span><span>选中 <b>#E5E0D7</b></span><span>正文 <b>#1E1A16</b></span><span>强调 <b>#3A47C9</b></span></div>
+        <div class="mini">
+          <div class="mini__list">
+            <button class="sk-new"><svg class="ic"><use href="#i-new"/></svg>新会话</button>
+            <div class="sk-row is-active"><span class="sk-row__title">内购收入复盘</span></div>
+            <div class="sk-row"><span class="sk-row__title">退款原因复核</span><span class="sk-row__status"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+            <div class="sk-row"><span class="sk-row__title">临时分析</span><span class="sk-row__status"><i class="sk-dot"></i></span></div>
+          </div>
+          <div>
+            <div class="mini__row"><span class="sk-badge sk-badge--ok"><svg class="ic"><use href="#i-shield"/></svg>已核实</span><span class="sk-badge sk-badge--warn"><svg class="ic"><use href="#i-clock"/></svg>等待确认</span></div>
+            <div class="sk-composer"><div style="padding:8px 12px 0;color:var(--text-3)">给 StartZero 发消息…</div>
+              <div class="sk-composer__bar" style="min-height:36px;padding:2px 6px 6px"><svg class="ic" style="color:var(--text-3)"><use href="#i-plus"/></svg><span class="sk-spacer"></span><span class="sk-send" style="width:24px;height:24px"><svg class="ic"><use href="#i-up"/></svg></span></div></div>
+            <div class="mini__row"><span class="sk-btn sk-btn--primary sk-btn--sm">提交答案</span><span class="sk-btn sk-btn--secondary sk-btn--sm">立即发送</span></div>
+            <div class="mini__bars"><i style="height:44%"></i><i style="height:58%"></i><i style="height:52%"></i><i style="height:68%"></i><i style="height:78%"></i><i class="is-hot" style="height:96%"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="sk-scope pal__stage" data-palette="c" data-theme="dark">
+        <div class="pal__theme">深色</div>
+        <div class="sw"><i style="--c:#1f1d1a"></i><i style="--c:#181614"></i><i style="--c:#282520"></i><i style="--c:#3e3931"></i><i style="--c:#f5f0ea"></i><i style="--c:#b2a99e"></i><i style="--c:#a3acf7"></i><i style="--c:#7cd592"></i><i style="--c:#f58f80"></i></div>
+        <div class="swleg"><span>画布 <b>#1F1D1A</b></span><span>侧栏 <b>#181614</b></span><span>选中 <b>#3E3931</b></span><span>正文 <b>#F5F0EA</b></span><span>强调 <b>#A3ACF7</b></span></div>
+        <div class="mini">
+          <div class="mini__list">
+            <button class="sk-new"><svg class="ic"><use href="#i-new"/></svg>新会话</button>
+            <div class="sk-row is-active"><span class="sk-row__title">内购收入复盘</span></div>
+            <div class="sk-row"><span class="sk-row__title">退款原因复核</span><span class="sk-row__status"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+            <div class="sk-row"><span class="sk-row__title">临时分析</span><span class="sk-row__status"><i class="sk-dot"></i></span></div>
+          </div>
+          <div>
+            <div class="mini__row"><span class="sk-badge sk-badge--ok"><svg class="ic"><use href="#i-shield"/></svg>已核实</span><span class="sk-badge sk-badge--warn"><svg class="ic"><use href="#i-clock"/></svg>等待确认</span></div>
+            <div class="sk-composer"><div style="padding:8px 12px 0;color:var(--text-3)">给 StartZero 发消息…</div>
+              <div class="sk-composer__bar" style="min-height:36px;padding:2px 6px 6px"><svg class="ic" style="color:var(--text-3)"><use href="#i-plus"/></svg><span class="sk-spacer"></span><span class="sk-send" style="width:24px;height:24px"><svg class="ic"><use href="#i-up"/></svg></span></div></div>
+            <div class="mini__row"><span class="sk-btn sk-btn--primary sk-btn--sm">提交答案</span><span class="sk-btn sk-btn--secondary sk-btn--sm">立即发送</span></div>
+            <div class="mini__bars"><i style="height:44%"></i><i style="height:58%"></i><i style="height:52%"></i><i style="height:68%"></i><i style="height:78%"></i><i class="is-hot" style="height:96%"></i></div>
+          </div>
+        </div>
+      </div>
+      <p class="pal__note"><b>主操作 = 墨黑</b>，底色偏暖。长时间读长答复更柔和，但与 Codex 的冷调区别最大，图表颜色也要相应调暖。</p>
+    </article>
+  </div>
+</section>
+
+<!-- ======================= 02 整屏预览 ======================= -->
+<section class="sec" id="s02">
+  <div class="sec__head"><div class="sec__num">02</div><h2 class="sec__title">整屏预览</h2>
+    <p class="sec__desc">三栏沿用你的参考图：<b>最左功能栏</b>（会话 / 数据空间 / 设置）、<b>第二栏列表</b>、<b>右侧画布</b>。列表与画布之间只有一根发丝线，不做浮起的卡片。</p>
+  </div>
+
+  <div class="sub">
+    <h3 class="sub__t">会话工作区 <span>已完成一轮、第二轮运行中、队列里有一条待发送</span></h3>
+    <div class="stage" data-sample>
+      <div class="sample">
+        <div class="fit" data-w="1280" data-h="860">
+          <div class="fit__in" style="width:1280px;height:860px">
+            <div class="sk-app sk-frame" style="height:860px">
+              <nav class="sk-rail" aria-label="工作区">
+                <div class="sk-logo"><svg class="ic"><use href="#i-logo"/></svg></div>
+                <button class="sk-rail__btn" aria-current="page" title="会话"><svg class="ic"><use href="#i-home"/></svg></button>
+                <button class="sk-rail__btn" title="数据空间"><svg class="ic"><use href="#i-folder"/></svg></button>
+                <div class="sk-rail__spacer"></div>
+                <button class="sk-rail__btn" title="设置"><svg class="ic"><use href="#i-settings"/></svg></button>
+              </nav>
+              <aside class="sk-list">
+                <div class="sk-list__head">
+                  <div class="sk-list__brand">StartZero</div>
+                  <button class="sk-iconbtn" title="搜索会话"><svg class="ic"><use href="#i-search"/></svg></button>
+                  <button class="sk-iconbtn" title="收起侧栏"><svg class="ic"><use href="#i-panel"/></svg></button>
+                </div>
+                <button class="sk-new"><svg class="ic"><use href="#i-new"/></svg>新会话</button>
+                <div class="sk-list__body">
+                  <div class="sk-list__label">项目<button class="sk-iconbtn" title="新建项目" style="opacity:1"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+                  <div class="sk-row sk-row--project"><svg class="ic ic-14 sk-row__chev"><use href="#i-chev-d"/></svg><svg class="ic"><use href="#i-folder-open"/></svg><span class="sk-row__title">门店经营</span></div>
+                  <div class="sk-row sk-row--child is-active" aria-current="page"><span class="sk-row__title">内购收入复盘</span></div>
+                  <div class="sk-row sk-row--child"><span class="sk-row__title">退款原因复核</span><span class="sk-row__status"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+                  <div class="sk-row sk-row--child"><svg class="ic ic-14 sk-row__fork"><use href="#i-branch"/></svg><span class="sk-row__title">11 月渠道对账</span><span class="sk-row__status"><svg class="ic sk-spin"><use href="#i-loader"/></svg></span></div>
+                  <div class="sk-row sk-row--project"><svg class="ic ic-14 sk-row__chev"><use href="#i-chev-r"/></svg><svg class="ic"><use href="#i-folder"/></svg><span class="sk-row__title">渠道分析</span></div>
+                  <div class="sk-list__label" style="margin-top:4px">无项目会话</div>
+                  <div class="sk-row"><span class="sk-row__title">临时分析</span><span class="sk-row__status"><i class="sk-dot"></i></span></div>
+                  <div class="sk-row"><span class="sk-row__title">同比怎么算</span></div>
+                </div>
+              </aside>
+              <section class="sk-canvas">
+                <header class="sk-head"><span>门店经营</span><span class="sk-sep">/</span><span class="sk-head__title">内购收入复盘</span><span class="sk-spacer"></span><button class="sk-chip sk-chip--btn"><svg class="ic"><use href="#i-paperclip"/></svg>来源 1</button><button class="sk-iconbtn" title="更多"><svg class="ic"><use href="#i-more"/></svg></button></header>
+                <div class="sk-scroll">
+                  <div class="sk-col">
+                    <div class="sk-turn">
+                      <div class="sk-user">
+                        <div class="sk-bubble">我想分析一下最近半年的内购收入情况，数据见上传附件</div>
+                        <div class="sk-actions"><button class="sk-iconbtn" title="复制"><svg class="ic"><use href="#i-copy"/></svg></button><button class="sk-iconbtn" title="编辑，并从此处新建分支会话"><svg class="ic"><use href="#i-pencil"/></svg></button></div>
+                      </div>
+                      <div class="sk-process"><button class="sk-process__btn"><svg class="ic"><use href="#i-chev-r"/></svg>分析了 1 分 42 秒</button></div>
+                      <div class="sk-answer">
+                        <div class="sk-answer__meta"><span class="sk-badge sk-badge--ok"><svg class="ic"><use href="#i-shield"/></svg>已核实</span><span class="sk-badge sk-badge--outline">2 项所求 · 全部交付</span></div>
+                        <p class="sk-lead">近半年内购净收入连续上升，11 月达到 10.2 万元</p>
+                        <p class="sk-source-line">口径：净收入 = 实收 − 退款　·　来源：内购流水.xlsx · v2 · 月度汇总</p>
+                        <div class="sk-block">
+                          <div class="sk-chart">
+                            <div class="sk-chart__head"><span class="sk-chart__title">内购净收入（万元）</span><span class="sk-chart__sub">6–11 月 · 按月</span></div>
+                            <svg class="sk-plot" viewBox="0 0 640 196" role="img" aria-label="6 月至 11 月内购净收入柱状图">
+                              <line class="sk-plot__grid" x1="28" x2="632" y1="12.5" y2="12.5"/><line class="sk-plot__grid" x1="28" x2="632" y1="64.5" y2="64.5"/><line class="sk-plot__grid" x1="28" x2="632" y1="116.5" y2="116.5"/>
+                              <line class="sk-plot__axis" x1="28" x2="632" y1="168.5" y2="168.5"/>
+                              <g text-anchor="end"><text x="20" y="13">12</text><text x="20" y="65">8</text><text x="20" y="117">4</text><text x="20" y="169">0</text></g>
+                              <g fill="var(--chart-1-soft)"><rect x="46.3" y="100.7" width="64" height="67.3" rx="3"/><rect x="147" y="92.4" width="64" height="75.6" rx="3"/><rect x="247.6" y="96.6" width="64" height="71.4" rx="3"/><rect x="348.3" y="80.9" width="64" height="87.1" rx="3"/><rect x="449" y="72.5" width="64" height="95.5" rx="3"/></g>
+                              <rect fill="var(--chart-1)" x="549.6" y="61" width="64" height="107" rx="3"/>
+                              <g text-anchor="middle" fill="var(--text)"><text x="78.3" y="94.7">6.4</text><text x="179" y="86.4">7.2</text><text x="279.6" y="90.6">6.8</text><text x="380.3" y="74.9">8.3</text><text x="481" y="66.5">9.1</text><text x="581.6" y="55">10.2</text></g>
+                              <g text-anchor="middle"><text x="78.3" y="187">6 月</text><text x="179" y="187">7 月</text><text x="279.6" y="187">8 月</text><text x="380.3" y="187">9 月</text><text x="481" y="187">10 月</text><text x="581.6" y="187">11 月</text></g>
+                            </svg>
+                            <div class="sk-chart__foot"><svg class="ic ic-13"><use href="#i-info"/></svg>按实收减退款计算<span class="sk-spacer"></span><button class="sk-iconbtn" title="查看底表"><svg class="ic"><use href="#i-table"/></svg></button><button class="sk-iconbtn" title="下载 PNG / HTML"><svg class="ic"><use href="#i-download"/></svg></button></div>
+                          </div>
+                        </div>
+                        <div class="sk-table-wrap"><table class="sk-table sk-table--answer">
+                          <thead><tr><th>月份</th><th class="num">实收（万元）</th><th class="num">退款（万元）</th><th class="num">净收入（万元）</th></tr></thead>
+                          <tbody><tr><td>6 月</td><td class="num">6.8</td><td class="num">0.4</td><td class="num">6.4</td></tr><tr><td>7 月</td><td class="num">7.7</td><td class="num">0.5</td><td class="num">7.2</td></tr><tr><td>8 月</td><td class="num">7.2</td><td class="num">0.4</td><td class="num">6.8</td></tr><tr><td>9 月</td><td class="num">8.9</td><td class="num">0.6</td><td class="num">8.3</td></tr><tr><td>10 月</td><td class="num">9.6</td><td class="num">0.5</td><td class="num">9.1</td></tr><tr><td>11 月</td><td class="num">10.8</td><td class="num">0.6</td><td class="num">10.2</td></tr></tbody>
+                        </table></div>
+                        <div class="sk-block"><div class="sk-note"><svg class="ic"><use href="#i-info"/></svg><div><b>口径与限制</b>　实收与退款取自「月度汇总」工作表。11 月为不完整月，未做年化处理。</div></div></div>
+                        <button class="sk-evidence-trigger"><svg class="ic"><use href="#i-chev-r"/></svg>依据：月度汇总 · describe.numeric@1</button>
+                        <div class="sk-block"><div class="sk-files">
+                          <button class="sk-file"><svg class="ic"><use href="#i-table"/></svg>月度汇总<span class="sk-file__fmt">CSV</span><svg class="ic"><use href="#i-download"/></svg></button>
+                          <button class="sk-file"><svg class="ic"><use href="#i-image"/></svg>净收入趋势<span class="sk-file__fmt">PNG</span><svg class="ic"><use href="#i-download"/></svg></button>
+                          <button class="sk-file"><svg class="ic"><use href="#i-image"/></svg>净收入趋势<span class="sk-file__fmt">HTML</span><svg class="ic"><use href="#i-download"/></svg></button>
+                        </div></div>
+                      </div>
+                      <div class="sk-actions"><button class="sk-iconbtn" title="复制可见文本"><svg class="ic"><use href="#i-copy"/></svg></button><button class="sk-iconbtn" title="从此处分支"><svg class="ic"><use href="#i-branch"/></svg></button><button class="sk-iconbtn" title="更多"><svg class="ic"><use href="#i-more"/></svg></button><span class="sk-time">14:24</span></div>
+                    </div>
+                    <div class="sk-turn">
+                      <div class="sk-user">
+                        <div class="sk-bubble">各渠道的退款率也看一下，另外华东区的同比呢？</div>
+                        <div class="sk-actions"><button class="sk-iconbtn" title="复制"><svg class="ic"><use href="#i-copy"/></svg></button><button class="sk-iconbtn" title="编辑，并从此处新建分支会话"><svg class="ic"><use href="#i-pencil"/></svg></button></div>
+                      </div>
+                      <div class="sk-run"><svg class="ic sk-spin"><use href="#i-loader"/></svg><span class="sk-run__label is-live">正在计算</span><span class="sk-run__meta">已用 0:42</span><span class="sk-spacer"></span><button class="sk-btn sk-btn--ghost">停止分析</button></div>
+                    </div>
+                  </div>
+                  <button class="sk-jump" title="回到底部"><svg class="ic"><use href="#i-down"/></svg></button>
+                </div>
+                <div class="sk-compose-wrap"><div class="sk-compose-inner">
+                  <div class="sk-queue">
+                    <div class="sk-queue__label"><svg class="ic"><use href="#i-queue"/></svg>已排队 · 当前分析结束后依次发送</div>
+                    <div class="sk-queue__item"><span class="sk-queue__text">再把 10 月的图单独导出一份</span><span class="sk-queue__state">第 1 位</span><button class="sk-btn sk-btn--ghost sk-btn--sm">编辑</button><button class="sk-btn sk-btn--ghost sk-btn--sm">移除</button><button class="sk-btn sk-btn--secondary sk-btn--sm"><svg class="ic"><use href="#i-zap"/></svg>立即发送</button></div>
+                  </div>
+                  <div class="sk-composer">
+                    <textarea class="sk-composer__text" rows="1" aria-label="消息">本轮只看已付款订单。</textarea>
+                    <div class="sk-composer__bar">
+                      <button class="sk-iconbtn" title="添加附件或来源"><svg class="ic"><use href="#i-plus"/></svg></button>
+                      <span class="sk-srcchip"><svg class="ic"><use href="#i-file-grid"/></svg><b>内购流水.xlsx</b>· v2<button class="sk-srcchip__x" title="移除"><svg class="ic ic-12"><use href="#i-x"/></svg></button></span>
+                      <span class="sk-spacer"></span>
+                      <button class="sk-mode">补充本轮<svg class="ic"><use href="#i-chev-d"/></svg></button>
+                      <button class="sk-send" title="发送，补充到当前轮"><svg class="ic"><use href="#i-up"/></svg></button>
+                    </div>
+                  </div>
+                </div></div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="cap"><span>列表行 <code>36px</code> 纯文字，右侧 16px 状态位</span><span>画布顶栏 <code>48px</code></span><span>正文列最宽 <code>820px</code>，表格与图表同宽</span><span>输入框圆角 <code>18px</code>，队列条贴合上沿</span></p>
+  </div>
+
+  <div class="sub">
+    <h3 class="sub__t">数据空间 <span>文件列表，行操作菜单展开</span></h3>
+    <div class="stage" data-sample>
+      <div class="sample">
+        <div class="fit" data-w="1280" data-h="620">
+          <div class="fit__in" style="width:1280px;height:620px">
+            <div class="sk-app sk-frame" style="height:620px">
+              <nav class="sk-rail" aria-label="工作区">
+                <div class="sk-logo"><svg class="ic"><use href="#i-logo"/></svg></div>
+                <button class="sk-rail__btn" title="会话"><svg class="ic"><use href="#i-home"/></svg></button>
+                <button class="sk-rail__btn" aria-current="page" title="数据空间"><svg class="ic"><use href="#i-folder"/></svg></button>
+                <div class="sk-rail__spacer"></div>
+                <button class="sk-rail__btn" title="设置"><svg class="ic"><use href="#i-settings"/></svg></button>
+              </nav>
+              <aside class="sk-list">
+                <div class="sk-list__head">
+                  <div class="sk-list__brand">数据空间</div>
+                  <button class="sk-iconbtn" title="上传文件"><svg class="ic"><use href="#i-upload"/></svg></button>
+                  <button class="sk-iconbtn" title="收起侧栏"><svg class="ic"><use href="#i-panel"/></svg></button>
+                </div>
+                <div class="sk-list__body">
+                  <div class="sk-list__label">最近</div>
+                  <div class="sk-row is-active"><svg class="ic"><use href="#i-file-grid"/></svg><span class="sk-row__title">内购流水.xlsx</span></div>
+                  <div class="sk-row"><svg class="ic"><use href="#i-file-text"/></svg><span class="sk-row__title">渠道明细.csv</span></div>
+                  <div class="sk-row"><svg class="ic"><use href="#i-file-text"/></svg><span class="sk-row__title">退款明细.xlsx</span><span class="sk-row__status" style="color:var(--warn)"><svg class="ic"><use href="#i-triangle"/></svg></span></div>
+                  <div class="sk-row"><svg class="ic"><use href="#i-db"/></svg><span class="sk-row__title">订单库.sqlite</span></div>
+                  <div class="sk-row"><svg class="ic"><use href="#i-file-text"/></svg><span class="sk-row__title">11 月收入复盘.html</span></div>
+                </div>
+              </aside>
+              <section class="sk-canvas">
+                <header class="sk-head"><span>数据空间</span><span class="sk-sep">/</span><span class="sk-head__title">文件列表</span></header>
+                <div class="sk-scroll"><div class="sk-page">
+                  <div class="sk-page__bar"><h2 class="sk-page__title">文件列表</h2><span class="sk-spacer"></span><button class="sk-btn sk-btn--secondary"><svg class="ic"><use href="#i-upload"/></svg>上传文件</button></div>
+                  <div class="sk-page__bar">
+                    <div class="sk-seg" role="tablist"><button class="sk-seg__tab is-active" role="tab" aria-selected="true">全部<span class="sk-seg__count">6</span></button><button class="sk-seg__tab" role="tab">数据<span class="sk-seg__count">4</span></button><button class="sk-seg__tab" role="tab">报告<span class="sk-seg__count">2</span></button></div>
+                    <span class="sk-spacer"></span>
+                    <div class="sk-search"><svg class="ic"><use href="#i-search"/></svg><input class="sk-input" placeholder="搜索文件或会话" aria-label="搜索文件或会话"></div>
+                  </div>
+                  <div class="sk-table-wrap"><table class="sk-table">
+                    <thead><tr><th style="width:28%">文件名称</th><th>所属会话</th><th>文件类型</th><th>创建时间</th><th class="num">操作</th></tr></thead>
+                    <tbody>
+                      <tr><td><div class="sk-fname"><svg class="ic"><use href="#i-file-grid"/></svg><span>内购流水.xlsx<span class="sk-fname__sub">2 个版本 · 当前 v2</span></span></div></td><td>门店经营 / 内购收入复盘</td><td><span class="sk-badge">数据</span></td><td>2026-12-09 14:21</td><td class="num"><span class="sk-anchor"><button class="sk-iconbtn sk-rowact" style="opacity:1" aria-label="更多操作"><svg class="ic"><use href="#i-more"/></svg></button><div class="sk-menu"><div class="sk-menu__item">查看</div><div class="sk-menu__item">修改名称</div><div class="sk-menu__sep"></div><div class="sk-menu__item">下载 PDF</div><div class="sk-menu__item">下载 HTML</div><div class="sk-menu__item">下载 Markdown</div><div class="sk-menu__sep"></div><div class="sk-menu__item sk-menu__item--danger">删除</div></div></span></td></tr>
+                      <tr><td><div class="sk-fname"><svg class="ic"><use href="#i-file-text"/></svg><span>渠道明细.csv</span></div></td><td>门店经营 / 退款原因复核</td><td><span class="sk-badge">数据</span></td><td>2026-12-08 10:02</td><td class="num"><button class="sk-iconbtn sk-rowact" aria-label="更多操作"><svg class="ic"><use href="#i-more"/></svg></button></td></tr>
+                      <tr><td><div class="sk-fname"><svg class="ic"><use href="#i-file-text"/></svg><span>退款明细.xlsx<span class="sk-fname__sub sk-fname__sub--warn">编码待确认，尚未入库</span></span></div></td><td>—</td><td><span class="sk-badge sk-badge--warn">待处理</span></td><td>2026-12-08 09:47</td><td class="num"><button class="sk-iconbtn sk-rowact" aria-label="更多操作"><svg class="ic"><use href="#i-more"/></svg></button></td></tr>
+                      <tr><td><div class="sk-fname"><svg class="ic"><use href="#i-db"/></svg><span>订单库.sqlite<span class="sk-fname__sub">只读查询</span></span></div></td><td>—</td><td><span class="sk-badge">数据</span></td><td>2026-12-07 16:30</td><td class="num"><button class="sk-iconbtn sk-rowact" aria-label="更多操作"><svg class="ic"><use href="#i-more"/></svg></button></td></tr>
+                      <tr><td><div class="sk-fname"><svg class="ic"><use href="#i-file-text"/></svg><span>11 月收入复盘.html</span></div></td><td>门店经营 / 内购收入复盘</td><td><span class="sk-badge">报告</span></td><td>2026-12-09 14:24</td><td class="num"><button class="sk-iconbtn sk-rowact" aria-label="更多操作"><svg class="ic"><use href="#i-more"/></svg></button></td></tr>
+                      <tr><td><div class="sk-fname"><svg class="ic"><use href="#i-file-text"/></svg><span>11 月收入复盘.pdf</span></div></td><td>门店经营 / 内购收入复盘</td><td><span class="sk-badge">报告</span></td><td>2026-12-09 14:24</td><td class="num"><button class="sk-iconbtn sk-rowact" aria-label="更多操作"><svg class="ic"><use href="#i-more"/></svg></button></td></tr>
+                    </tbody>
+                  </table></div>
+                </div></div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="cap"><span>分段控件选中态用中性填充，不用蓝描边（参考图做法见第 12 节第 3 条）</span><span>表格带外框圆角 <code>10px</code>，行高 <code>38px</code></span><span>行操作按钮悬停或聚焦时出现</span></p>
+  </div>
+</section>
+
+<!-- ======================= 03 字体 ======================= -->
+<section class="sec" id="s03">
+  <div class="sec__head"><div class="sec__num">03</div><h2 class="sec__title">字体与数字</h2>
+    <p class="sec__desc">只用系统字体（Windows 为 Segoe UI + 微软雅黑），页面不加载任何字体文件。界面基准 <b>14px</b>，答复正文 <b>15px / 1.7</b> 行高，中文长文比 Codex 的 14px 更松一点。</p>
+  </div>
+  <div class="stage" data-sample>
+    <div class="sample">
+      <div class="grid-3-2">
+        <div class="panel">
+          <div class="type-row"><span class="type-row__k">24 / 1.3</span><span style="font-size:24px;font-weight:500;line-height:1.3;letter-spacing:-0.015em">文件列表</span><span class="type-row__u">页面标题</span></div>
+          <div class="type-row"><span class="type-row__k">20 / 1.4</span><span style="font-size:20px;font-weight:500;line-height:1.4;letter-spacing:-0.01em">11 月内购净收入 10.2 万元</span><span class="type-row__u">结论句 · 空会话标题</span></div>
+          <div class="type-row"><span class="type-row__k">16 / 600</span><span style="font-size:16px;font-weight:600">“净额”按哪种口径计算？</span><span class="type-row__u">卡片标题 · 设置标题 · 答复小节</span></div>
+          <div class="type-row"><span class="type-row__k">15 / 1.7</span><span style="font-size:15px;line-height:1.7">净收入按实收减退款计算。11 月实收 10.8 万元、退款 0.6 万元，已连续三个月上升。</span><span class="type-row__u">答复正文</span></div>
+          <div class="type-row"><span class="type-row__k">14 / 20</span><span>新会话 · 停止分析 · 加入会话</span><span class="type-row__u">界面基准：侧栏、按钮、输入框</span></div>
+          <div class="type-row"><span class="type-row__k">13 / 1.6</span><span style="font-size:13px">分析了 1 分 42 秒 · 来源 v2 · 月度汇总</span><span class="type-row__u">表格 · 辅助说明 · 菜单</span></div>
+          <div class="type-row"><span class="type-row__k">12 / 1.5</span><span style="font-size:12px">14:24 · 已核实 · 排队第 2 位</span><span class="type-row__u">时间 · 徽标 · 占位</span></div>
+        </div>
+        <div class="stack">
+          <div class="panel"><div class="panel__t">数字：表格与统计用等宽数字，上下对齐</div>
+            <div style="display:grid;grid-template-columns:44px 1fr;gap:6px var(--sp-3);align-items:baseline"><span class="sk-hint">默认</span><span>1,368.50　1,111.11　0.47%　888.00</span><span class="sk-hint">等宽</span><span class="sk-tnum">1,368.50　1,111.11　0.47%　888.00</span></div></div>
+          <div class="panel"><div class="panel__t">等宽字体：标识、代码、SQL、摘要</div>
+            <div class="sk-mono">result r_7f3a91 · describe.numeric@1<br>sha256 a94f…7c2e</div>
+            <div class="sk-mono" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--surface-muted);color:var(--text-2)">SELECT month, SUM(amount) FROM daily GROUP BY month</div></div>
+          <div class="panel"><div class="panel__t">英文资源：控件随内容伸展，不设固定文字宽度</div>
+            <div class="stack" style="flex-direction:row;flex-wrap:wrap;gap:6px"><span class="sk-btn sk-btn--primary sk-btn--sm">New chat</span><span class="sk-badge sk-badge--warn"><svg class="ic"><use href="#i-clock"/></svg>Waiting for your confirmation</span><span class="sk-chip"><svg class="ic"><use href="#i-paperclip"/></svg>2 sources</span><span class="sk-badge">Export reproduction package</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 04 间距与圆角 ======================= -->
+<section class="sec" id="s04">
+  <div class="sec__head"><div class="sec__num">04</div><h2 class="sec__title">间距、圆角与尺寸</h2>
+    <p class="sec__desc">间距走 <b>4px 网格</b>。圆角分九档，从标签到用户气泡逐步变圆；参考图里的输入框约 12px、气泡约 20px，这里把输入框提到 <b>18px</b>，与 Codex 的 16px 更接近。</p>
+  </div>
+  <div class="stage" data-sample>
+    <div class="sample">
+      <div class="grid-3-2">
+        <div class="panel"><div class="panel__t">间距</div>
+          <div class="space-list">
+            <div class="space-row"><span>4</span><i style="width:4px"></i><em>图标与文字</em></div>
+            <div class="space-row"><span>8</span><i style="width:8px"></i><em>标签内距、按钮内距</em></div>
+            <div class="space-row"><span>12</span><i style="width:12px"></i><em>卡片内距、分组之间</em></div>
+            <div class="space-row"><span>16</span><i style="width:16px"></i><em>面板内距</em></div>
+            <div class="space-row"><span>20</span><i style="width:20px"></i><em>选项行内距</em></div>
+            <div class="space-row"><span>24</span><i style="width:24px"></i><em>画布留白、答复段落</em></div>
+            <div class="space-row"><span>32 / 40 / 48</span><i style="width:96px"></i><em>区块间距</em></div>
+          </div>
+        </div>
+        <div class="panel"><div class="panel__t">尺寸</div>
+          <div class="dims">
+            <div class="dim"><span>功能栏宽</span><i style="width:12%"></i><b>56</b></div>
+            <div class="dim"><span>列表栏宽</span><i style="width:36%"></i><b>272</b></div>
+            <div class="dim"><span>画布顶栏高</span><i style="width:14%"></i><b>48</b></div>
+            <div class="dim"><span>正文列最宽</span><i style="width:100%"></i><b>820</b></div>
+            <div class="dim"><span>表格 / 图表最宽</span><i style="width:100%;background:var(--chart-1-soft)"></i><b>1080</b></div>
+            <div class="dim"><span>列表行高</span><i style="width:24%"></i><b>36 / 40</b></div>
+            <div class="dim"><span>控件高</span><i style="width:34%"></i><b>26 / 28 / 32 / 36</b></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:var(--sp-4)"><div class="panel__t">圆角</div>
+        <div class="radii">
+          <div class="radius"><i style="border-radius:4px"></i><span>4</span><em>标签内角</em></div>
+          <div class="radius"><i style="border-radius:6px"></i><span>6</span><em>小按钮 · 菜单项</em></div>
+          <div class="radius"><i style="border-radius:8px"></i><span>8</span><em>按钮 · 输入框 · 提示条</em></div>
+          <div class="radius"><i style="border-radius:10px"></i><span>10</span><em>会话行 · 数据表 · 新会话</em></div>
+          <div class="radius"><i style="border-radius:12px"></i><span>12</span><em>卡片 · 证据区 · 菜单</em></div>
+          <div class="radius"><i style="border-radius:16px"></i><span>16</span><em>气泡卡 · 对话框</em></div>
+          <div class="radius"><i style="border-radius:18px"></i><span>18</span><em>输入框</em></div>
+          <div class="radius"><i style="border-radius:20px"></i><span>20</span><em>用户气泡</em></div>
+          <div class="radius"><i style="border-radius:999px;width:40px"></i><span>全圆</span><em>发送键 · 提示气泡</em></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 05 会话列表 ======================= -->
+<section class="sec" id="s05">
+  <div class="sec__head"><div class="sec__num">05</div><h2 class="sec__title">会话列表</h2>
+    <p class="sec__desc">项目行用箭头和开合文件夹，子会话文字与项目名对齐缩进一级。<b>右侧状态位</b>只放三样东西：运行中（转圈）、等待确认（时钟）、未读结果（蓝点）。分支出来的子会话带一个分叉记号。</p>
+  </div>
+  <div class="stage" data-sample>
+    <div class="sample">
+      <div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--sp-4)">
+        <div class="demo-side">
+          <div class="sk-list__label">项目<button class="sk-iconbtn" title="新建项目" style="opacity:1"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+          <div class="sk-row sk-row--project"><svg class="ic ic-14 sk-row__chev"><use href="#i-chev-d"/></svg><svg class="ic"><use href="#i-folder-open"/></svg><span class="sk-row__title">门店经营</span></div>
+          <div class="sk-row sk-row--child is-active"><span class="sk-row__title">当前会话（选中）</span></div>
+          <div class="sk-row sk-row--child is-hover"><span class="sk-row__title">悬停</span></div>
+          <div class="sk-row sk-row--child"><span class="sk-row__title">等待你确认</span><span class="sk-row__status"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+          <div class="sk-row sk-row--child"><span class="sk-row__title">运行中</span><span class="sk-row__status"><svg class="ic sk-spin"><use href="#i-loader"/></svg></span></div>
+          <div class="sk-row sk-row--child"><svg class="ic ic-14 sk-row__fork"><use href="#i-branch"/></svg><span class="sk-row__title">分支会话</span></div>
+          <div class="sk-row sk-row--child"><span class="sk-row__title">未读结果</span><span class="sk-row__status"><i class="sk-dot"></i></span></div>
+          <div class="sk-row sk-row--project"><svg class="ic ic-14 sk-row__chev"><use href="#i-chev-r"/></svg><svg class="ic"><use href="#i-folder"/></svg><span class="sk-row__title">渠道分析</span></div>
+          <div class="sk-list__label" style="margin-top:4px">无项目会话</div>
+          <div class="sk-row"><span class="sk-row__title">标题过长时省略，悬停显示全文</span><span class="sk-row__status"><i class="sk-dot"></i></span></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--sp-4)">
+          <div class="demo-side">
+            <div class="sk-list__label">项目<button class="sk-iconbtn" title="新建项目" style="opacity:1"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+            <div class="sk-row sk-row--project"><svg class="ic ic-14 sk-row__chev"><use href="#i-chev-d"/></svg><svg class="ic"><use href="#i-folder-open"/></svg><span class="sk-row__title">门店经营</span></div>
+            <div class="sk-row sk-row--child is-active"><span class="sk-row__title">退款原因复核</span><button class="sk-iconbtn sk-row__more" style="opacity:1" title="更多"><svg class="ic"><use href="#i-more"/></svg></button></div>
+            <div style="position:relative;height:172px">
+              <div class="sk-menu" style="position:absolute;left:48px;top:6px;width:196px">
+                <div class="sk-menu__item">重命名</div>
+                <div class="sk-menu__item">移入项目<svg class="ic" style="margin-left:auto"><use href="#i-chev-r"/></svg></div>
+                <div class="sk-menu__item">从此处分支</div>
+                <div class="sk-menu__sep"></div>
+                <div class="sk-menu__item sk-menu__item--danger">删除</div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-side" style="padding-bottom:16px">
+            <div class="sk-list__label" style="padding-left:6px">新建项目</div>
+            <div style="padding:2px 2px 0"><div class="sk-field"><input class="sk-input" placeholder="项目名称" aria-label="项目名称"><div style="display:flex;justify-content:flex-end;gap:6px;margin-top:10px"><button class="sk-btn sk-btn--ghost sk-btn--sm">取消</button><button class="sk-btn sk-btn--primary sk-btn--sm">创建</button></div></div></div>
+            <div class="sk-hint" style="margin-top:12px;padding:0 6px">只需填名称，不选择文件夹。全局「新会话」创建的会话不归属任何项目。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 06 对话流 ======================= -->
+<section class="sec" id="s06">
+  <div class="sec__head"><div class="sec__num">06</div><h2 class="sec__title">对话流</h2>
+    <p class="sec__desc">用户消息是右侧的灰色气泡；助手答复不加气泡和卡片，直接排在正文列里。你参考图里的「分析了 2 小时 14 分钟 ›」保留为<b>过程折叠条</b>，点开是按固定阶段排列的时间线。</p>
+  </div>
+
+  <div class="sub">
+    <h3 class="sub__t">过程折叠条 <span>收起 / 展开</span></h3>
+    <div class="stage" data-sample>
+      <div class="sample"><div class="col">
+        <div class="sk-process"><button class="sk-process__btn"><svg class="ic"><use href="#i-chev-r"/></svg>分析了 1 分 42 秒</button></div>
+        <div class="sk-process is-open"><button class="sk-process__btn"><svg class="ic"><use href="#i-chev-r"/></svg>分析了 1 分 42 秒</button></div>
+        <div class="sk-steps">
+          <div class="sk-step"><svg class="ic" style="color:var(--ok)"><use href="#i-check"/></svg><span class="sk-step__name">已排队</span><span class="sk-step__detail">等待前一轮到安全边界</span><span class="sk-step__time">0:02</span></div>
+          <div class="sk-step"><svg class="ic" style="color:var(--ok)"><use href="#i-check"/></svg><span class="sk-step__name">正在处理</span><span class="sk-step__detail">读取来源与列名</span><span class="sk-step__time">0:41</span></div>
+          <div class="sk-step"><svg class="ic" style="color:var(--ok)"><use href="#i-check"/></svg><span class="sk-step__name">正在计算</span><span class="sk-step__detail">describe.numeric@1</span><span class="sk-step__time">0:18</span></div>
+          <div class="sk-step"><svg class="ic" style="color:var(--warn)"><use href="#i-clock"/></svg><span class="sk-step__name">等待确认</span><span class="sk-step__detail">你选择了「券成本与渠道费都扣」</span><span class="sk-step__time">1:58:03</span></div>
+          <div class="sk-step"><svg class="ic" style="color:var(--ok)"><use href="#i-check"/></svg><span class="sk-step__name">正在审核</span><span class="sk-step__detail">一次审核</span><span class="sk-step__time">0:12</span></div>
+          <div class="sk-step"><svg class="ic" style="color:var(--ok)"><use href="#i-check"/></svg><span class="sk-step__name">完成</span><span class="sk-step__detail">正式答复已提交</span><span class="sk-step__time">0:03</span></div>
+        </div>
+        <div class="sk-run" style="color:var(--text-2)"><svg class="ic"><use href="#i-alert"/></svg><span style="font-size:13px">计算「渠道退款率」失败：列 refund_rate 不存在。其余结果照常交付。</span></div>
+      </div></div>
+    </div>
+    <p class="cap"><span>阶段只来自已记录的运行事实，直答不会出现审核阶段</span><span>失败的阶段单独标出，不写成完成</span><span>等待用户的时间单列，不计入运行</span></p>
+  </div>
+
+  <div class="sub">
+    <h3 class="sub__t">正式答复 <span>结论 → 图表与表格 → 口径限制 → 依据 → 文件</span></h3>
+    <div class="stage" data-sample>
+      <div class="sample"><div class="col"><div class="sk-answer">
+        <div class="sk-answer__meta"><span class="sk-badge sk-badge--warn"><svg class="ic"><use href="#i-triangle"/></svg>部分交付</span><span class="sk-badge sk-badge--outline">4 项所求 · 已交付 3 项</span></div>
+        <p class="sk-lead">各渠道退款率差异明显，电商渠道连续两月上升</p>
+        <p class="sk-source-line">口径：退款率 = 退款金额 ÷ 实收金额　·　来源：内购流水.xlsx · v2 · 渠道明细 · 退款明细.csv</p>
+        <p>门店渠道退款率稳定在 4% 左右；电商渠道从 9 月的 5.4% 升至 11 月的 7.8%。</p>
+        <div class="sk-block"><div class="sk-table-wrap"><table class="sk-table sk-table--answer">
+          <thead><tr><th>渠道</th><th class="num">实收（万元）</th><th class="num">退款（万元）</th><th class="num">退款率</th></tr></thead>
+          <tbody><tr><td>门店</td><td class="num">5.2</td><td class="num">0.2</td><td class="num">4.1%</td></tr><tr><td>电商</td><td class="num">4.1</td><td class="num">0.3</td><td class="num">7.8%</td></tr><tr><td>经销商</td><td class="num">1.5</td><td class="num">0.1</td><td class="num">6.2%</td></tr></tbody>
+        </table></div></div>
+        <div class="sk-block"><div class="sk-note"><svg class="ic"><use href="#i-info"/></svg><div><b>口径与限制</b>　按月度汇总计算，未剔除测试订单。退款率按金额计，与按笔数计算的结果不同。</div></div></div>
+        <div class="sk-block"><div class="sk-delivery">
+          <div class="sk-delivery__head"><span style="font-weight:500">逐项交付情况</span><span class="sk-hint">4 项所求中 3 项已交付</span></div>
+          <div class="sk-delivery__list">
+            <div class="sk-ditem sk-ditem--ok"><svg class="ic"><use href="#i-check"/></svg><span class="sk-ditem__name">各渠道退款率</span><span class="sk-ditem__why">表格已交付</span></div>
+            <div class="sk-ditem sk-ditem--ok"><svg class="ic"><use href="#i-check"/></svg><span class="sk-ditem__name">退款率趋势图</span><span class="sk-ditem__why">见上方图表，PNG / HTML 可下载</span></div>
+            <div class="sk-ditem sk-ditem--warn"><svg class="ic"><use href="#i-triangle"/></svg><span class="sk-ditem__name">华东区同比</span><span class="sk-ditem__why">缺少上一年同期数据，未计算。可补充去年同期文件后继续</span></div>
+            <div class="sk-ditem sk-ditem--unknown"><svg class="ic"><use href="#i-unknown"/></svg><span class="sk-ditem__name">经销商明细</span><span class="sk-ditem__why">覆盖未知：终稿交接未能确认是否包含</span></div>
+          </div>
+        </div></div>
+        <div class="sk-block"><div class="sk-revoked"><svg class="ic"><use href="#i-ban"/></svg>此图表依赖的来源已被移除出本会话，内容不再显示。其余结果不受影响。</div></div>
+        <button class="sk-evidence-trigger is-open"><svg class="ic"><use href="#i-chev-r"/></svg>依据：渠道退款率 · compare_periods@1</button>
+        <div class="sk-evidence"><dl>
+          <dt>方法</dt><dd>compare_periods@1 · 版本 1</dd>
+          <dt>参数</dt><dd class="sk-mono">metric=refund, group_by=channel, window=2026-09-01..2026-11-30</dd>
+          <dt>输入范围</dt><dd>输入 186 行 · 计入 172 行 · 排除 14 行（退款状态为空）</dd>
+          <dt>来源</dt><dd>内购流水.xlsx · v2 · 渠道明细　＋　退款明细.csv · v1</dd>
+          <dt>回执</dt><dd class="sk-mono">result r_7f3a91</dd>
+        </dl><div class="sk-hint" style="margin-top:8px">证据区显示的是你当前可读的范围，与送审范围分别标注。</div></div>
+        <div class="sk-block"><div class="sk-files">
+          <button class="sk-file"><svg class="ic"><use href="#i-table"/></svg>渠道退款率<span class="sk-file__fmt">CSV</span><svg class="ic"><use href="#i-download"/></svg></button>
+          <button class="sk-file"><svg class="ic"><use href="#i-table"/></svg>渠道退款率<span class="sk-file__fmt">Excel</span><svg class="ic"><use href="#i-download"/></svg></button>
+          <span class="sk-file sk-file--off" title="该格式未通过审核，不提供下载"><svg class="ic"><use href="#i-x"/></svg>渠道退款率<span class="sk-file__fmt">JSON · 无下载</span></span>
+        </div></div>
+      </div>
+      <div class="sk-actions"><button class="sk-iconbtn" title="复制可见文本"><svg class="ic"><use href="#i-copy"/></svg></button><button class="sk-iconbtn" title="从此处分支"><svg class="ic"><use href="#i-branch"/></svg></button><button class="sk-iconbtn" title="更多"><svg class="ic"><use href="#i-more"/></svg></button><span class="sk-time">14:31</span></div>
+      </div></div>
+    </div>
+    <p class="cap"><span>审核与交付状态做成答复顶部的小徽标，不占用正文的第一句</span><span>已交付、缺项、覆盖未知、失权各有图标和文字</span><span>每个文件项与格式各自可下载或说明原因</span></p>
+  </div>
+
+  <div class="sub">
+    <h3 class="sub__t">新会话 <span>空状态</span></h3>
+    <div class="stage" data-sample>
+      <div class="sample">
+        <div style="display:grid;grid-template-columns:272px minmax(0,1fr);min-height:460px;border:1px solid var(--border);border-radius:12px;overflow:hidden">
+          <div class="demo-side" style="width:auto;border:0;border-right:1px solid var(--border);border-radius:0">
+            <div class="sk-list__head" style="padding-left:8px"><div class="sk-list__brand">StartZero</div></div>
+            <button class="sk-new"><svg class="ic"><use href="#i-new"/></svg>新会话</button>
+            <div class="sk-list__label">项目<button class="sk-iconbtn" title="新建项目" style="opacity:1"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+            <div class="sk-row sk-row--project"><svg class="ic ic-14 sk-row__chev"><use href="#i-chev-r"/></svg><svg class="ic"><use href="#i-folder"/></svg><span class="sk-row__title">门店经营</span></div>
+          </div>
+          <div class="sk-canvas">
+            <div class="sk-scroll" style="display:flex;flex-direction:column">
+              <div class="sk-empty">
+                <div class="sk-empty__mark"><svg class="ic"><use href="#i-logo"/></svg></div>
+                <div class="sk-empty__title">想先看这批数据的什么？</div>
+                <div class="sk-empty__desc">上传文件，或直接从数据空间选择已保存的来源。</div>
+                <div class="sk-suggest"><button class="sk-suggest__btn"><svg class="ic"><use href="#i-upload"/></svg>上传 Excel 或 CSV</button><button class="sk-suggest__btn"><svg class="ic"><use href="#i-folder"/></svg>从数据空间选择</button><button class="sk-suggest__btn"><svg class="ic"><use href="#i-help"/></svg>同比怎么算</button></div>
+              </div>
+              <div class="sk-compose-wrap"><div class="sk-compose-inner"><div class="sk-composer">
+                <textarea class="sk-composer__text" rows="1" placeholder="给 StartZero 发消息，或把文件拖到这里" aria-label="消息"></textarea>
+                <div class="sk-composer__bar"><button class="sk-iconbtn" title="添加附件或来源"><svg class="ic"><use href="#i-plus"/></svg></button><span class="sk-spacer"></span><span class="sk-send is-off" aria-disabled="true"><svg class="ic"><use href="#i-up"/></svg></span></div>
+              </div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 07 输入区 ======================= -->
+<section class="sec" id="s07">
+  <div class="sec__head"><div class="sec__num">07</div><h2 class="sec__title">输入区</h2>
+    <p class="sec__desc">两层结构：上面是文字区，下面是工具行。运行中时发送键旁多一个<b>作用方式</b>（补充本轮 / 排到下一轮），「立即发送」只出现在队列条里，两者不混用。空草稿时发送键置灰。</p>
+  </div>
+  <div class="stage" data-sample>
+    <div class="sample"><div class="grid2">
+      <div class="panel"><div class="panel__t">空闲 · 空草稿</div>
+        <div class="sk-composer">
+          <textarea class="sk-composer__text" rows="2" aria-label="消息" style="min-height:76px"></textarea>
+          <div class="sk-composer__bar"><span class="sk-tipwrap"><button class="sk-iconbtn" title="添加附件或来源"><svg class="ic"><use href="#i-plus"/></svg></button><span class="sk-tip">添加附件</span></span><span class="sk-spacer"></span><span class="sk-send is-off" aria-disabled="true"><svg class="ic"><use href="#i-up"/></svg></span></div>
+        </div>
+        <p class="sk-hint" style="margin-top:12px">「+」里是三种来源：上传文件、从数据空间添加、连接 SQLite 数据库。</p>
+      </div>
+      <div class="panel"><div class="panel__t">已输入 · 带来源</div>
+        <div class="sk-composer">
+          <textarea class="sk-composer__text" rows="2" aria-label="消息">按渠道拆一下 11 月的退款率，和上个月对比。</textarea>
+          <div class="sk-composer__bar"><button class="sk-iconbtn" title="添加附件或来源"><svg class="ic"><use href="#i-plus"/></svg></button>
+            <span class="sk-srcchip"><svg class="ic"><use href="#i-file-grid"/></svg><b>内购流水.xlsx</b>· v2<button class="sk-srcchip__x" title="移除"><svg class="ic ic-12"><use href="#i-x"/></svg></button></span>
+            <span class="sk-srcchip"><svg class="ic"><use href="#i-db"/></svg><b>订单库.sqlite</b>· 只读<button class="sk-srcchip__x" title="移除"><svg class="ic ic-12"><use href="#i-x"/></svg></button></span>
+            <span class="sk-spacer"></span><button class="sk-send" title="发送"><svg class="ic"><use href="#i-up"/></svg></button></div>
+        </div>
+        <p class="sk-hint" style="margin-top:12px">发送前可以移除来源；发出后在画布顶栏的「来源」里管理。</p>
+      </div>
+      <div class="panel" style="padding-bottom:112px"><div class="panel__t">运行中 · 队列里有两条 · 作用方式菜单展开</div>
+        <div class="sk-queue">
+          <div class="sk-queue__label"><svg class="ic"><use href="#i-queue"/></svg>已排队 · 当前分析结束后依次发送</div>
+          <div class="sk-queue__item"><span class="sk-queue__text">再把 10 月的图单独导出一份</span><span class="sk-queue__state">第 1 位</span><button class="sk-btn sk-btn--ghost sk-btn--sm">编辑</button><button class="sk-btn sk-btn--ghost sk-btn--sm">移除</button><button class="sk-btn sk-btn--secondary sk-btn--sm"><svg class="ic"><use href="#i-zap"/></svg>立即发送</button></div>
+          <div class="sk-queue__item"><span class="sk-queue__text">顺便看一下经销商的占比</span><span class="sk-queue__state">第 2 位</span><button class="sk-btn sk-btn--ghost sk-btn--sm">编辑</button><button class="sk-btn sk-btn--ghost sk-btn--sm">移除</button><button class="sk-btn sk-btn--secondary sk-btn--sm"><svg class="ic"><use href="#i-zap"/></svg>立即发送</button></div>
+        </div>
+        <div class="sk-composer">
+          <textarea class="sk-composer__text" rows="1" aria-label="消息">本轮只看已付款订单。</textarea>
+          <div class="sk-composer__bar"><button class="sk-iconbtn" title="添加附件或来源"><svg class="ic"><use href="#i-plus"/></svg></button><span class="sk-spacer"></span>
+            <span class="sk-anchor"><button class="sk-mode">补充本轮<svg class="ic"><use href="#i-chev-d"/></svg></button>
+              <div class="sk-menu" style="min-width:200px"><div class="sk-menu__label">运行中发送时</div><div class="sk-menu__item">补充到当前轮<svg class="ic" style="margin-left:auto;color:var(--text)"><use href="#i-check"/></svg></div><div class="sk-menu__item">排到下一轮</div></div></span>
+            <button class="sk-send" title="发送，补充到当前轮"><svg class="ic"><use href="#i-up"/></svg></button></div>
+        </div>
+        <p class="sk-hint" style="margin-top:12px">「立即发送」会停止当前分析并优先处理所选消息；下方草稿不受影响。</p>
+      </div>
+      <div class="panel"><div class="panel__t">「+」来源菜单</div>
+        <div class="sk-composer">
+          <textarea class="sk-composer__text" rows="1" placeholder="给 StartZero 发消息" aria-label="消息"></textarea>
+          <div class="sk-composer__bar"><span class="sk-anchor"><button class="sk-iconbtn" title="添加附件或来源" style="background:var(--surface-hover);color:var(--text)"><svg class="ic"><use href="#i-plus"/></svg></button>
+            <div class="sk-menu" style="left:0;right:auto;min-width:216px"><div class="sk-menu__item"><svg class="ic"><use href="#i-upload"/></svg>上传文件</div><div class="sk-menu__item"><svg class="ic"><use href="#i-folder"/></svg>从数据空间添加</div><div class="sk-menu__item"><svg class="ic"><use href="#i-db"/></svg>连接 SQLite 数据库</div></div></span>
+            <span class="sk-spacer"></span><span class="sk-send is-off" aria-disabled="true"><svg class="ic"><use href="#i-up"/></svg></span></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+</section>
+
+<!-- ======================= 08 提问卡 ======================= -->
+<section class="sec" id="s08">
+  <div class="sec__head"><div class="sec__num">08</div><h2 class="sec__title">提问卡</h2>
+    <p class="sec__desc">内嵌在对话流里，一屏一题，最多四题。每题可以是单选（可自填）、多选（可补一句话）或纯文本。提交前可以回到上一题修改；提交后整卡生效一次，收成一行摘要。</p>
+  </div>
+  <div class="stage" data-sample>
+    <div class="sample"><div class="grid3">
+      <div class="sk-ask">
+        <div class="sk-ask__head"><svg class="ic"><use href="#i-help"/></svg>需要你确认<span class="sk-ask__step"><span class="sk-ask__dots"><i class="is-on"></i><i></i><i></i></span>1 / 3</span></div>
+        <h3 class="sk-ask__q">“净额”按哪种口径计算？</h3>
+        <p class="sk-ask__why">两种口径的净额不同，会改变后面所有金额。</p>
+        <label class="sk-opt"><input class="sk-opt__in" type="radio" name="ask-a"><span class="sk-radio"></span><span class="sk-opt__body">券成本与渠道费都扣<span class="sk-opt__sub">净额 85 元</span></span></label>
+        <label class="sk-opt"><input class="sk-opt__in" type="radio" name="ask-a"><span class="sk-radio"></span><span class="sk-opt__body">只扣券成本<span class="sk-opt__sub">净额 100 元</span></span></label>
+        <label class="sk-opt"><input class="sk-opt__in" type="radio" name="ask-a" checked><span class="sk-radio"></span><span class="sk-opt__body">其他，我来填写</span></label>
+        <div class="sk-ask__extra"><input class="sk-input" value="按财务上月确认的净额口径" aria-label="自填答案"></div>
+        <div class="sk-ask__foot"><button class="sk-btn sk-btn--ghost">跳过此题</button><span class="sk-spacer"></span><button class="sk-btn sk-btn--ghost">上一题</button><button class="sk-btn sk-btn--primary">提交答案</button></div>
+      </div>
+      <div class="sk-ask">
+        <div class="sk-ask__head"><svg class="ic"><use href="#i-help"/></svg>需要你确认<span class="sk-ask__step"><span class="sk-ask__dots"><i class="is-done"></i><i class="is-on"></i><i></i></span>2 / 3</span></div>
+        <h3 class="sk-ask__q">统计哪些渠道的订单？</h3>
+        <p class="sk-ask__why">所选渠道决定进入计算的行。</p>
+        <label class="sk-opt"><input class="sk-opt__in" type="checkbox" name="ask-b" checked><span class="sk-check"><svg class="ic"><use href="#i-check"/></svg></span><span class="sk-opt__body">门店</span></label>
+        <label class="sk-opt"><input class="sk-opt__in" type="checkbox" name="ask-b" checked><span class="sk-check"><svg class="ic"><use href="#i-check"/></svg></span><span class="sk-opt__body">电商</span></label>
+        <label class="sk-opt"><input class="sk-opt__in" type="checkbox" name="ask-b"><span class="sk-check"><svg class="ic"><use href="#i-check"/></svg></span><span class="sk-opt__body">经销商</span></label>
+        <div class="sk-ask__extra"><label for="ask-b-extra">补充说明（可选）</label><input class="sk-input" id="ask-b-extra" value="仅含已付款订单" aria-label="补充说明"></div>
+        <div class="sk-ask__foot"><button class="sk-btn sk-btn--ghost">跳过此题</button><span class="sk-spacer"></span><span class="sk-ask__meta">剩余 4:12 · 8 次调用</span><button class="sk-btn sk-btn--ghost">上一题</button><button class="sk-btn sk-btn--primary">下一题</button></div>
+      </div>
+      <div class="sk-ask">
+        <div class="sk-ask__head"><svg class="ic"><use href="#i-help"/></svg>需要你确认<span class="sk-ask__step"><span class="sk-ask__dots"><i class="is-done"></i><i class="is-done"></i><i class="is-on"></i></span>3 / 3</span></div>
+        <h3 class="sk-ask__q">内部报表的口径说明是什么？</h3>
+        <p class="sk-ask__why">只影响这次结果的解释方式，原话会交给模型。</p>
+        <textarea class="sk-input" aria-label="文字答复" style="min-height:116px">财务口径的实收不含未付款订单，月度按自然月统计。</textarea>
+        <div class="sk-ask__foot"><button class="sk-btn sk-btn--ghost">跳过此题</button><span class="sk-spacer"></span><button class="sk-btn sk-btn--ghost">上一题</button><button class="sk-btn sk-btn--primary">提交答案</button></div>
+      </div>
+    </div></div>
+  </div>
+  <div class="stage" data-sample style="margin-top:var(--sp-4)">
+    <div class="sample"><div class="grid3">
+      <div><div class="panel__t">已提交 · 收成一行</div>
+        <div class="sk-ask sk-ask--done"><svg class="ic"><use href="#i-check-c"/></svg><span><b>已确认</b>　券成本与渠道费都扣 · 门店、电商 · “仅含已付款订单”</span><button class="sk-iconbtn" title="展开查看"><svg class="ic"><use href="#i-chev-d"/></svg></button></div></div>
+      <div><div class="panel__t">已失效 · 依赖的来源换版</div>
+        <div class="sk-ask" style="padding-top:12px;padding-bottom:12px">
+          <div class="sk-ask__invalid" style="padding:0"><svg class="ic"><use href="#i-triangle"/></svg><span>这张确认已失效：它绑定的来源已从 v1 换到 v2，旧答案不能直接用于新版。</span></div>
+          <div class="sk-ask__foot" style="margin-top:10px"><span class="sk-ask__meta">已过期 · 不再接受答复</span><span class="sk-spacer"></span><button class="sk-btn sk-btn--secondary sk-btn--sm">按 v2 重新确认</button></div>
+        </div></div>
+      <div><div class="panel__t">重复提交 · 显示首次受理的答案</div>
+        <div class="sk-ask" style="padding-top:12px;padding-bottom:12px">
+          <div class="sk-ask__invalid" style="padding:0;color:var(--text-2)"><svg class="ic"><use href="#i-info"/></svg><span>这张确认已在另一个窗口提交：<b>只扣券成本</b>。本次提交没有生效。</span></div>
+          <div class="sk-ask__foot" style="margin-top:10px"><span class="sk-spacer"></span><button class="sk-btn sk-btn--ghost sk-btn--sm">知道了</button></div>
+        </div></div>
+    </div></div>
+  </div>
+</section>
+
+<!-- ======================= 09 状态与提示 ======================= -->
+<section class="sec" id="s09">
+  <div class="sec__head"><div class="sec__num">09</div><h2 class="sec__title">状态与提示</h2>
+    <p class="sec__desc">运行阶段、交付结果和材料可用性是三组不同的状态，各有自己的图标与文字。提示条只有四种，颜色只出现在底色和图标上，正文保持正文色。</p>
+  </div>
+  <div class="stage" data-sample>
+    <div class="sample"><div class="states">
+      <div class="states__h">运行阶段</div>
+      <div class="state-cell"><svg class="ic"><use href="#i-queue"/></svg>已排队 · 第 2 位</div>
+      <div class="state-cell state-cell--info"><svg class="ic sk-spin"><use href="#i-loader"/></svg>正在处理</div>
+      <div class="state-cell state-cell--info"><svg class="ic"><use href="#i-activity"/></svg>正在计算</div>
+      <div class="state-cell state-cell--ok"><svg class="ic"><use href="#i-check"/></svg>计算已完成</div>
+      <div class="state-cell state-cell--warn"><svg class="ic"><use href="#i-clock"/></svg>等待确认</div>
+      <div class="state-cell state-cell--info"><svg class="ic"><use href="#i-shield"/></svg>正在审核</div>
+      <div class="state-cell"><svg class="ic"><use href="#i-stop"/></svg>已停止</div>
+      <div class="state-cell state-cell--err"><svg class="ic"><use href="#i-alert"/></svg>失败</div>
+      <div class="states__h">交付结果</div>
+      <div class="state-cell state-cell--ok"><svg class="ic"><use href="#i-shield"/></svg>已核实</div>
+      <div class="state-cell"><svg class="ic"><use href="#i-check-c"/></svg>直接答复 · 无需审核</div>
+      <div class="state-cell state-cell--warn"><svg class="ic"><use href="#i-triangle"/></svg>部分交付</div>
+      <div class="state-cell state-cell--warn"><svg class="ic"><use href="#i-alert"/></svg>计算完成，审核未完成</div>
+      <div class="states__h">材料可用性</div>
+      <div class="state-cell"><svg class="ic"><use href="#i-ban"/></svg>已失权</div>
+      <div class="state-cell state-cell--warn"><svg class="ic"><use href="#i-box"/></svg>缺件</div>
+      <div class="state-cell state-cell--err"><svg class="ic"><use href="#i-alert"/></svg>已损坏</div>
+      <div class="state-cell"><svg class="ic"><use href="#i-unknown"/></svg>覆盖未知</div>
+    </div></div>
+  </div>
+
+  <div class="sub">
+    <h3 class="sub__t">运行状态行 <span>出现在用户消息下方</span></h3>
+    <div class="stage" data-sample>
+      <div class="sample"><div class="col stack">
+        <div class="sk-run"><svg class="ic" style="color:var(--text-2)"><use href="#i-queue"/></svg><span class="sk-run__label">已排队</span><span class="sk-run__meta">第 2 位 · 前面还有 1 条</span></div>
+        <div class="sk-run"><svg class="ic sk-spin"><use href="#i-loader"/></svg><span class="sk-run__label is-live">正在计算</span><span class="sk-run__meta">已用 0:42</span><span class="sk-spacer"></span><button class="sk-btn sk-btn--ghost">停止分析</button></div>
+        <div class="sk-run"><svg class="ic" style="color:var(--warn)"><use href="#i-clock"/></svg><span class="sk-run__label">等待你确认</span><span class="sk-run__meta">已等待 3 分 10 秒 · 不计入运行时间</span><span class="sk-spacer"></span><button class="sk-btn sk-btn--ghost sk-btn--sm">跳过此问</button></div>
+        <div class="sk-run"><svg class="ic" style="color:var(--text-2)"><use href="#i-stop"/></svg><span class="sk-run__label">已停止</span><span class="sk-run__meta">保留了 2 项已完成的结果</span><span class="sk-spacer"></span><button class="sk-btn sk-btn--ghost sk-btn--sm">查看结果</button></div>
+        <div class="sk-run"><svg class="ic" style="color:var(--warn)"><use href="#i-alert"/></svg><span class="sk-run__label">计算完成，审核未完成</span><span class="sk-run__meta">审核超时，未重新分析</span><span class="sk-spacer"></span><button class="sk-btn sk-btn--ghost sk-btn--sm">查看已核结果</button></div>
+      </div></div>
+    </div>
+    <p class="cap"><span>「停止分析」是独立的文字按钮；发送键在运行中仍是发送（补充本轮 / 排到下一轮）</span></p>
+  </div>
+
+  <div class="sub">
+    <h3 class="sub__t">提示条 <span>信息 / 成功 / 注意 / 错误</span></h3>
+    <div class="stage" data-sample>
+      <div class="sample"><div class="col stack">
+        <div class="sk-notice sk-notice--info"><svg class="ic"><use href="#i-info"/></svg><div>分析已受理。可以继续补充要求，或在下方排队下一轮。</div></div>
+        <div class="sk-notice sk-notice--ok"><svg class="ic"><use href="#i-check-c"/></svg><div><b>已加入会话</b>「门店经营 / 退款原因复核」，只开放工作表「月度汇总」。</div></div>
+        <div class="sk-notice sk-notice--warn"><svg class="ic"><use href="#i-offline"/></svg><div><b>连接已断开，正在重连。</b>恢复后会显示最新状态，不会重复提交。</div><div class="sk-notice__acts"><button class="sk-btn sk-btn--secondary sk-btn--sm">重试</button></div></div>
+        <div class="sk-notice sk-notice--err"><svg class="ic"><use href="#i-alert"/></svg><div><b>图「各渠道退款率」生成失败</b>：列 refund_rate 不存在。同口径的表格已保留，可继续交付。</div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="sub">
+    <h3 class="sub__t">整页状态 <span>实例失效 / 空列表 / 加载中</span></h3>
+    <div class="stage" data-sample>
+      <div class="sample"><div class="grid3">
+        <div class="panel" style="display:flex;flex-direction:column;min-height:300px;padding:0"><div class="sk-state" style="flex:1"><div class="sk-state__icon"><svg class="ic"><use href="#i-lock"/></svg></div><div class="sk-state__title">无法连接到本机应用</div><div class="sk-state__desc">当前页面的访问资格已失效。请从启动脚本重新打开 StartZero，已有会话和数据不受影响。</div><button class="sk-btn sk-btn--secondary">重试连接</button></div></div>
+        <div class="panel" style="display:flex;flex-direction:column;min-height:300px;padding:0"><div class="sk-state" style="flex:1"><div class="sk-state__icon"><svg class="ic"><use href="#i-inbox"/></svg></div><div class="sk-state__title">还没有会话</div><div class="sk-state__desc">新建一个会话开始分析。项目可以稍后再建，会话随时能移入或移出。</div><button class="sk-btn sk-btn--primary">新会话</button></div></div>
+        <div class="panel" style="min-height:300px"><div class="panel__t">加载中：保留位置，不跳动</div><div class="stack" style="gap:10px;margin-top:4px"><div class="sk-skel" style="width:86px"></div><div class="sk-skel" style="width:70%;height:20px"></div><div class="sk-skel" style="width:92%;height:20px"></div><div class="sk-skel" style="width:54%;height:20px"></div><div class="sk-skel" style="width:100%;height:180px;border-radius:12px;margin-top:4px"></div><div class="sk-skel" style="width:40%;height:20px"></div><div class="sk-skel" style="width:62%;height:20px"></div></div></div>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 10 数据空间 ======================= -->
+<section class="sec" id="s10">
+  <div class="sec__head"><div class="sec__num">10</div><h2 class="sec__title">数据空间</h2>
+    <p class="sec__desc">「找来源」这条路径：先预览，再明确加入目标会话，这是两个动作。<b>从会话移除</b>只影响那个会话，<b>撤销原件版本</b>影响所有用到这个版本的会话，两者的说明文字放在各自的入口旁。</p>
+  </div>
+  <div class="stage" data-sample>
+    <div class="sample"><div class="panel" style="max-width:820px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0;font-size:20px;font-weight:500">内购流水.xlsx</h3><span class="sk-spacer"></span><span class="sk-badge">数据</span><button class="sk-btn sk-btn--primary">加入会话</button></div>
+      <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:16px;padding-bottom:16px;border-bottom:1px solid var(--border)">
+        <div class="sk-field" style="width:150px"><label>版本</label><select class="sk-select" aria-label="版本"><option>v2 · 当前</option><option>v1</option></select></div>
+        <div class="sk-field" style="width:180px"><label>工作表</label><select class="sk-select" aria-label="工作表"><option>月度汇总</option><option>渠道明细</option></select></div>
+        <div class="sk-field" style="width:230px"><label>加入目标会话</label><select class="sk-select" aria-label="目标会话"><option>门店经营 / 退款原因复核</option><option>门店经营 / 内购收入复盘</option><option>无项目 / 临时分析</option></select></div>
+        <span class="sk-hint" style="padding-bottom:9px">共 186 行 · 预览 5 行</span>
+      </div>
+      <div class="sk-table-wrap" style="margin-top:16px"><table class="sk-table sk-table--compact">
+        <thead><tr><th>月份</th><th class="num">实收（万元）</th><th class="num">退款（万元）</th><th class="num">净收入（万元）</th></tr></thead>
+        <tbody><tr><td>7 月</td><td class="num">7.7</td><td class="num">0.5</td><td class="num">7.2</td></tr><tr><td>8 月</td><td class="num">7.2</td><td class="num">0.4</td><td class="num">6.8</td></tr><tr><td>9 月</td><td class="num">8.9</td><td class="num">0.6</td><td class="num">8.3</td></tr><tr><td>10 月</td><td class="num">9.6</td><td class="num">0.5</td><td class="num">9.1</td></tr><tr><td>11 月</td><td class="num">10.8</td><td class="num">0.6</td><td class="num">10.2</td></tr></tbody>
+      </table></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px">
+        <div><div class="panel__t" style="margin-bottom:6px">来源说明 · v2</div><div class="sk-note" style="align-items:center"><svg class="ic" style="margin-top:0"><use href="#i-check-c"/></svg><div>已确认（修订 2）：每行一个月度汇总，金额单位万元。</div><button class="sk-btn sk-btn--ghost sk-btn--sm" style="margin-left:auto;flex:none">编辑</button></div></div>
+        <div><div class="panel__t" style="margin-bottom:6px">版本</div><div class="stack" style="gap:6px">
+          <div class="sk-path"><svg class="ic"><use href="#i-file-grid"/></svg><span class="sk-path__val" style="font-family:var(--font-sans)">v2 · 2026-12-09</span><span class="sk-badge">当前</span></div>
+          <div class="sk-path"><svg class="ic"><use href="#i-file-grid"/></svg><span class="sk-path__val" style="font-family:var(--font-sans)">v1 · 2026-12-01 · 2 个会话在用</span><button class="sk-btn sk-btn--ghost sk-btn--sm" style="color:var(--err)">撤销此版本…</button></div>
+        </div></div>
+      </div>
+      <p class="sk-hint" style="margin-top:12px">预览不会授予任何会话读取权限。加入后只开放所选工作表，工作簿其他内容不在范围内。</p>
+    </div></div>
+  </div>
+
+  <div class="stage" data-sample style="margin-top:var(--sp-4)">
+    <div class="sample"><div class="grid3" style="align-items:start">
+      <div><div class="panel__t">画布顶栏「来源」气泡卡</div>
+        <div class="sk-pop">
+          <div class="sk-pop__head">会话来源 2</div>
+          <div class="sk-src"><div class="sk-src__main"><svg class="ic"><use href="#i-file-grid"/></svg><div><div class="sk-src__name">内购流水.xlsx</div><div class="sk-src__meta">v2 · 月度汇总 · 说明已确认</div></div></div>
+            <div class="sk-src__acts"><button class="sk-btn sk-btn--ghost sk-btn--sm">改用新版…</button><button class="sk-btn sk-btn--ghost sk-btn--sm">从此会话移除</button></div></div>
+          <div class="sk-src"><div class="sk-src__main"><svg class="ic"><use href="#i-file-text"/></svg><div><div class="sk-src__name">退款明细.csv</div><div class="sk-src__meta">v1 · 说明未提供</div></div></div>
+            <div class="sk-src__acts"><button class="sk-btn sk-btn--ghost sk-btn--sm">从此会话移除</button></div></div>
+          <div class="sk-pop__foot">「从此会话移除」只影响本会话。撤销原件版本要在数据空间操作，会影响所有使用该版本的会话。</div>
+        </div></div>
+      <div><div class="panel__t">撤销原件版本 · 确认</div>
+        <div class="sk-dialog sk-dialog--sm"><div class="sk-dialog__head"><h2 class="sk-dialog__title">撤销 v1 的读取权限？</h2></div>
+          <div class="sk-dialog__body"><p>撤销后，所有使用 v1 的会话会立即失去依赖它的正文、证据和下载。v2 和不依赖 v1 的结果不受影响。</p>
+            <div class="sk-note" style="display:block">受影响的会话：门店经营 / 内购收入复盘、退款原因复核</div></div>
+          <div class="sk-dialog__foot"><button class="sk-btn sk-btn--ghost">取消</button><button class="sk-btn sk-btn--danger">确认撤销</button></div></div></div>
+      <div><div class="panel__t">更改数据位置 · 确认</div>
+        <div class="sk-dialog sk-dialog--sm"><div class="sk-dialog__head"><h2 class="sk-dialog__title">迁移到新位置？</h2></div>
+          <div class="sk-dialog__body"><dl style="display:grid;grid-template-columns:72px 1fr;gap:6px 12px;margin:0 0 12px;font-size:13px"><dt style="color:var(--text-2)">原位置</dt><dd class="sk-mono" style="margin:0">D:\StartZero\data</dd><dt style="color:var(--text-2)">目标</dt><dd class="sk-mono" style="margin:0">E:\StartZero\data</dd><dt style="color:var(--text-2)">预计占用</dt><dd style="margin:0">1.2 GB，目标可用 86 GB</dd></dl>
+            <p class="sk-hint" style="font-size:13px">复制期间暂停新的写入。中断时原库保持可用；迁移成功并重启读回后，才提供清理旧副本。</p></div>
+          <div class="sk-dialog__foot"><button class="sk-btn sk-btn--ghost">取消</button><button class="sk-btn sk-btn--primary">开始迁移</button></div></div></div>
+    </div></div>
+  </div>
+</section>
+
+<!-- ======================= 11 设置与浮层 ======================= -->
+<section class="sec" id="s11">
+  <div class="sec__head"><div class="sec__num">11</div><h2 class="sec__title">设置与浮层</h2>
+    <p class="sec__desc">设置是一个居中的对话框：左侧五个分区，右侧表单。标签在输入框上方，错误贴着字段。API Key 只显示「已保存」状态，任何界面和导出都不出现明文。</p>
+  </div>
+  <div class="stage" data-sample>
+    <div class="sample"><div class="backdrop">
+      <div class="sk-dialog sk-dialog--lg" role="dialog" aria-label="设置">
+        <div class="sk-dialog__head"><h2 class="sk-dialog__title">设置</h2><button class="sk-iconbtn" title="关闭"><svg class="ic"><use href="#i-x"/></svg></button></div>
+        <div class="sk-settings">
+          <nav class="sk-settings__nav">
+            <div class="sk-row is-active"><svg class="ic"><use href="#i-sun"/></svg><span class="sk-row__title">外观与语言</span></div>
+            <div class="sk-row"><svg class="ic"><use href="#i-play"/></svg><span class="sk-row__title">运行与发送</span></div>
+            <div class="sk-row"><svg class="ic"><use href="#i-key"/></svg><span class="sk-row__title">模型连接</span></div>
+            <div class="sk-row"><svg class="ic"><use href="#i-folder"/></svg><span class="sk-row__title">数据位置</span></div>
+            <div class="sk-row"><svg class="ic"><use href="#i-info"/></svg><span class="sk-row__title">关于</span></div>
+          </nav>
+          <div class="sk-settings__pane">
+            <h3>外观与语言</h3><p class="sk-settings__desc">只改变界面呈现。切换时保留当前输入、待答卡和阅读位置。</p>
+            <div class="sk-form">
+              <div class="sk-field"><label>外观</label>
+                <div class="sk-theme-pick">
+                  <label class="sk-theme-opt"><input class="sk-opt__in" type="radio" name="set-theme"><span class="sk-mini"></span><span class="sk-theme-opt__name">浅色</span></label>
+                  <label class="sk-theme-opt"><input class="sk-opt__in" type="radio" name="set-theme"><span class="sk-mini sk-mini--dark"></span><span class="sk-theme-opt__name">深色</span></label>
+                  <label class="sk-theme-opt"><input class="sk-opt__in" type="radio" name="set-theme" checked><span class="sk-mini sk-mini--auto"></span><span class="sk-theme-opt__name">跟随系统</span></label>
+                </div></div>
+              <div class="sk-field"><label for="set-lang">界面语言</label><select class="sk-select" id="set-lang"><option>简体中文</option><option>English</option></select><div class="sk-hint">手动选择优先，其次跟随浏览器，都没有时回退英文。切换不改写已保存的答复与文件。</div></div>
+              <div class="sk-field"><label>运行中发送时</label>
+                <label class="sk-choice"><input class="sk-opt__in" type="radio" name="set-send" checked><span class="sk-radio"></span><span class="sk-choice__body"><span class="sk-choice__name">补充到当前轮</span><span class="sk-choice__desc">在已发出的工具完成后、下一次分析前生效</span></span></label>
+                <label class="sk-choice"><input class="sk-opt__in" type="radio" name="set-send"><span class="sk-radio"></span><span class="sk-choice__body"><span class="sk-choice__name">排到下一轮</span><span class="sk-choice__desc">作为独立请求，等当前分析结束后再发</span></span></label></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+  <div class="stage" data-sample style="margin-top:var(--sp-4)">
+    <div class="sample"><div class="grid2">
+      <div class="panel">
+        <h3 style="margin:0;font-size:16px;font-weight:600">模型连接</h3><p class="sk-settings__desc">已有有效连接时，新配置测试通过才会替换。</p>
+        <div class="sk-form">
+          <div class="sk-field"><label>服务</label><select class="sk-select" aria-label="服务"><option>OpenAI 兼容（Chat Completions）</option></select></div>
+          <div class="sk-field"><label>连接地址</label><input class="sk-input sk-input--mono" value="https://api.example.com/v1" aria-label="连接地址"></div>
+          <div class="sk-grid2">
+            <div class="sk-field"><label>模型 ID</label><input class="sk-input sk-input--mono" value="glm-5.3-flash" aria-label="模型 ID"></div>
+            <div class="sk-field"><label>API Key</label><input class="sk-input" type="password" placeholder="已保存，留空则沿用" aria-label="API Key"><div class="sk-hint"><svg class="ic"><use href="#i-check-c"/></svg> 已保存。界面和导出都不显示明文。</div></div>
+          </div>
+          <div class="sk-grid2">
+            <div class="sk-field"><label>推理程度</label><input class="sk-input" placeholder="留空由服务决定" aria-label="推理程度"></div>
+            <div class="sk-field"><label>审核推理覆盖</label><input class="sk-input" placeholder="留空沿用推理程度" aria-label="审核推理覆盖"></div>
+          </div>
+          <div class="sk-grid2" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+            <div class="sk-field"><label>上下文窗口</label><input class="sk-input" placeholder="默认" aria-label="上下文窗口"></div>
+            <div class="sk-field"><label>最大输入 token</label><input class="sk-input" placeholder="默认" aria-label="最大输入 token"></div>
+            <div class="sk-field"><label>单次最大输出</label><input class="sk-input" placeholder="默认" aria-label="单次最大输出 token"></div>
+          </div>
+          <div class="sk-notice sk-notice--err"><svg class="ic"><use href="#i-alert"/></svg><div><b>测试失败：鉴权被拒绝（401）。</b> 原配置保持不变，新请求仍使用已保存的连接。</div></div>
+          <div style="display:flex;gap:8px"><button class="sk-btn sk-btn--primary">测试并保存</button><button class="sk-btn sk-btn--ghost">恢复默认</button></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3 style="margin:0;font-size:16px;font-weight:600">数据位置</h3><p class="sk-settings__desc">项目、会话、待答卡、授权、附件和结果文件都保存在这里。</p>
+        <div class="sk-form">
+          <div class="sk-field"><label>当前位置</label>
+            <div class="sk-path"><svg class="ic"><use href="#i-folder"/></svg><span class="sk-path__val">E:\StartZero\data</span><button class="sk-btn sk-btn--secondary sk-btn--sm">更改位置…</button></div>
+            <div class="sk-hint">来源：你上次选择的位置。</div></div>
+          <div class="sk-notice sk-notice--warn"><svg class="ic"><use href="#i-info"/></svg><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>当前位置与默认位置不同。</span><button class="sk-btn sk-btn--secondary sk-btn--sm" style="margin-left:auto">一键迁回默认位置</button></div></div>
+          <div class="sk-field"><label>上次迁移留下的旧副本</label>
+            <div class="sk-path"><svg class="ic"><use href="#i-folder"/></svg><span class="sk-path__val">D:\StartZero\data · 可释放 1.2 GB</span><button class="sk-btn sk-btn--ghost sk-btn--sm" style="color:var(--err)">清理…</button></div>
+            <div class="sk-hint">新位置重启并读回历史后才可清理，清理前会再次确认。</div></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+</section>
+
+<!-- ======================= 12 待确认 ======================= -->
+<section class="sec" id="s12">
+  <div class="sec__head"><div class="sec__num">12</div><h2 class="sec__title">待确认</h2>
+    <p class="sec__desc">以下 12 条已于 2026-12-09 确认：<b>配色选 B</b>，其余按建议值；第 03 条随 Web PRD 去掉页签而不再适用。下面保留讨论时的建议与备选，定稿相对这里的调整见 <a href="README.md">README</a>。</p>
+  </div>
+  <div class="decisions">
+    <div class="decision"><span class="decision__n">01</span><span class="decision__q">配色方向</span><span class="decision__a"><b>A 墨与钴</b>。冷灰中性色，钴蓝只做未读、链接、焦点与信息提示，最接近 Codex 与参考图。</span><span class="decision__alt">B 石墨长春花（主操作带色）；C 纸与靛（暖底）</span></div>
+    <div class="decision"><span class="decision__n">02</span><span class="decision__q">选中态与主操作</span><span class="decision__a"><b>用墨黑与中性灰</b>：当前会话、分段控件选中项都是中性填充，主按钮与发送键是墨黑。</span><span class="decision__alt">选 B 则改用长春花</span></div>
+    <div class="decision"><span class="decision__n">03</span><span class="decision__q">数据空间 Tab</span><span class="decision__a"><b>中性填充的选中态</b>（Codex 做法），与侧栏当前项一致。</span><span class="decision__alt">沿用参考图的蓝色文字 + 蓝描边</span></div>
+    <div class="decision"><span class="decision__n">04</span><span class="decision__q">正文字号与列宽</span><span class="decision__a">界面 <b>14px</b>，答复正文 <b>15px / 1.7</b>，文字列最宽 <b>820px</b>，表格图表最宽 <b>1080px</b>。</span><span class="decision__alt">全局 14px、文字列 760px（更接近 Codex，更紧凑）</span></div>
+    <div class="decision"><span class="decision__n">05</span><span class="decision__q">圆角</span><span class="decision__a">输入框 <b>18</b>、用户气泡 <b>20</b>、卡片 <b>12</b>、按钮 <b>8</b>、菜单 <b>10</b>。</span><span class="decision__alt">更方（最大 12）；或更圆（按钮 10、输入框 22）</span></div>
+    <div class="decision"><span class="decision__n">06</span><span class="decision__q">审核与交付状态</span><span class="decision__a"><b>答复顶部的小徽标行</b>，答复第一句留给结论。</span><span class="decision__alt">沿用参考图：把「已核实通过」做成加粗标题行</span></div>
+    <div class="decision"><span class="decision__n">07</span><span class="decision__q">运行中如何停止</span><span class="decision__a"><b>发送键保持发送</b>（补充本轮 / 排到下一轮），「停止分析」是运行状态行里的独立文字按钮。这与 PRD 的规定一致。</span><span class="decision__alt">发送键变停止键（Codex 做法，但 PRD 要求运行中仍可发送）</span></div>
+    <div class="decision"><span class="decision__n">08</span><span class="decision__q">提问卡形态</span><span class="decision__a"><b>内嵌对话流，一屏一题</b>，提交后收成一行摘要；失效与重复提交各有说明。</span><span class="decision__alt">一屏平铺全部题目；或改成弹窗</span></div>
+    <div class="decision"><span class="decision__n">09</span><span class="decision__q">过程折叠条</span><span class="decision__a"><b>沿用参考图</b>：文字嵌在发丝线上，点开是固定阶段的时间线，默认折叠。</span><span class="decision__alt">默认展开；或收进顶栏</span></div>
+    <div class="decision"><span class="decision__n">10</span><span class="decision__q">名称与标识</span><span class="decision__a">界面用 <b>StartZero</b>（你的参考图）。蓝紫渐变只出现在 Logo 与空状态标识上，不进入控件。</span><span class="decision__alt">改用文档里的 Data Kratos；或完全不用渐变</span></div>
+    <div class="decision"><span class="decision__n">11</span><span class="decision__q">字体</span><span class="decision__a"><b>系统字体</b>（Segoe UI + 微软雅黑），不内嵌字体文件，页面零外部资源。</span><span class="decision__alt">内嵌 Inter 拉丁字体，数字与英文更统一，需多带一个字体文件</span></div>
+    <div class="decision"><span class="decision__n">12</span><span class="decision__q">数据空间表格</span><span class="decision__a"><b>带外框圆角</b>，行高 38px，操作按钮悬停出现，菜单项配图标。</span><span class="decision__alt">沿用参考图：无外框、行高约 26px、菜单纯文字</span></div>
+  </div>
+</section>
+</main>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var KEY = "sk-direction-v1";
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { saved = {}; }
+  var state = {
+    palette: ["a", "b", "c"].indexOf(saved.palette) >= 0 ? saved.palette : "b",
+    theme: ["light", "dark", "both"].indexOf(saved.theme) >= 0 ? saved.theme : "both",
+  };
+  var stages = Array.prototype.slice.call(document.querySelectorAll(".stage[data-sample]"));
+  stages.forEach(function (s) {
+    s._base = s.querySelector(".sample").cloneNode(true);
+  });
+
+  function fit() {
+    document.querySelectorAll(".fit").forEach(function (f) {
+      var w = parseFloat(f.dataset.w) || 1280;
+      var h = parseFloat(f.dataset.h) || 860;
+      var scale = Math.min(1, f.clientWidth / w);
+      f.style.height = Math.round(h * scale) + "px";
+      f.querySelector(".fit__in").style.transform = "scale(" + scale + ")";
+    });
+  }
+
+  function render() {
+    root.dataset.palette = state.palette;
+    root.dataset.theme = state.theme === "dark" ? "dark" : "light";
+    document.querySelectorAll("[data-ctl]").forEach(function (b) {
+      b.classList.toggle("is-active", b.dataset.value === state[b.dataset.ctl]);
+    });
+    var themes = state.theme === "both" ? ["light", "dark"] : [state.theme];
+    stages.forEach(function (s, i) {
+      while (s.firstChild) s.removeChild(s.firstChild);
+      themes.forEach(function (t, j) {
+        var scope = document.createElement("div");
+        scope.className = "sk-scope";
+        scope.dataset.palette = state.palette;
+        scope.dataset.theme = t;
+        var clone = s._base.cloneNode(true);
+        var suffix = "-" + i + "-" + j;
+        // 明暗两份副本各自成组，单选框互不干扰
+        clone.querySelectorAll("[name]").forEach(function (el) { el.name = el.name + suffix; });
+        clone.querySelectorAll("[id]").forEach(function (el) {
+          var old = el.id;
+          el.id = old + suffix;
+          clone.querySelectorAll('[for="' + old + '"]').forEach(function (l) { l.htmlFor = el.id; });
+        });
+        if (themes.length > 1) {
+          var tag = document.createElement("span");
+          tag.className = "scope-tag";
+          tag.textContent = t === "light" ? "浅色" : "深色";
+          scope.appendChild(tag);
+        }
+        scope.appendChild(clone);
+        s.appendChild(scope);
+      });
+    });
+    fit();
+  }
+
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-ctl]");
+    if (!b) return;
+    state[b.dataset.ctl] = b.dataset.value;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (err) { /* 无法持久化时仅本次生效 */ }
+    render();
+  });
+  window.addEventListener("resize", fit);
+  render();
+})();
+</script>
+</body>
+</html>

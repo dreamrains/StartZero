@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from time import monotonic
 
-from data_kratos.analysis.api import PYTHON_ID, python_note
+from data_kratos.analysis.api import MULTI_ID, MULTI_MAX_INPUTS, PYTHON_ID, python_note
 from data_kratos.analysis.api import execute as analysis_execute
 from data_kratos.analysis.api import search_methods, signature
+from data_kratos.context.api import history_segment
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import compact
 from data_kratos.contracts.errors import Denied, Invalid, KratosError
@@ -15,12 +17,13 @@ from data_kratos.contracts.ids import new_id
 from data_kratos.evidence.read_api import answer_view, read_members, read_ref
 from data_kratos.llm.api import ToolCall
 from data_kratos.read.api import file_page, session_files
+from data_kratos.sources.api import query_snapshot
 from data_kratos.sources.read_api import inspect_version, list_sources, read_version
-from data_kratos.storage.api import find_card, write_card
+from data_kratos.storage.api import find_card
 
 __all__ = ["tool_definitions", "dispatch", "error_packet", "dumps"]
 
-INSPECT_KINDS = ("sources", "source", "method", "result", "answer", "file", "files")
+INSPECT_KINDS = ("sources", "source", "method", "result", "answer", "history", "file", "files")
 
 
 def dumps(payload) -> str:
@@ -38,29 +41,33 @@ def tool_definitions(modes: tuple[str, ...], hints: list[dict]) -> list[dict]:
                            "kind=method：按 query 找候选，省略 query 查目录，按 ref 读版本签名；"
                            "kind=result：按 ref 读结果，长表用 limit 和零基 offset 分页；"
                            "kind=answer：按 answer:<id> 读回此前的正式答复，沿用其产物，不必重算。"
+                           "kind=history：按 query 定位原问题，按 history:<消息位置> 和 offset、max_chars 读原问题或正式答复原文。"
                            "kind=files：枚举当前可读的 UTF-8 文件；kind=file：用返回的 file_ref 或枚举 ref 按字符读，续页携带原 SHA。"
                            f"方法短提示：{method_hint}",
             "parameters": {"type": "object", "properties": {
                 "kind": {"type": "string", "enum": list(INSPECT_KINDS)},
-                "ref": {"type": "string", "description": "精确引用：source:名称:vN、方法版本 ID、result:...、answer:<answer_id> 或 file:..."},
-                "query": {"type": "string", "description": "已登记的方法名称或从原问提取的业务关键词。具体数量填在方法参数中"},
+                "ref": {"type": "string", "description": "精确引用：source:名称:vN、方法版本 ID、result:...、answer:<answer_id>、history:<消息位置> 或 file:..."},
+                "query": {"type": "string", "description": "方法名称、业务关键词或原问题查找词。具体数量填在方法参数中"},
                 "limit": {"type": "integer", "minimum": 1,
-                          "description": "method 的候选数（1—5）、source 的预览行数（1—50）、result 的分页行数（1—200）或 files 的枚举数量"},
-                "offset": {"type": "integer", "minimum": 0, "description": "method 候选、source／result 的行或 file 字符的零基偏移"},
-                "max_chars": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "file 页大小，默认 2000"},
+                          "description": "method 候选数（1—5）、history 候选数（1—10）、source 预览行数（1—50）、result 分页行数（1—200）或 files 枚举数量"},
+                "offset": {"type": "integer", "minimum": 0, "description": "候选、source／result 的行或 file／history 字符的零基偏移"},
+                "max_chars": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "file 和 history 页大小，默认 2000"},
                 "expected_sha256": {"type": "string", "description": "file 下一页沿用首个 SHA-256"},
                 "pattern": {"type": "string", "description": "files 的相对逻辑路径匹配式，默认 *"}},
                 "required": ["kind"], "additionalProperties": False}}},
         {"type": "function", "function": {
             "name": "run_analysis",
-            "description": "对已绑定的输入执行标准方法、本地 Python 或原样导出，返回短回包：每个结果带 ref"
+            "description": "对已绑定的输入执行标准方法、本地 Python、原样导出或 SQLite 只读查询，返回短回包：每个结果带 ref"
                            "（稳定身份，可用 inspect 读取完整内容）、product_ref（作者引用，如 p1）、"
                            "必要口径和真实执行状态。标准方法按版本签名的完整示例保留 mode=\"method\"、inputs、method 和 args。"
                            "mode=export 用 inputs 绑定一张已登记的表或精确源版，formats 指定 csv、xlsx、json 中实际所需格式。"
+                           "用户明确需要读取已授权 SQLite 时用 mode=sqlite，inputs 仅绑定一个确切数据库版本。"
+                           "args 填 {sql, parameters, name} 完成单条 SELECT 或 WITH 并保存快照。parameters 是绑定数组或对象。"
+                           "显式更新同名快照时带 expected_version。后续分析和预览复用返回的 snapshot.ref。"
                            "参数不合法或无权读取时在执行前返回具体错误位置，改正后可重试。"
                            + python_note(),
             "parameters": {"type": "object", "properties": {
-                "mode": {"type": "string", "enum": list(modes)},
+                "mode": {"type": "string", "enum": [*modes, "sqlite"]},
                 "inputs": {"type": "array", "items": {"type": "object", "properties": {
                     "name": {"type": "string", "description": "本次调用内的别名"},
                     "ref": {"type": "string", "description": "确切源版或可读表结果引用，如 source:orders:v1"}},
@@ -76,20 +83,26 @@ def tool_definitions(modes: tuple[str, ...], hints: list[dict]) -> list[dict]:
         {"type": "function", "function": {
             "name": "ask_user",
             "description": "只有未确认的业务口径会实质改变结果、且用户能裁定时才提问；用户已明确的口径直接执行，"
-                           "方法选择和技术问题自行处理。答复后沿同一尝试继续。",
+                            "方法选择和技术问题自行处理。答复后沿同一尝试继续。请明确填写 fixed_subjects："
+                            "用户说只用 v1 或有新版也不换时，把该引用同时填入 subjects 和 fixed_subjects，"
+                            "例如两项均填 [\"source:orders:v1\"]。用户按当前版做时 fixed_subjects 填空数组。",
             "parameters": {"type": "object", "properties": {
                 "subjects": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string"},
                              "description": "问题涉及的确切来源引用，如 source:orders:v1"},
+                "fixed_subjects": {"type": "array", "maxItems": 4, "uniqueItems": True, "items": {"type": "string"},
+                                   "description": "用户要求继续用确切源版的 subjects 子集。跟随当前版时为 []"},
                 "questions": {"type": "array", "minItems": 1, "maxItems": 4, "items": {
                     "type": "object", "properties": {
                         "id": {"type": "string", "description": "题位标识，答复按它对应"},
+                        "kind": {"type": "string", "enum": ["single", "multi", "text"],
+                                 "description": "单选（默认）、多选加可选补充、纯文本"},
                         "question": {"type": "string", "description": "具体问题"},
                         "impact": {"type": "string", "description": "不同选择的实际差异"},
-                        "options": {"type": "array", "minItems": 2, "items": {
+                        "options": {"type": "array", "description": "单选和多选至少两个选项，纯文本用空数组", "items": {
                             "type": "object", "properties": {"id": {"type": "string"}, "label": {"type": "string"}},
                             "required": ["id", "label"], "additionalProperties": False}}},
                     "required": ["id", "question", "impact", "options"], "additionalProperties": False}}},
-                "required": ["subjects", "questions"], "additionalProperties": False}}},
+                "required": ["subjects", "questions", "fixed_subjects"], "additionalProperties": False}}},
     ]
     return definitions
 
@@ -119,6 +132,10 @@ def dispatch(app, attempt: dict, call: ToolCall, call_id: str, cancelled=None, r
         if call.name == "inspect":
             return inspect(app, attempt, args)
         if call.name == "run_analysis":
+            if args.get("mode") == "sqlite":
+                return _query_sqlite(app, attempt, args, call_id, cancelled, remaining or {})
+            if args.get("mode") == "method" and args.get("method") == MULTI_ID:
+                cancelled = _query_deadline(cancelled, remaining or {})
             return run_analysis(app, attempt, args, call_id, cancelled, (remaining or {}).get("clock")), True
         if call.name == "ask_user":
             return ask_user(app, attempt, args, call_id, remaining or {}), False
@@ -128,27 +145,19 @@ def dispatch(app, attempt: dict, call: ToolCall, call_id: str, cancelled=None, r
 
 
 def ask_user(app, attempt: dict, args: dict, call_id: str, remaining: dict) -> dict:
-    """结构合法且引用可读才形成待答卡：卡、题目、绑定的来源版、原尝试与剩余余量同一事务保存。
-
-    不合法时抛 ``Invalid``，原调用以具体原因闭合且零卡；同一调用重送读回已保存的卡。
-    """
+    """校验题目与实际来源，运行连完整工具组提交待答卡。"""
     saved = find_card(app.store, attempt["attempt_id"], call_id)
     if saved is not None:
-        return _waiting(saved)
-    if set(args) - {"questions", "subjects"}:
-        raise Invalid("确认工具只接受 questions 和 subjects")
+        raise Denied("card_already_recorded", "该工具调用的确认卡已经登记，请沿现有确认状态继续")
+    if set(args) - {"questions", "subjects", "fixed_subjects"}:
+        raise Invalid("确认工具只接受 questions、subjects 和 fixed_subjects")
     questions = _questions(args.get("questions"))
-    bindings = _subjects(app, attempt["session_id"], args.get("subjects"))
-    facts = attempt["facts"]
-    facts["card_id"] = new_id("card")
-    card = {"card_id": facts["card_id"], "session_id": attempt["session_id"], "request_id": attempt["request_id"],
+    bindings = _subjects(app, attempt["session_id"], args.get("subjects"), args.get("fixed_subjects", []))
+    card = {"card_id": new_id("card"), "session_id": attempt["session_id"], "request_id": attempt["request_id"],
             "attempt_id": attempt["attempt_id"], "call_id": call_id, "questions": questions, "bindings": bindings,
             "frozen": {"remaining_calls": remaining.get("calls", 0), "remaining_seconds": remaining.get("seconds", 0.0)},
             "created_at": now()}
-    if write_card(app.store, card, facts) != "applied":
-        facts.pop("card_id", None)
-        raise Denied("not_running", "当前尝试已不在运行，未形成待答卡")
-    return _waiting(card)
+    return {**_waiting(card), "_card": card}
 
 
 def _waiting(card: dict) -> dict:
@@ -167,8 +176,11 @@ def _questions(value) -> list[dict]:
     questions, ids = [], set()
     for index, item in enumerate(value):
         here = path + [index]
-        if not isinstance(item, dict) or set(item) - {"id", "question", "impact", "options"}:
-            raise Invalid("每题须为对象，只含 id、question、impact、options", here)
+        if not isinstance(item, dict) or set(item) - {"id", "kind", "question", "impact", "options"}:
+            raise Invalid("每题须为对象，只含 id、kind、question、impact、options", here)
+        kind = item.get("kind", "single")
+        if kind not in ("single", "multi", "text"):
+            raise Invalid("题型须为 single、multi 或 text", here + ["kind"])
         question_id = item.get("id")
         if not isinstance(question_id, str) or not question_id.strip():
             raise Invalid("题位 id 须为非空字符串", here + ["id"])
@@ -180,8 +192,8 @@ def _questions(value) -> list[dict]:
         if not isinstance(item.get("impact"), str):
             raise Invalid("impact 须为文本", here + ["impact"])
         options = item.get("options")
-        if not isinstance(options, list) or len(options) < 2:
-            raise Invalid("每题须有至少 2 个选项", here + ["options"])
+        if not isinstance(options, list) or (bool(options) if kind == "text" else len(options) < 2):
+            raise Invalid("单选和多选须有至少 2 个选项，纯文本的选项须为空", here + ["options"])
         seen = set()
         for option in options:
             if (not isinstance(option, dict) or set(option) != {"id", "label"}
@@ -194,10 +206,13 @@ def _questions(value) -> list[dict]:
     return questions
 
 
-def _subjects(app, session_id: str, value) -> list[dict]:
+def _subjects(app, session_id: str, value, fixed) -> list[dict]:
     """问题涉及的真实对象：会话内当前可读的确切来源版，卡绑定到它。"""
     if not isinstance(value, list) or not 1 <= len(value) <= 4:
         raise Invalid("subjects 须为 1—4 个来源引用", ["subjects"])
+    if (not isinstance(fixed, list) or any(not isinstance(ref, str) or ref not in value for ref in fixed)
+            or len(set(fixed)) != len(fixed)):
+        raise Invalid("fixed_subjects 须为 subjects 中不重复的精确引用", ["fixed_subjects"])
     bindings = []
     for index, ref in enumerate(value):
         if not isinstance(ref, str) or ":v" not in ref:
@@ -207,12 +222,13 @@ def _subjects(app, session_id: str, value) -> list[dict]:
         except KratosError as error:
             error.path = ["subjects", index]
             raise
-        bindings.append({"ref": view["ref"], "source_id": source_id, "name": view["name"], "version": view["version"]})
+        bindings.append({"ref": view["ref"], "source_id": source_id, "name": view["name"], "version": view["version"],
+                         **({"fixed": True} if ref in fixed else {})})
     return bindings
 
 
 def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
-    """按身份只读。原样读回已发布的答复或结果不带入新取数，只记下沿用的产物引用。
+    """按身份只读。记录浏览的身份，正式复用由精确引用或执行依赖确定。
 
     返回回包与「是否把业务数值带入了模型视图」。
     """
@@ -227,7 +243,7 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
                          args.get("expected_sha256"))
         file_kind, identity = split_file_ref(page["ref"])
         if file_kind == "result":
-            _reused(attempt, [f"result:{identity}"])
+            _browse_results(attempt, [f"result:{identity}"])
         data_seen = bool(page["content"]) and file_kind != "method"
         if data_seen:
             fact = {key: page[key] for key in ("ref", "sha256", "offset", "returned_chars")}
@@ -237,7 +253,9 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
         return page, data_seen
     if kind == "sources":
         items = list_sources(app.store, session_id)
-        return {"sources": [{key: item[key] for key in ("ref", "name", "row_count", "columns")}
+        return {"sources": [{key: item[key] for key in
+                             (("ref", "name", "format") if item["format"] == "sqlite" else
+                              ("ref", "name", "row_count", "columns", "format"))}
                             for item in items if item["readable"]]}, False
     if kind == "source":
         ref = args.get("ref")
@@ -247,36 +265,42 @@ def inspect(app, attempt: dict, args: dict) -> tuple[dict, bool]:
         offset = args.get("offset", 0)
         if "offset" in args and limit is None:
             limit = 10
-        payload, source_id = inspect_version(app.store, session_id, ref, limit, offset)
-        _bind(attempt, source_id, payload["description"])  # 再次读取详情即采用此刻的已确认说明
-        inspected = attempt["facts"].setdefault("inspected", [])
-        if source_id not in inspected:  # 读过详情的来源，其说明与口径进入本次审核的依据
-            inspected.append(source_id)
-        if limit is not None:  # 读到了真实预览行：记下页的位置，审核按同一位置从仍可读的来源取行
-            previews = attempt["facts"].setdefault("previews", [])
-            page = {"source_id": source_id, "limit": limit, "offset": offset}
-            if page not in previews:
-                previews.append(page)
+        try:
+            payload, source_id = inspect_version(app.store, session_id, ref, limit, offset)
+        except KratosError as error:
+            if not isinstance(error, Invalid):
+                _remember_input_failure(attempt, {"ref": ref, "message": str(error)})
+            raise
+        attempt["facts"].get("input_failures", {}).pop(payload["ref"], None)
+        if payload.get("format") == "sqlite":
+            return {key: payload[key] for key in ("ref", "name", "format", "sha256", "note")}, False
+        _source_preview(attempt, source_id, payload["description"], limit, offset)
         return payload, limit is not None
     if kind == "method":
         return _inspect_method(args), False
+    if kind == "history":
+        page = history_segment(app.store, session_id, ref=args.get("ref"), query=args.get("query"),
+                               limit=args.get("limit"), offset=args.get("offset", 0), max_chars=args.get("max_chars"))
+        if "answer_id" in page:
+            _browse_answer(attempt, page["answer_id"], [item["ref"] for item in page["products"]], page["citations"])
+        return page, False
     ref = args.get("ref")
     if not isinstance(ref, str) or not ref:
         raise Invalid(f"kind={kind} 需要 ref", ["ref"])
     if kind == "answer":
         view = answer_view(app.store, session_id, ref.removeprefix("answer:"))
-        _reused(attempt, view["products"])
-        _carry(attempt, view["citations"])
+        _browse_answer(attempt, view["answer_id"], view["products"], view["citations"])
         return {"answer_id": view["answer_id"], "status": view["status"], "delivery": view["delivery"],
                 "body": view["body"], "citations": view["citations"], "redacted": view["redacted"],
                 "products": [{"ref": item["ref"], "kind": item["kind"],
                               "title": item["meta"].get("title") or item["meta"].get("label")} for item in view["product_views"]],
                 "created_at": view["created_at"]}, False
     view = read_ref(app.store, session_id, ref, load=False)
+    ref = view["ref"]
     if view["kind"] == "chart":
-        _reused(attempt, [ref])
+        _browse_results(attempt, [ref])
         return {key: view[key] for key in ("ref", "kind", "status", "meta")}, False
-    _reused(attempt, [ref])
+    _browse_results(attempt, [ref])
     page = read_members(app.store, session_id, ref, args.get("offset", 0), args.get("limit"))
     if page.get("returned"):
         fact = {"ref": ref, "offset": page["offset"], "limit": args.get("limit")}
@@ -311,18 +335,73 @@ def _inspect_method(args: dict) -> dict:
 
 def _carry(attempt: dict, citations: dict) -> None:
     """记下旧答里的作者引用与其实际产物的对应；原样转述旧答时可沿用这些引用。"""
-    carried = attempt["facts"].setdefault("carried", {})
+    facts = attempt["facts"]
+    carried = facts.setdefault("carried", {})
+    conflicts = facts.setdefault("carried_conflicts", [])
     for cite, ref in citations.items():
+        if cite in conflicts:
+            continue
         if cite in carried and carried[cite] != ref:
             carried.pop(cite)  # 两份旧答的同一作者引用指向不同产物：无法确认对应，按坏引用处理
+            conflicts.append(cite)
         else:
             carried.setdefault(cite, ref)
 
 
-def _reused(attempt: dict, refs: list[str]) -> None:
-    """记下本轮按身份读回的已发布产物，正式答复沿用其原引用。"""
-    seen = attempt["facts"].setdefault("reused", [])
+def _browse_results(attempt: dict, refs: list[str]) -> None:
+    facts = attempt["facts"]
+    seen = facts.setdefault("browsed_results", list(facts.get("reused") or []))
     seen += [ref for ref in refs if ref not in seen]
+
+
+def _browse_answer(attempt: dict, answer_id: str, products: list[str], citations: dict) -> None:
+    answers = attempt["facts"].setdefault("browsed_answers", [])
+    if answer_id not in answers:
+        answers.append(answer_id)
+    _browse_results(attempt, products)
+    _carry(attempt, citations)
+
+
+def _query_sqlite(app, attempt, args, call_id, cancelled, remaining):
+    inputs = args.get("inputs")
+    params = args.get("args")
+    if (not isinstance(inputs, list) or len(inputs) != 1 or not isinstance(inputs[0], dict)
+            or set(inputs[0]) != {"name", "ref"}):
+        raise Invalid("SQLite 查询须绑定一个已授权数据库引用", ["inputs"])
+    if not isinstance(params, dict) or set(params) - {"sql", "parameters", "name", "expected_version", "max_rows", "timeout"}:
+        raise Invalid("sqlite 模式使用 args.sql、args.parameters 和 args.name", ["args"])
+    snapshot = query_snapshot(app.store, attempt["session_id"], inputs[0]["ref"], params.get("sql"),
+                              params.get("parameters", []), params.get("name"), call_id,
+                              cancelled=_query_deadline(cancelled, remaining),
+                              **{key: params[key] for key in ("expected_version", "max_rows", "timeout") if key in params})
+    _source_preview(attempt, snapshot["source_id"], snapshot["description"], 10, 0)
+    return {"execution_id": call_id, "status": "completed", "mode": "sqlite", "snapshot": snapshot}, bool(snapshot["rows"])
+
+
+def _query_deadline(cancelled, remaining):
+    seconds = remaining.get("seconds")
+    deadline = monotonic() + seconds if seconds is not None else float("inf")
+
+    def stopped():
+        return (cancelled and cancelled()) or monotonic() >= deadline
+
+    return stopped
+
+
+def _source_preview(attempt, source_id, description, limit, offset):
+    _bind(attempt, source_id, description)
+    inspected = attempt["facts"].setdefault("inspected", [])
+    if source_id not in inspected:
+        inspected.append(source_id)
+    if limit is not None:
+        page = {"source_id": source_id, "limit": limit, "offset": offset}
+        previews = attempt["facts"].setdefault("previews", [])
+        if page not in previews:
+            previews.append(page)
+
+
+def _remember_input_failure(attempt, failure):
+    attempt["facts"].setdefault("input_failures", {})[failure["ref"]] = failure
 
 
 def run_analysis(app, attempt: dict, args: dict, call_id: str, cancelled=None, clock=None) -> dict:
@@ -334,17 +413,33 @@ def run_analysis(app, attempt: dict, args: dict, call_id: str, cancelled=None, c
     names = [item["name"] for item in inputs]
     if len(set(names)) != len(names):
         raise Invalid("输入别名重复", ["inputs"])
+    multiple = args.get("mode") == "method" and args.get("method") == MULTI_ID
+    if multiple and not 1 <= len(inputs) <= MULTI_MAX_INPUTS:
+        raise Invalid("多源分析须声明 1—16 个输入", ["inputs"])
     bound = []
     for index, item in enumerate(inputs):
         try:
-            bound.append({"name": item["name"], **_input(app, attempt, item["ref"])})
+            binding = _input(app, attempt, item["ref"])
+            attempt["facts"].get("input_failures", {}).pop(binding["ref"], None)
+            bound.append({"name": item["name"], **binding})
         except KratosError as error:
+            failure = {**item, "message": str(error)}
+            if not isinstance(error, Invalid):
+                _remember_input_failure(attempt, failure)
+            if multiple:
+                bound.append({**item, "binding_error": failure})
+                continue
             error.path = ["inputs", index, "ref"]
             raise
     context = {key: attempt[key] for key in ("session_id", "request_id", "attempt_id")}
     context["call_id"] = call_id
     try:
-        return analysis_execute(app, context, args, bound, cancelled, clock)
+        packet = analysis_execute(app, context, args, bound, cancelled, clock)
+        if multiple:
+            for failure in packet.get("failed", []):
+                if "ref" in failure:
+                    _remember_input_failure(attempt, failure)
+        return packet
     except KratosError:
         raise
     except Exception as error:  # 已启动的计算在登记等环节意外失败：回给同一调用，整轮仍可完成独立部分
@@ -370,7 +465,7 @@ def _input(app, attempt: dict, ref: str) -> dict:
             raise Denied(view["status"], view["reason"] or f"结果当前不可用（{view['status']}）")
         if view["kind"] != "table":
             raise Invalid("只有表结果可以作为计算输入", ["ref"])
-        return {"ref": ref, "result_id": ref, "row_count": view["row_count"], "table": view["data"]}
+        return {"ref": view["ref"], "result_id": view["ref"], "row_count": view["row_count"], "table": view["data"]}
     view = read_version(app.store, attempt["session_id"], ref, adopted=attempt["facts"].get("descriptions"))
     if view.source_id not in attempt["facts"].get("descriptions", {}):
         _bind(attempt, view.source_id, view.description)

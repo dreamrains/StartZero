@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from time import time
 
 from data_kratos.contracts.clock import now
@@ -10,16 +9,25 @@ from data_kratos.contracts.errors import Denied, Invalid, KratosError, Unavailab
 from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import settings_status, test_and_save
 from data_kratos.runtime import _run
-from data_kratos.runtime._run import Budget, execute, latest, record_request, start, summary
-from data_kratos.sources.api import confirm_description, replace_version, revoke_access, select_sheet, start_import, upload
+from data_kratos.runtime._run import Budget, latest, start, summary
+from data_kratos.sources.api import (confirm_description, introduce, query_snapshot, remove, replace_version, revoke_access,
+                                     revoke_version, select_sheet, start_import, upload)
 from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests,
-                                     read_attempt, read_card, read_request, supersede_card, update_attempt)
+                                     read_attempt, read_card, read_request, require_live_session, supersede_card, unfinished_run_sessions,
+                                     update_attempt, write_run_input)
+from data_kratos.storage.api import assign_project as store_assign_project, create_project as store_create_project
+from data_kratos.storage.api import delete_session as store_delete_session, fork_session as store_fork_session
+from data_kratos.storage.api import (edit_queued_run as store_edit_queued, prioritize_queued_run as store_prioritize,
+                                     retrieve_run_input as store_retrieve_input)
 
 __all__ = ["Budget", "app_status", "get_settings_status", "test_and_save_settings", "open_session",
+           "fork_session", "delete_session", "check_session", "query_source_sqlite",
            "submit_request", "start_request", "request_state", "read_request_state", "session_unanswered", "cancel_attempt",
+           "add_run_input", "take_run_input", "edit_queued_request", "prioritize_request", "cancel_session_attempt",
            "answer_confirmation", "resume_confirmation",
            "upload_source", "replace_source_version", "revoke_source", "confirm_source_description",
-           "start_source_import", "select_source_sheet"]
+           "start_source_import", "select_source_sheet", "create_project", "assign_project",
+           "introduce_source", "remove_source_binding", "revoke_personal_version", "recover_pending_resumes"]
 
 
 def app_status(app) -> dict:
@@ -35,45 +43,82 @@ def test_and_save_settings(app, draft: dict) -> tuple[bool, str, dict]:
     return ok, message, get_settings_status(app)
 
 
-def open_session(app) -> str:
-    return create_session(app.store)
+def open_session(app, project_id: str | None = None, command_id: str | None = None) -> str:
+    if project_id is not None:
+        _nonblank(project_id, "project_id", "项目身份须为非空文本")
+    if project_id is not None or command_id is not None:
+        _project_command_id(command_id)
+    return create_session(app.store, project_id, command_id)
 
 
-def _record(app, session_id, question, attachments, request_id):
+def fork_session(app, session_id: str, command_id: str, answer_id: str, include_answer: bool) -> dict:
+    _nonblank(command_id, "command_id", "分支操作需要命令身份")
+    _nonblank(answer_id, "answer_id", "分支操作需要正式答复身份")
+    if not isinstance(include_answer, bool):
+        raise Invalid("分支操作需要明确是否包含所选轮次", ["include_answer"])
+    return store_fork_session(app.store, session_id, answer_id, include_answer, command_id)
+
+
+def delete_session(app, session_id: str) -> dict:
+    for attempt_id in store_delete_session(app.store, session_id):
+        _run.complete(attempt_id)
+    return {"session_id": session_id, "deleted": True}
+
+
+def check_session(app, session_id: str) -> None:
+    require_live_session(app.store, session_id)
+
+
+def create_project(app, command_id: str, name: str) -> dict:
+    _project_command_id(command_id)
+    if not isinstance(name, str) or not name.strip():
+        raise Invalid("项目名称须为非空文本", ["name"])
+    return store_create_project(app.store, command_id, name.strip())
+
+
+def assign_project(app, session_id: str, command_id: str, project_id: str | None,
+                   expected_project_id: str | None) -> dict:
+    _project_command_id(command_id)
+    for field, value in (("project_id", project_id), ("expected_project_id", expected_project_id)):
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise Invalid("项目身份须为非空文本或 null", [field])
+    return store_assign_project(app.store, command_id, session_id, project_id, expected_project_id)
+
+
+def _project_command_id(command_id: str) -> None:
+    if not isinstance(command_id, str) or not command_id.strip():
+        raise Invalid("项目操作需要命令身份", ["command_id"])
+
+
+def _claim(app, session_id, question, attachments, request_id) -> dict:
+    """受理请求并在本进程登记等待者。"""
     if not session_id:
         raise Invalid("提交原问需要会话身份", ["session_id"])
     request_id = request_id or new_id("request")
-    state, request = record_request(app, session_id, request_id, question, list(attachments or []))
-    return request_id, state, request
-
-
-def _claim(app, session_id, request: dict) -> tuple[dict, bool]:
-    """同一请求的并发提交串行领取首个尝试；领到的那一个先登记在途，后到者据此等它结束。"""
-    with _run.request_lock(request["request_id"]):
+    request = {"request_id": request_id, "question": question, "attachments": list(attachments or [])}
+    with _run.request_lock(request_id):
         attempt, claimed = start(app, session_id, request)
         if claimed:
             _run.track(attempt["attempt_id"])
-    return attempt, claimed
+    return attempt
 
 
 def submit_request(app, session_id: str, question: str, attachments: list[dict] | None = None,
                    request_id: str | None = None) -> dict:
     """登记并同步运行到终态。并发同键重送只运行一次：后到的读回同一尝试及其状态；同身份异输入冲突。"""
-    request_id, _, request = _record(app, session_id, question, attachments, request_id)
-    attempt, claimed = _claim(app, session_id, request)
-    if not claimed:
-        return _run.readback(app, attempt)
-    return execute(app, attempt)
+    attempt = _claim(app, session_id, question, attachments, request_id)
+    if attempt["state"] == "queued":
+        _wake(app, session_id)
+    return _run.readback(app, attempt)
 
 
 def start_request(app, session_id: str, question: str, attachments: list[dict] | None = None,
                   request_id: str | None = None) -> dict:
     """登记后立即返回，运行在后台线程进行；进度与结果按身份读回。"""
-    request_id, _, request = _record(app, session_id, question, attachments, request_id)
-    attempt, claimed = _claim(app, session_id, request)
-    if claimed:
-        threading.Thread(target=execute, args=(app, attempt), daemon=True).start()
-    return {"request_id": request_id, "attempt_id": attempt["attempt_id"], "state": attempt["state"]}
+    attempt = _claim(app, session_id, question, attachments, request_id)
+    if attempt["state"] == "queued":
+        _wake(app, session_id)
+    return {"request_id": attempt["request_id"], "attempt_id": attempt["attempt_id"], "state": attempt["state"]}
 
 
 def request_state(app, request_id: str) -> dict:
@@ -81,6 +126,7 @@ def request_state(app, request_id: str) -> dict:
     request = read_request(app.store, request_id)
     if request is None:
         raise Unavailable(f"请求不存在：{request_id}")
+    check_session(app, request["session_id"])
     return summary(app, request_id, request=request)
 
 
@@ -89,6 +135,7 @@ def read_request_state(app, request_id: str) -> dict:
     request = read_request(app.store, request_id)
     if request is None:
         raise KratosError(f"请求不存在：{request_id}")
+    check_session(app, request["session_id"])
     state = summary(app, request_id, request=request)
     return {**request, "run": state,
             "attempt": read_attempt(app.store, state["attempt_id"]) if state["attempt_id"] else None}
@@ -108,9 +155,45 @@ def session_unanswered(app, session_id: str) -> list[dict]:
     return ended
 
 
+def add_run_input(app, session_id: str, attempt_id: str, input_id: str, text: str) -> dict:
+    _nonblank(input_id, "input_id", "补充需要消息身份")
+    _nonblank(text, "text", "补充须为非空文本")
+    return write_run_input(app.store, session_id, attempt_id, input_id, text)
+
+
+def take_run_input(app, session_id: str, attempt_id: str, input_id: str) -> dict:
+    return store_retrieve_input(app.store, session_id, attempt_id, input_id)
+
+
+def edit_queued_request(app, session_id: str, attempt_id: str, expected: str, question: str) -> dict:
+    _nonblank(expected, "expected_question", "编辑需要原问题文本")
+    _nonblank(question, "question", "问题须为非空文本")
+    return store_edit_queued(app.store, session_id, attempt_id, expected, question)
+
+
+def prioritize_request(app, session_id: str, attempt_id: str, command_id: str) -> dict:
+    _nonblank(command_id, "command_id", "立即发送需要命令身份")
+    receipt = store_prioritize(app.store, session_id, attempt_id, command_id)
+    _wake(app, session_id)
+    return receipt
+
+
+def cancel_session_attempt(app, session_id: str, attempt_id: str) -> dict:
+    attempt = read_attempt(app.store, attempt_id)
+    if attempt is None or attempt["session_id"] != session_id:
+        raise Unavailable("当前会话没有该尝试")
+    return cancel_attempt(app, attempt_id)
+
+
+def _nonblank(value, field: str, detail: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise Invalid(detail, [field])
+
+
 CARD_REASONS = {
     "revoked": "卡绑定的来源已撤销读取，不能按原绑定继续",
     "source_version_changed": "卡绑定的来源已换到新版本，旧卡不能用于新版；要按当前版本继续请明确选择",
+    "source_version_current": "原来源绑定已恢复，请按原卡提交答复",
     "attempt_not_awaiting": "这张卡所属的尝试已不在等待确认",
 }
 
@@ -123,6 +206,7 @@ def cancel_attempt(app, attempt_id: str) -> dict:
     attempt = read_attempt(app.store, attempt_id)
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
+    check_session(app, attempt["session_id"])
     if attempt["state"] in ("committed", *TERMINAL):
         return {"attempt_id": attempt_id, "state": attempt["state"], "applied": False,
                 "answer_id": attempt["facts"].get("answer_id")}
@@ -132,6 +216,8 @@ def cancel_attempt(app, attempt_id: str) -> dict:
     if outcome == "applied":
         append_event(app.store, attempt["session_id"], attempt_id, "progress", {"stage": "cancelled"})
         cancel_card(app.store, attempt_id)
+        if attempt["state"] == "queued":
+            _run.complete(attempt_id)
     current = read_attempt(app.store, attempt_id)
     return {"attempt_id": attempt_id, "state": current["state"], "applied": outcome == "applied",
             "answer_id": current["facts"].get("answer_id")}
@@ -162,55 +248,51 @@ def _answer(app, session_id, card_id, answers, adopt_current, run) -> dict:
     reply = _reply(card, answers)
     outcome = answer_card(app.store, card_id, reply)
     if outcome.get("reason") == "source_version_changed" and adopt_current:
-        outcome = supersede_card(app.store, card_id, reply)
+        successor = _run.successor(app, card, reply)
+        outcome = supersede_card(app.store, card_id, reply, successor)
         if outcome["applied"]:
-            append_event(app.store, card["session_id"], card["attempt_id"], "turn_ended",
-                         {"state": "superseded", "reason": "source_version_changed",
-                          "detail": "卡绑定的来源已换到新版本，用户选择按当前版本继续，另开尝试"})
-            return run(app, card, reply, new_attempt=True)
+            return run(app, successor)
     if outcome.get("reason"):
         raise Denied(outcome["reason"], CARD_REASONS.get(outcome["reason"], outcome["reason"]))
     if not outcome["applied"]:  # 同一答复重送，或卡已关闭：读回原状态
         return summary(app, card["request_id"])
-    return run(app, card, reply, new_attempt=False)
+    return run(app, read_attempt(app.store, card["attempt_id"]))
 
 
-def _run_now(app, card, reply, new_attempt) -> dict:
-    return execute(app, _resumed(app, card, reply, new_attempt))
+def _run_now(app, attempt) -> dict:
+    _start_resume(app, attempt)
+    return _run.readback(app, attempt)
 
 
-def _run_later(app, card, reply, new_attempt) -> dict:
-    attempt = _resumed(app, card, reply, new_attempt)
-    _run.track(attempt["attempt_id"])
-    threading.Thread(target=execute, args=(app, attempt), daemon=True).start()
+def _run_later(app, attempt) -> dict:
+    _start_resume(app, attempt)
     return {"request_id": attempt["request_id"], "attempt_id": attempt["attempt_id"], "state": "queued"}
 
 
-def _resumed(app, card, reply, new_attempt: bool) -> dict:
-    """恢复沿冻结的剩余余量：模型次数按请求累计，运行时限从待答时的剩余时间重新起算。"""
-    if new_attempt:
-        attempt, _ = start(app, card["session_id"], read_request(app.store, card["request_id"]), again=True)
-    else:
-        attempt = read_attempt(app.store, card["attempt_id"])
-    attempt["facts"].pop("awaiting", None)
-    attempt["facts"]["resume"] = {"card_id": card["card_id"], "questions": card["questions"], "reply": reply,
-                                  "kind": "superseded" if new_attempt else "resume"}
-    attempt["facts"]["deadline_epoch"] = time() + card["frozen"]["remaining_seconds"]
-    update_attempt(app.store, attempt["attempt_id"], {"facts": attempt["facts"]})
-    return attempt
+def _start_resume(app, attempt):
+    _run.track(attempt["attempt_id"])
+    _wake(app, attempt["session_id"])
+
+
+def _wake(app, session_id: str):
+    _run.wake(app, session_id, lambda: time())
+
+
+def recover_pending_resumes(app) -> None:
+    """恢复持久队列及已受理但尚未领取的答卡。"""
+    for session_id in unfinished_run_sessions(app.store):
+        _wake(app, session_id)
 
 
 def _reply(card: dict, answers) -> dict:
-    """答复形状：每题一项，选项须是本题的选项，或非空的自由回复。
-
-    自由回复按原文本保存并交给模型：宿主不裁剪、不设长度上限，也不从文字推断选项；容量由整轮规则裁决。
-    """
+    """Verify complete responses by question ID and preserve the user's original text."""
     if not isinstance(answers, list):
         raise Invalid("answers 须为列表", ["answers"])
     given = {}
     for index, item in enumerate(answers):
-        if not isinstance(item, dict) or "id" not in item or set(item) - {"id", "option_id", "text"}:
-            raise Invalid("每项答复须为含 id 的对象，只含 option_id 或 text", ["answers", index])
+        if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
+                or set(item) - {"id", "option_id", "option_ids", "text"}):
+            raise Invalid("每项答复须含题位 id，并按题型填写选项或原话", ["answers", index])
         if item["id"] in given:
             raise Invalid(f"同一题重复答复：{item['id']}", ["answers", index])
         given[item["id"]] = item
@@ -219,20 +301,34 @@ def _reply(card: dict, answers) -> dict:
         item = given.pop(question["id"], None)
         if item is None:
             raise Invalid(f"缺少对题 {question['id']} 的答复", ["answers"])
-        option_id, text = item.get("option_id"), item.get("text")
-        if option_id is not None and text is None:
-            if option_id not in {option["id"] for option in question["options"]}:
-                raise Invalid(f"题 {question['id']} 没有选项 {option_id!r}", ["answers", question["id"]])
-            reply.append({"id": question["id"], "option_id": option_id})
-        elif text is not None and option_id is None:
-            if not isinstance(text, str) or not text.strip():
-                raise Invalid(f"题 {question['id']} 的自由回复须为非空文本", ["answers", question["id"]])
-            reply.append({"id": question["id"], "text": text})
-        else:
-            raise Invalid(f"题 {question['id']} 的答复须为选项或自由回复之一", ["answers", question["id"]])
+        reply.append(_reply_item(question, item))
     if given:
         raise Invalid(f"答复里有不存在的题位：{', '.join(given)}", ["answers"])
     return {"answers": reply}
+
+
+def _reply_item(question: dict, item: dict) -> dict:
+    identity = question["id"]
+    path = ["answers", identity]
+    kind = question.get("kind", "single")
+    text = item.get("text")
+    if text is not None and (not isinstance(text, str) or not text.strip()):
+        raise Invalid(f"题 {identity} 的自由回复须为非空文本", path)
+    allowed = {option["id"] for option in question["options"]}
+    if kind == "multi":
+        options = item.get("option_ids")
+        if ("option_id" in item or not isinstance(options, list) or (not options and text is None)
+                or any(not isinstance(value, str) or value not in allowed for value in options)
+                or len(set(options)) != len(options)):
+            raise Invalid(f"题 {identity} 需要本题的非重复选项或自由回复", path)
+        return {"id": identity, "option_ids": options, **({"text": text} if text is not None else {})}
+    option = item.get("option_id")
+    if "option_ids" not in item:
+        if option is None and text is not None:
+            return {"id": identity, "text": text}
+        if kind == "single" and isinstance(option, str) and option in allowed and text is None:
+            return {"id": identity, "option_id": option}
+    raise Invalid(f"题 {identity} 的答复不符合题型或没有匹配选项", path)
 
 
 def upload_source(app, session_id: str, filename: str, data: bytes) -> dict:
@@ -250,6 +346,12 @@ def select_source_sheet(app, session_id: str, ticket_id: str, worksheet: str | N
     return select_sheet(app.store, session_id, ticket_id, worksheet)
 
 
+def query_source_sqlite(app, session_id: str, ref: str, payload: dict) -> dict:
+    return query_snapshot(app.store, session_id, ref, payload.get("sql"), payload.get("parameters", []),
+                          payload.get("name"), payload.get("command_id"),
+                          **{key: payload[key] for key in ("expected_version", "max_rows", "timeout") if key in payload})
+
+
 def replace_source_version(app, session_id: str, name: str, filename: str, data: bytes,
                            expected_version: int | None = None) -> dict:
     return replace_version(app.store, session_id, name, filename, data, expected_version)
@@ -257,6 +359,19 @@ def replace_source_version(app, session_id: str, name: str, filename: str, data:
 
 def revoke_source(app, session_id: str, ref: str) -> dict:
     return revoke_access(app.store, session_id, ref)
+
+
+def introduce_source(app, session_id: str, payload: dict) -> dict:
+    return introduce(app.store, session_id, payload.get("file_id"), payload.get("file_version_id"),
+                     payload.get("worksheet"), payload.get("command_id"))
+
+
+def remove_source_binding(app, session_id: str, source_id: str, command_id: str) -> dict:
+    return remove(app.store, session_id, source_id, command_id)
+
+
+def revoke_personal_version(app, file_id: str, file_version_id: str, command_id: str) -> dict:
+    return revoke_version(app.store, file_id, file_version_id, command_id)
 
 
 def confirm_source_description(app, session_id: str, ref: str, expected_revision: int, form: dict) -> dict:

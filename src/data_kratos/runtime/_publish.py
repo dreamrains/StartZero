@@ -14,7 +14,7 @@ from data_kratos.contracts.errors import Conflict, KratosError
 from data_kratos.contracts.ids import new_id
 from data_kratos.evidence.read_api import audit_basis, audit_sources, file_page_available
 from data_kratos.llm.api import ModelRequest, ResolvedConfig, assess_capacity
-from data_kratos.publication.api import (NO_REVIEW, apply_verdict, compose, direct_delivery, parse_verdict,
+from data_kratos.publication.api import (NO_REVIEW, apply_verdict, compose, direct_delivery, has_review_subjects, parse_verdict,
                                         prepare_candidate, product_only, resolve_delivery, review_messages, withhold_author)
 from data_kratos.read.api import file_page
 from data_kratos.runtime import _dispatch, _loop, _run
@@ -26,7 +26,8 @@ DRAFT_EMPTY = "模型未给出答复正文。以下为本次实际执行并登�
 FILE_REVIEW_UNAVAILABLE = "文件审核未完成，无法确认文件与本次请求相符，未提供下载。"
 LATE_REVIEW = "审核回报在整轮运行时间用尽后到达，只归原尝试的内部记录，不进入提交"
 FACT_KEYS = ("calls", "executions", "exports", "data_seen", "dispatches", "candidate", "review", "computing",
-             "last_execution", "deadline_epoch", "reused", "carried", "config", "descriptions", "late_results", "file_pages")
+             "last_execution", "deadline_epoch", "browsed_results", "browsed_answers", "reused", "carried",
+             "config", "descriptions", "late_results", "file_pages", "revisions", "resume")
 
 
 def _not_dispatched(reason: str, **details) -> dict:
@@ -69,6 +70,10 @@ def publish(app, attempt: dict, config: ResolvedConfig) -> dict:
             facts["review"] = review
             _save(app, attempt)
         return _loop._close(app, attempt, "cancelled", "cancelled", update=False)
+    if review.get("reason") == "no_eligible_candidate":
+        facts["review"] = review
+        return _commit(app, attempt, prepared,
+                       compose(store, direct_delivery(prepared), prepared, "complete", review))
     delivery = None if verdict is None else apply_verdict(prepared, verdict)
     if delivery is None and verdict is not None:
         review = {**review, "state": "unavailable", "reason": "裁决没有覆盖全部候选块"}
@@ -130,8 +135,14 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
         if audit_sources(store, session_id, page_usable, basis, *remaining_author) is None:
             raise _dispatch.DispatchDeclined("review_basis_unavailable")
 
+    declined_candidate = None
     while True:
+        if not has_review_subjects(prepared):
+            return None, _not_dispatched("no_eligible_candidate")
         messages = review_messages(store, session_id, prepared, attempt)
+        candidate = (prepared.get("author_withheld"), messages)
+        if candidate == declined_candidate:
+            return None, _not_dispatched("review_basis_unavailable")
         basis = audit_basis(messages)
         capacity = assess_capacity(config, messages, None, effort, max_tokens)
         try:
@@ -146,13 +157,10 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
             if error.reason != "review_basis_unavailable":
                 return None, _not_dispatched(error.reason, detail=error.detail,
                                              hard_stop=error.reason == "budget_exhausted")
-            author_withheld = prepared.get("author_withheld")
+            declined_candidate = candidate
             prepared.update(_prepare(app, attempt))
             if author and audit_sources(store, session_id, page_usable, author) is None:
-                withhold_author(prepared)
-            if (prepared.get("author_withheld") == author_withheld
-                    and review_messages(store, session_id, prepared, attempt) == messages):
-                return None, _not_dispatched(error.reason)
+                withhold_author(store, prepared)
         else:
             break
     if call_id is None:

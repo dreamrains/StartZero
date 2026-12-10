@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from data_kratos.contracts.errors import Conflict
+from data_kratos.contracts.ids import source_ref
 from data_kratos.storage import _engine
 from data_kratos.storage._engine import Store
 
@@ -12,21 +13,20 @@ _COLUMNS = ("card_id", "session_id", "request_id", "attempt_id", "call_id", "que
             "frozen", "reply", "reply_digest", "created_at", "answered_at")
 
 
-def write_card(store: Store, card: dict, facts: dict) -> str:
-    """登记待答卡并让原尝试进入待答，同一事务。尝试已不在运行时返回 changed，不产生卡。"""
+def write_card(conn, card: dict, facts: dict) -> str:
+    """登记待答卡并让原尝试进入待答。调用方在同一事务闭合工具组。"""
     digest = _engine.digest_of({key: card[key] for key in ("attempt_id", "call_id", "questions", "bindings")})
-    with store._write() as conn:
-        attempt = conn.execute("SELECT state FROM attempts WHERE attempt_id = ?", [card["attempt_id"]]).fetchone()
-        if attempt is None or attempt["state"] != "running":
-            return "changed"
-        conn.execute(
-            "INSERT INTO cards(card_id, session_id, request_id, attempt_id, call_id, digest, questions, bindings,"
-            " state, frozen, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            [card["card_id"], card["session_id"], card["request_id"], card["attempt_id"], card["call_id"], digest,
-             _engine.canonical(card["questions"]), _engine.canonical(card["bindings"]), "pending",
-             _engine.canonical(card["frozen"]), card["created_at"]])
-        conn.execute("UPDATE attempts SET state = 'awaiting_confirmation', facts = ? WHERE attempt_id = ?",
-                     [_engine.canonical(facts), card["attempt_id"]])
+    attempt = conn.execute("SELECT state FROM attempts WHERE attempt_id = ?", [card["attempt_id"]]).fetchone()
+    if attempt is None or attempt["state"] != "running":
+        return "changed"
+    conn.execute(
+        "INSERT INTO cards(card_id, session_id, request_id, attempt_id, call_id, digest, questions, bindings,"
+        " state, frozen, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        [card["card_id"], card["session_id"], card["request_id"], card["attempt_id"], card["call_id"], digest,
+         _engine.canonical(card["questions"]), _engine.canonical(card["bindings"]), "pending",
+         _engine.canonical(card["frozen"]), card["created_at"]])
+    conn.execute("UPDATE attempts SET state = 'awaiting_confirmation', facts = ? WHERE attempt_id = ?",
+                 [_engine.canonical(facts), card["attempt_id"]])
     return "applied"
 
 
@@ -63,32 +63,80 @@ def answer_card(store: Store, card_id: str, reply: dict) -> dict:
             return {"state": "answered", "applied": False}
         if row["state"] != "pending":
             return _settled(row, reply, digest)
-        attempt = conn.execute("SELECT state FROM attempts WHERE attempt_id = ?", [row["attempt_id"]]).fetchone()
+        attempt = conn.execute("SELECT state,facts FROM attempts WHERE attempt_id = ?", [row["attempt_id"]]).fetchone()
         if attempt is None or attempt["state"] != "awaiting_confirmation":
             return {"state": "pending", "applied": False, "reason": "attempt_not_awaiting"}
         problem = _binding_problem(conn, row["session_id"], json.loads(row["bindings"]))
         if problem:
             return {"state": "pending", "applied": False, "reason": problem}
         _settle(conn, row, "answered", reply, digest)
-        conn.execute("UPDATE attempts SET state = 'queued', finished_at = NULL WHERE attempt_id = ?",
-                     [row["attempt_id"]])
+        facts = json.loads(attempt["facts"])
+        facts.pop("awaiting", None)
+        facts.pop("deadline_epoch", None)
+        facts["resume_pending"] = True
+        bindings = json.loads(row["bindings"])
+        facts["resume"] = {"card_id": card_id, "questions": json.loads(row["questions"]), "reply": reply, "kind": "resume",
+                           **({"bindings": bindings} if any(binding.get("fixed") for binding in bindings) else {})}
+        conn.execute("UPDATE attempts SET state = 'queued', finished_at = NULL, facts = ? WHERE attempt_id = ?",
+                     [_engine.canonical(facts), row["attempt_id"]])
+        _engine.enqueue(conn, row["attempt_id"])
     return {"state": "answered", "applied": True}
 
 
-def supersede_card(store: Store, card_id: str, reply: dict) -> dict:
-    """用户明确按当前版本继续：旧卡与旧尝试结束，由运行在同一请求下另开尝试。"""
+def resume_at_claim(conn, attempt: dict, started_at: float) -> str | None:
+    """复核已答卡的绑定，并从实际领取时刻恢复冻结的时间余量。"""
+    facts = attempt["facts"]
+    if not facts.pop("resume_pending", False):
+        return None
+    resume = facts["resume"]
+    card = conn.execute("SELECT state,bindings,frozen FROM cards WHERE card_id = ?", (resume["card_id"],)).fetchone()
+    expected = "superseded" if resume["kind"] == "superseded" else "answered"
+    if not card or card["state"] != expected:
+        return "attempt_not_awaiting"
+    original = json.loads(card["bindings"])
+    if expected == "superseded" and _binding_problem(conn, attempt["session_id"], original) == "revoked":
+        return "revoked"
+    bindings = resume.get("bindings") or original
+    problem = _binding_problem(conn, attempt["session_id"], bindings)
+    if not problem:
+        facts["deadline_epoch"] = started_at + json.loads(card["frozen"])["remaining_seconds"]
+    return problem
+
+
+def supersede_card(conn, card_id: str, reply: dict) -> dict:
+    """核对真正变更的绑定，在调用者的同一事务中结束旧卡与旧尝试。"""
     digest = _engine.digest_of(reply)
-    with store._write() as conn:
-        row = conn.execute("SELECT * FROM cards WHERE card_id = ?", [card_id]).fetchone()
-        if row is None:
-            return {"state": "missing", "applied": False}
-        if row["state"] != "pending":
-            return _settled(row, reply, digest)
-        _settle(conn, row, "superseded", reply, digest)
-        cursor = conn.execute(
-            "UPDATE attempts SET state = 'superseded', stop_reason = 'source_version_changed', finished_at = ?"
-            " WHERE attempt_id = ? AND state = 'awaiting_confirmation'", [_engine.now(), row["attempt_id"]])
-    return {"state": "superseded", "applied": cursor.rowcount == 1}
+    row = conn.execute("SELECT * FROM cards WHERE card_id = ?", (card_id,)).fetchone()
+    if row is None:
+        return {"state": "missing", "applied": False}
+    if row["state"] != "pending":
+        return _settled(row, reply, digest)
+    current = conn.execute("SELECT state FROM attempts WHERE attempt_id=?", (row["attempt_id"],)).fetchone()
+    if not current or current["state"] != "awaiting_confirmation":
+        return {"state": row["state"], "applied": False, "reason": "attempt_not_awaiting"}
+    bindings = json.loads(row["bindings"])
+    reason = _binding_problem(conn, row["session_id"], bindings)
+    if reason != "source_version_changed":
+        return {"state": row["state"], "applied": False, "reason": reason or "source_version_current"}
+    replacements = []
+    for binding in bindings:
+        if binding.get("fixed"):
+            replacements.append(binding)
+            continue
+        source = conn.execute(
+            """SELECT s.source_id,s.name,s.version FROM source_pointers p
+               JOIN sources s ON s.session_id=p.session_id AND s.name=p.name AND s.version=p.version
+               WHERE p.session_id=? AND p.name=?""", (row["session_id"], binding["name"]),
+        ).fetchone()
+        if not source:
+            return {"state": row["state"], "applied": False, "reason": "source_version_changed"}
+        replacements.append({**dict(source), "ref": source_ref(source["name"], source["version"])})
+    if (problem := _binding_problem(conn, row["session_id"], replacements)):
+        return {"state": row["state"], "applied": False, "reason": problem}
+    _settle(conn, row, "superseded", reply, digest)
+    conn.execute("UPDATE attempts SET state='superseded', stop_reason='source_version_changed', finished_at=?"
+                 " WHERE attempt_id=?", (_engine.now(), row["attempt_id"]))
+    return {"state": "superseded", "applied": True, "bindings": replacements, "previous_attempt_id": row["attempt_id"]}
 
 
 def cancel_card(store: Store, attempt_id: str) -> None:
@@ -100,9 +148,12 @@ def cancel_card(store: Store, attempt_id: str) -> None:
 def _binding_problem(conn, session_id: str, bindings: list[dict]) -> str | None:
     """绑定对象的当前权限与版本：撤权或已换当前版本时，旧卡不能用于恢复。"""
     for binding in bindings:
-        if conn.execute("SELECT 1 FROM source_authorization WHERE source_id = ?",
+        if conn.execute("SELECT 1 FROM effective_source_revocations WHERE source_id = ?",
                         [binding["source_id"]]).fetchone():
             return "revoked"
+    for binding in bindings:
+        if binding.get("fixed"):
+            continue
         pointer = conn.execute("SELECT version FROM source_pointers WHERE session_id = ? AND name = ?",
                                [session_id, binding["name"]]).fetchone()
         if pointer is None or pointer["version"] != binding["version"]:

@@ -9,14 +9,23 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 
-from data_kratos.contracts.errors import Conflict
+from data_kratos.contracts.errors import Conflict, Denied
+
+RUN_LOCK_DIRECTORY = ".run-locks"
+
+
+def session_lock_name(session_id: str) -> str:
+    return sha256(session_id.encode()).hexdigest()
 
 
 class Store:
     """数据目录：``kratos.db`` 与 ``artifacts/``。每个操作各开连接，进程内外都可冷读。"""
 
     def __init__(self, root: Path | str):
-        self.root = Path(root)
+        from data_kratos.storage._relocation import require_activated_target
+
+        self.root = Path(root).resolve()
+        require_activated_target(self.root)
         self.root.mkdir(parents=True, exist_ok=True)
         with closing(connect(self.root)) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
@@ -25,18 +34,44 @@ class Store:
     @contextmanager
     def _write(self):
         with closing(connect(self.root)) as conn, transaction(conn):
+            _check_active_root(conn)
             yield conn
 
     @contextmanager
     def _read(self):
         with closing(connect(self.root)) as conn:
+            _check_active_root(conn)
             yield conn
 
 
+def _check_active_root(conn):
+    if conn.execute("SELECT 1 FROM relocation_redirect WHERE id = 1").fetchone():
+        raise Denied("data_root_moved", "此数据位置已迁移，请重新启动使用当前位置")
+
+
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS relocation_redirect(
+  id         INTEGER PRIMARY KEY CHECK(id = 1),
+  operation  TEXT NOT NULL,
+  target     TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions(
   session_id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS projects(
+  project_id TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session_projects(
+  session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
+  project_id TEXT NOT NULL REFERENCES projects(project_id)
+);
+CREATE TABLE IF NOT EXISTS project_commands(
+  command_id TEXT PRIMARY KEY,
+  digest     TEXT NOT NULL,
+  response   TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS requests(
   request_id TEXT PRIMARY KEY,
@@ -100,6 +135,52 @@ CREATE TABLE IF NOT EXISTS source_files(
   table_info      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS source_files_by_version ON source_files(file_version_id);
+CREATE TABLE IF NOT EXISTS source_binding_revocations(
+  source_id  TEXT PRIMARY KEY REFERENCES sources(source_id),
+  revoked_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS file_version_revocations(
+  file_version_id TEXT PRIMARY KEY REFERENCES file_versions(file_version_id),
+  revoked_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS source_commands(
+  command_id TEXT PRIMARY KEY,
+  digest     TEXT NOT NULL,
+  response   TEXT NOT NULL
+);
+CREATE VIEW IF NOT EXISTS file_read_revocations AS
+  SELECT file_version_id, revoked_at FROM file_version_revocations
+  UNION ALL
+  SELECT b.file_version_id, a.revoked_at FROM source_authorization a JOIN source_files b USING(source_id);
+CREATE VIEW IF NOT EXISTS source_read_revocations AS
+  SELECT source_id, revoked_at FROM source_binding_revocations
+  UNION ALL
+  SELECT source_id, revoked_at FROM source_authorization
+  UNION ALL
+  SELECT b.source_id, a.revoked_at FROM file_read_revocations a JOIN source_files b USING(file_version_id);
+CREATE TABLE IF NOT EXISTS source_queries(
+  command_id TEXT PRIMARY KEY,
+  digest TEXT NOT NULL,
+  parent_source_id TEXT NOT NULL REFERENCES sources(source_id),
+  started_at TEXT NOT NULL,
+  executed INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  snapshot_source_id TEXT REFERENCES sources(source_id),
+  failure TEXT
+);
+CREATE VIEW IF NOT EXISTS effective_file_revocations AS
+  SELECT file_version_id, revoked_at FROM file_read_revocations
+  UNION ALL
+  SELECT b.file_version_id, r.revoked_at
+    FROM source_queries q JOIN source_files b ON b.source_id=q.snapshot_source_id
+    JOIN source_read_revocations r ON r.source_id=q.parent_source_id;
+CREATE VIEW IF NOT EXISTS effective_source_revocations AS
+  SELECT source_id, revoked_at FROM source_binding_revocations
+  UNION ALL
+  SELECT source_id, revoked_at FROM source_authorization
+  UNION ALL
+  SELECT b.source_id, r.revoked_at
+    FROM source_files b JOIN effective_file_revocations r USING(file_version_id);
 CREATE TABLE IF NOT EXISTS source_imports(
   ticket_id        TEXT PRIMARY KEY,
   session_id       TEXT NOT NULL REFERENCES sessions(session_id),
@@ -139,6 +220,12 @@ CREATE TABLE IF NOT EXISTS results(
   created_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS results_attempt ON results(session_id, attempt_id);
+CREATE TABLE IF NOT EXISTS named_tables(
+  session_id TEXT NOT NULL REFERENCES sessions(session_id),
+  name TEXT NOT NULL,
+  result_id TEXT NOT NULL REFERENCES results(result_id),
+  PRIMARY KEY(session_id, name)
+);
 CREATE TABLE IF NOT EXISTS attempts(
   attempt_id         TEXT PRIMARY KEY,
   session_id         TEXT NOT NULL,
@@ -156,6 +243,28 @@ CREATE TABLE IF NOT EXISTS attempts(
   created_at         TEXT NOT NULL,
   finished_at        TEXT
 );
+CREATE INDEX IF NOT EXISTS attempts_request ON attempts(request_id, number);
+CREATE TABLE IF NOT EXISTS run_queue(
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  attempt_id TEXT NOT NULL UNIQUE REFERENCES attempts(attempt_id),
+  priority   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS run_queue_commands(
+  command_id TEXT PRIMARY KEY,
+  digest     TEXT NOT NULL,
+  response   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS run_inputs(
+  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  input_id   TEXT NOT NULL UNIQUE,
+  attempt_id TEXT NOT NULL REFERENCES attempts(attempt_id),
+  digest     TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  state      TEXT NOT NULL,
+  call_id    TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS run_inputs_attempt ON run_inputs(attempt_id, seq);
 CREATE TABLE IF NOT EXISTS cards(
   card_id      TEXT PRIMARY KEY,
   session_id   TEXT NOT NULL,
@@ -180,6 +289,12 @@ CREATE TABLE IF NOT EXISTS history(
   role       TEXT NOT NULL,
   payload    TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS history_request ON history(request_id, seq);
+CREATE TABLE IF NOT EXISTS history_prefixes(
+  session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
+  manifest   TEXT NOT NULL,
+  digest     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS events(
   seq        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -225,6 +340,27 @@ CREATE TABLE IF NOT EXISTS answers(
   digest     TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS session_branches(
+  session_id      TEXT PRIMARY KEY REFERENCES sessions(session_id),
+  parent_id       TEXT NOT NULL REFERENCES sessions(session_id),
+  anchor_answer   TEXT NOT NULL REFERENCES answers(answer_id),
+  include_answer  INTEGER NOT NULL,
+  command_id      TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS branch_answers(
+  session_id TEXT NOT NULL REFERENCES session_branches(session_id),
+  answer_id  TEXT NOT NULL REFERENCES answers(answer_id),
+  PRIMARY KEY(session_id, answer_id)
+);
+CREATE TABLE IF NOT EXISTS branch_results(
+  session_id TEXT NOT NULL REFERENCES session_branches(session_id),
+  result_id  TEXT NOT NULL REFERENCES results(result_id),
+  PRIMARY KEY(session_id, result_id)
+);
+CREATE TABLE IF NOT EXISTS deleted_sessions(
+  session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
+  deleted_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS legacy_file_reviews(
   answer_id           TEXT NOT NULL REFERENCES answers(answer_id),
   review_call_id      TEXT NOT NULL REFERENCES model_calls(call_id),
@@ -268,6 +404,10 @@ def canonical(payload) -> str:
 
 def digest_of(payload) -> str:
     return sha256(canonical(payload).encode("utf-8")).hexdigest()
+
+
+def enqueue(conn, attempt_id: str) -> None:
+    conn.execute("INSERT INTO run_queue(attempt_id) VALUES (?) ON CONFLICT(attempt_id) DO NOTHING", (attempt_id,))
 
 
 def claim(conn, table: str, key: str, digest: str, columns: dict) -> str:

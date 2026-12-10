@@ -1,6 +1,7 @@
 """T01：干净目录启动、同键幂等、同键异输入冲突、关闭进程后按原身份冷读。"""
 
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from data_kratos.storage.api import list_model_calls, list_requests
 
 def cli(*args, stdin=None):
     result = subprocess.run([sys.executable, "-m", "data_kratos", *map(str, args)], input=stdin,
-                            capture_output=True, text=True, encoding="utf-8")
+                            env={**os.environ, "PYTHONUTF8": "1"}, capture_output=True, text=True, encoding="utf-8")
     return result.returncode, json.loads(result.stdout)
 
 

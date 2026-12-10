@@ -7,18 +7,25 @@ from time import time
 
 from data_kratos.contracts.clock import now
 from data_kratos.contracts.codec import encode
+from data_kratos.contracts.errors import Conflict
 from data_kratos.contracts.file_refs import file_ref
 from data_kratos.contracts.ids import result_ref
 from data_kratos.evidence import _table_exports
-from data_kratos.storage.api import put_artifact, read_execution, read_result, register_execution_result
+from data_kratos.evidence.read_api import _result_source_ids
+from data_kratos.storage.api import named_table_ref, put_artifact, read_execution, read_result, register_execution_result
 
-__all__ = ["register_result", "register_export", "short_packet"]
+__all__ = ["register_result", "register_export", "short_packet", "check_table_target"]
 
 PREVIEW_ROWS = 10
 
 
+def check_table_target(store, session_id, name, replace_ref):
+    if name and named_table_ref(store, session_id, name) != replace_ref:
+        raise Conflict("另存目标已存在或换版，请由用户明确替换当前结果", "save_as")
+
+
 def register_result(store, execution: dict, results: list[dict],
-                    artifacts: dict[str, bytes] | None = None, clock=None) -> dict:
+                    artifacts: dict[str, bytes] | None = None, clock=None, *, table_save=None) -> dict:
     """``results`` 每项带 ``name``、``kind``、``data``（原件字节）、``depends``（源版身份）、``parents``、``meta``。
 
     ``artifacts`` 是随回执留存但不作为产物的原件（代码、诊断等）。原件先落盘，回执与成员同一事务登记；
@@ -36,7 +43,24 @@ def register_result(store, execution: dict, results: list[dict],
             "kind": item["kind"], "artifact_sha": put_artifact(store, item["data"]),
             "depends": list(item.get("depends") or ()), "parents": list(item.get("parents") or ()),
             "meta": meta})
-    register_execution_result(store, execution, prepared)
+    named_table = None
+    if table_save is not None:
+        table = next(item for item in prepared if item["kind"] == "table")
+        failed = [{"name": file["format"], "message": file["error"]}
+                  for file in table["meta"]["formats"].values() if file["status"] == "failed"]
+        if failed:
+            if table_save["name"]:
+                failed.append({"name": table_save["name"], "message": "文件保存未完成，未更新另存目标"})
+            execution["status"] = "partial"
+            execution["receipt"]["failed_members"] = failed
+        elif table_save["name"]:
+            table["meta"]["saved_as"] = table_save["name"]
+            sources = set(table["depends"]) | _result_source_ids(store, execution["session_id"], *table["parents"], strict=True)
+            named_table = {**table_save, "result_id": table["result_id"], "source_ids": sorted(sources)}
+    if named_table:
+        register_execution_result(store, execution, prepared, named_table=named_table)
+    else:
+        register_execution_result(store, execution, prepared)
     registered_at = (clock or time)()  # 登记事务提交的时刻：运行据它裁决准时还是晚到，不看回包何时返回
     packet = short_packet(read_execution(store, execution["execution_id"]),
                           [read_result(store, item["result_id"]) for item in prepared])
@@ -81,6 +105,11 @@ def short_packet(execution: dict, records: list[dict]) -> dict:
                          returned=len(preview), next_offset=len(preview) if len(preview) < count else None,
                          scope=meta.get("scope"), downloads=["csv"] if formats is None else
                          [fmt for fmt, file in formats.items() if file["status"] == "available"])
+            if meta.get("column_units"):
+                entry["column_units"] = meta["column_units"]
+            if meta.get("saved_as"):
+                entry["saved_as"] = meta["saved_as"]
+                entry["saved_ref"] = f"result:saved:{meta['saved_as']}"
         elif kind == "export":
             entry.update(kind="export", title=meta["title"], parent_ref=meta["parent_ref"],
                          formats=list(meta["formats"].values()))

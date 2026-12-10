@@ -33,6 +33,163 @@ def orders(app):
     return session
 
 
+def test_handoff_only_repair_keeps_body_and_evidence_for_an_independent_summary(app):
+    session = orders(app)
+    marker = handoff("", {"kind": "summary", "ref": "p1"}).strip()
+    app.transport.steps[:] = [distribute("d1"), lambda _: final(GOOD_BODY), lambda _: final(marker), lambda _: verdict("b1")]
+    state = submit_request(app, session, QUESTION)
+    answer = request_answer(app, session, state["request_id"])
+    assert answer["body"] == GOOD_BODY and answer["delivery"] == "full"
+    assert state["executions"] == 1
+    assert [row["purpose"] for row in list_model_calls(app.store, session)] == ["analysis", "analysis", "analysis", "review"]
+
+
+def test_current_exact_result_reference_keeps_body_through_handoff_repair(app):
+    session = orders(app)
+    reference = None
+
+    def draft(packet):
+        nonlocal reference
+        product = json.loads(packet["messages"][-1]["content"])["results"][0]
+        reference = product["ref"]
+        return final(GOOD_BODY.replace("[[p1]]", f"[{reference}]"))
+
+    def repair(packet):
+        assert "尚缺末行交接" in packet["messages"][-1]["content"]
+        return final(handoff("", {"kind": "summary", "ref": reference}).strip())
+
+    def audit(packet):
+        basis = json.loads(packet["messages"][-1]["content"])
+        assert basis["candidate"] == [{"id": "b1", "text": GOOD_BODY.replace("[[p1]]", "[E1]")}]
+        return verdict("b1")
+
+    app.transport.steps[:] = [distribute("d1"), draft, repair, audit]
+    state = submit_request(app, session, QUESTION)
+    answer = request_answer(app, session, state["request_id"])
+    assert (state["executions"], state["review"], answer["body"], answer["products"], answer["delivery"]) == (
+        1, "passed", GOOD_BODY, [reference], "full")
+    assert purposes(app, session) == ["analysis", "analysis", "analysis", "review"]
+
+
+def test_long_body_reference_and_short_handoff_publish_one_registered_result(app):
+    session = orders(app)
+
+    def draft(packet):
+        [product] = json.loads(packet["messages"][-1]["content"])["results"]
+        body = GOOD_BODY.replace("[[p1]]", f"[{product['ref']}]")
+        return final(handoff(f"按原问统计已登记订单。\n\n{body}", {"kind": "summary", "block": "b1", "ref": "p1"}))
+
+    app.transport.steps[:] = [distribute(), draft, lambda _: verdict("b1", "b2")]
+    run = submit_request(app, session, QUESTION)
+    answer = request_answer(app, session, run["request_id"])
+    [item] = answer["items"]
+    assert (answer["delivery"], item["state"], item["block"]) == ("full", "delivered", "b2")
+    assert answer["products"] == [item["ref"]] and GOOD_BODY in answer["body"]
+    assert purposes(app, session) == AUDITED and run["executions"] == 1
+
+
+@pytest.mark.parametrize("repaired", [True, False])
+def test_saved_table_page_with_an_unmarked_reference_uses_one_handoff_repair(app, repaired):
+    session = orders(app)
+    app.transport.steps[:] = [
+        lambda _: tool("save", "run_analysis", mode="python", inputs=[{"name": "t", "ref": "source:orders:v1"}],
+                       code="emit_table('orders', data('t'))"),
+        lambda _: final(handoff("登记订单。[[p1]]", {"kind": "table", "ref": "p1"})),
+        lambda _: verdict("b1"),
+    ]
+    saved = request_answer(app, session, submit_request(app, session, "登记订单表")["request_id"])
+    [ref] = saved["products"]
+    original_item = {"kind": "table", "ref": ref, "block": "b1"}
+    draft = handoff(f"以下沿已存结果读取。\n\n登记表 {ref} 的最后三条见该页。", original_item)
+
+    def repair(body):
+        assert "tools" not in body and f"[{ref}]" in body["messages"][-1]["content"]
+        [sent_page] = [json.loads(message["content"]) for message in body["messages"]
+                       if message.get("tool_call_id") == "tail"]
+        assert sent_page["offset"] == 3 and [row[0] for row in sent_page["rows"]] == ["o4", "o5", "o6"]
+        if not repaired:
+            return final(draft)
+        return final(handoff(f"以下沿已存结果读取。\n\n登记表 [{ref}] 的最后三条见该页。",
+                             {**original_item, "block": "b2"}))
+
+    def audit(body):
+        basis = json.loads(body["messages"][-1]["content"])
+        [page] = [item for item in basis["evidence"] if item.get("ref") == ref]
+        if repaired:
+            assert {entry["order_id"] for entry in page["rows"]} >= {"o4", "o5", "o6"}
+        else:
+            [recorded] = page["pages"]
+            assert recorded["offset"] == 3 and [row[0] for row in recorded["rows"]] == ["o4", "o5", "o6"]
+        return verdict("b1", "b2")
+
+    app.transport.steps[:] = [lambda _: tool("tail", "inspect", kind="result", ref=ref, offset=3, limit=3),
+                              lambda _: final(draft), repair, audit]
+    run = submit_request(app, session, "给原登记订单表的最后三条，沿原结果引用。")
+    answer = request_answer(app, session, run["request_id"])
+    assert run["executions"] == 0 and run["review"] == "passed"
+    assert [row["purpose"] for row in list_model_calls(app.store, session, run["request_id"])] == ["analysis"] * 3 + ["review"]
+    assert answer["products"] == ([ref] if repaired else [])
+    assert answer["items"][0]["state"] == ("delivered" if repaired else "missing")
+
+
+@pytest.mark.parametrize("fmt,delivered", [("csv", True), ("xlsx", False)])
+def test_result_file_identity_keeps_format_checks_when_reusing_a_saved_table(app, fmt, delivered):
+    session = orders(app)
+    app.transport.steps[:] = [
+        lambda _: tool("base-table", "run_analysis", mode="python", inputs=[{"name": "orders", "ref": "source:orders:v1"}],
+                       code="emit_table('orders', data('orders'))"),
+        lambda _: final(handoff("使用登记订单表 [[p1]]。", {"kind": "table", "ref": "p1"})),
+        lambda _: verdict("b1"),
+    ]
+    seed = submit_request(app, session, "保存原订单表")
+    [reference] = request_answer(app, session, seed["request_id"])["products"]
+
+    def audit(packet):
+        basis = json.loads(packet["messages"][-1]["content"])
+        assert basis["evidence"][0]["ref"] == reference
+        assert basis["candidate"][0]["text"] == "原登记表及文件见 [E1]。"
+        files = [subject for subject in basis["candidate"] if "file" in subject]
+        if delivered:
+            [subject] = files
+            assert subject["file"]["ref"] == reference
+            return verdict("b1", subject["id"])
+        assert files == [] and basis["items"][1]["missing"] == "结果未提供所求文件格式。"
+        return verdict("b1")
+
+    app.transport.steps[:] = [lambda _: final(handoff(
+        f"原登记表及文件见 [file:{reference}]。",
+        {"kind": "table", "ref": reference},
+        {"kind": "file", "ref": f"file:{reference}", "format": fmt})), audit]
+    state = submit_request(app, session, f"撤回折线，只给原表及其 {fmt} 文件")
+    answer = request_answer(app, session, state["request_id"])
+    assert state["executions"] == 0 and state["review"] == "passed"
+    assert answer["items"][1]["state"] == ("delivered" if delivered else "missing")
+    assert answer["delivery"] == ("full" if delivered else "partial")
+    assert [item["format"] for item in answer["product_views"][0]["files"]] == ([fmt] if delivered else [])
+
+
+@pytest.mark.parametrize(("retain", "keep_body"), [(True, True), (False, True), (False, False)])
+def test_independent_registered_summary_uses_its_own_audit_decision(app, retain, keep_body):
+    session = orders(app)
+
+    def audit(body):
+        basis = json.loads(body["messages"][-1]["content"])
+        [subject] = [block for block in basis["candidate"] if "result" in block]
+        assert subject["result"] == {"id": "item1", "kind": "summary", "ref": basis["evidence"][0]["ref"]}
+        return sse(text=json.dumps({
+            "verdicts": [{"id": "b1", "action": "keep" if keep_body else "remove", "reason": "正文判据", "text": ""},
+                         {"id": subject["id"], "action": "keep" if retain else "remove", "reason": "摘要范围判据", "text": ""}],
+            "missing": [],
+        }, ensure_ascii=False))
+
+    app.transport.steps[:] = [distribute("d1"), lambda _: final(handoff("金额分布见已登记的摘要。", {"kind": "summary", "ref": "p1"})), audit]
+    state = submit_request(app, session, QUESTION)
+    answer = request_answer(app, session, state["request_id"])
+    assert ("summary" in [item["kind"] for item in answer["product_views"]]) is retain
+    assert answer["items"][0]["state"] == ("delivered" if retain else "missing")
+    assert len([row for row in list_model_calls(app.store, session) if row["purpose"] == "review"]) == 1
+
+
 def distribute(call_id="c1"):
     return lambda body: tool(call_id, "run_analysis", **DISTRIBUTE)
 
@@ -88,6 +245,28 @@ def test_new_analysis_gets_exactly_one_audit_on_the_registered_evidence(app):
     assert view["product_views"][0]["kind"] == "summary" and view["body"] == GOOD.split("\n")[0]
     assert read_events(app.store, session)[-1]["payload"] == {
         "state": "committed", "reason": None, "answer_id": result["answer_id"]}
+
+
+@pytest.mark.parametrize("unavailable", ["result", "format"])
+def test_review_is_not_dispatched_when_no_declared_subject_can_be_delivered(app, unavailable):
+    session = orders(app)
+    if unavailable == "result":
+        first = lambda _: tool("preview", "inspect", kind="source", ref="source:orders:v1", limit=1)
+        draft = handoff("结果见这一项。[[p99]]", {"kind": "value", "ref": "p99", "block": "b1"})
+    else:
+        first = lambda _: tool("table", "run_analysis", mode="python", code="emit_table('table', data('orders'))",
+                               inputs=[{"name": "orders", "ref": "source:orders:v1"}])
+        draft = handoff("", {"kind": "file", "ref": "p1", "format": "xlsx"})
+    app.transport.steps[:] = [first, lambda _: final(draft)]
+    run = submit_request(app, session, "请交付所求结果。")
+    [first_call, second_call] = list_model_calls(app.store, session, run["request_id"])
+    assert first_call["purpose"] == second_call["purpose"] == "analysis"
+    assert len(app.transport.sent) == 2
+    assert (run["state"], run["review"], run["delivery"]) == ("committed", "not_dispatched", "none"), run
+    stored = read_attempt(app.store, run["attempt_id"])["facts"]["review"]
+    assert (stored["call_id"], stored["reason"]) == (None, "no_eligible_candidate")
+    answer = request_answer(app, session, run["request_id"])
+    assert answer["products"] == [] and answer["items"][0]["state"] == "missing"
 
 
 def test_bad_citation_withholds_only_the_dependent_block(app):
@@ -355,6 +534,186 @@ def test_read_back_with_new_claims_is_audited_against_the_carried_products(app):
     assert (view["products"], view["citations"]) == (original["products"], original["citations"])
 
 
+def test_omitted_handoff_after_exact_old_result_read_is_repaired_before_review(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
+    first = submit_request(app, session, QUESTION)
+    original = request_answer(app, session, first["request_id"])
+    [ref] = original["products"]
+
+    def repair(body):
+        assert not body.get("tools") and "尚缺末行交接" in body["messages"][-1]["content"]
+        return final(handoff(f"El percentil 75 es 30. [{ref}]", {"kind": "summary", "ref": ref, "block": "b1"}))
+
+    def audit(body):
+        evidence = json.loads(body["messages"][-1]["content"])["evidence"]
+        assert [entry["ref"] for entry in evidence] == [ref]
+        return verdict("b1")
+
+    app.transport.steps[:] = [
+        lambda _: tool("old", "inspect", kind="result", ref=ref),
+        lambda _: final("El percentil 75 es 30."),
+        repair,
+        audit,
+    ]
+    follow = submit_request(app, session, "Repite en español el percentil 75 del resultado guardado.")
+    calls = list_model_calls(app.store, session, follow["request_id"])
+    assert [call["purpose"] for call in calls] == ["analysis", "analysis", "analysis", "review"]
+    assert (follow["state"], follow["executions"], follow["review"]) == ("committed", 0, "passed")
+    assert request_answer(app, session, follow["request_id"])["products"] == [ref]
+
+
+def test_empty_exact_readback_repairs_the_text_association_without_review(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
+    original = request_answer(app, session, submit_request(app, session, QUESTION)["request_id"])
+    text_item = {"kind": "text", "block": "b1"}
+    app.transport.steps[:] = [
+        lambda _: tool("old", "inspect", kind="answer", ref=f"answer:{original['answer_id']}"),
+        lambda _: final(handoff("", text_item, claim="none")),
+        lambda _: final(handoff(original["body"], text_item, claim="none")),
+    ]
+    run = submit_request(app, session, f"原样读回答复 answer:{original['answer_id']}。")
+    answer = request_answer(app, session, run["request_id"])
+    assert (answer["body"], answer["products"], answer["delivery"]) == (original["body"], original["products"], "full")
+    assert run["executions"] == 0
+    assert [row["purpose"] for row in list_model_calls(app.store, session, run["request_id"])] == ["analysis"] * 3
+
+
+def test_located_history_pages_reuse_original_answer_and_respect_revocation(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
+    seed = submit_request(app, session, QUESTION)
+    original = request_answer(app, session, seed["request_id"])
+
+    def located():
+        [candidate] = last_packet(app.transport.sent, "locate")["candidates"]
+        assert candidate["request_id"] == seed["request_id"]
+        return candidate
+
+    def user_page(_):
+        return tool("question", "inspect", kind="history", ref=located()["history_ref"], max_chars=10)
+
+    def first_page(_):
+        question = last_packet(app.transport.sent, "question")
+        assert (question["content"], question["next_offset"]) == (QUESTION[:10], 10)
+        return tool("first", "inspect", kind="history", ref=located()["answer_history_ref"], max_chars=8)
+
+    def second_page(_):
+        page = last_packet(app.transport.sent, "first")
+        assert page["body"] == GOOD_BODY[:8] and page["answer_id"] == original["answer_id"]
+        return tool("second", "inspect", kind="history", ref=page["history_ref"], offset=page["next_offset"])
+
+    def repeat(_):
+        pages = [last_packet(app.transport.sent, call_id) for call_id in ("first", "second")]
+        assert pages[-1]["next_offset"] is None
+        return final(handoff("".join(page["body"] for page in pages), {"kind": "summary", "ref": "p1"}, claim="none"))
+
+    app.transport.steps[:] = [
+        lambda _: tool("locate", "inspect", kind="history", query="标准分析"),
+        user_page, first_page, second_page, repeat,
+    ]
+    follow = submit_request(app, session, "定位先前问题，再原样读回当时正式答复。")
+    answer = request_answer(app, session, follow["request_id"])
+    assert answer["body"] == GOOD_BODY and answer["products"] == original["products"]
+    assert follow["executions"] == 0 and follow["review"] == "none"
+    ref = located()["answer_history_ref"]
+
+    other = open_session(app)
+    app.transport.steps[:] = [lambda _: tool("other", "inspect", kind="history", ref=ref),
+                              lambda _: final("没有可读的答复。<!--claims:none-->")]
+    submit_request(app, other, "能读到原答吗？")
+    assert last_packet(app.transport.sent, "other")["error"] == "Unavailable"
+
+    revoke_source(app, session, "source:orders:v1")
+    app.transport.steps[:] = [lambda _: tool("revoked", "inspect", kind="history", ref=ref),
+                              lambda _: final("已失权。<!--claims:none-->")]
+    result = submit_request(app, session, "再核该历史位置的状态。")
+    page = last_packet(app.transport.sent, "revoked")
+    assert page["withheld"] and "10/20/30" not in json.dumps(page)
+    assert result["review"] == "none" and result["executions"] == 0
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_both_handoffs_publish_the_same_typed_chart_and_file(app, compact):
+    session = orders(app)
+
+    def author(packet):
+        reports = json.loads(packet["messages"][-1]["content"])["results"]
+        refs = {item["kind"]: item["ref"] for item in reports}
+        items = [
+            {"id": "item1", "label": "订单表", "kind": "table", "required": True, "ref": refs["table"]},
+            {"id": "item2", "label": "订单折线", "kind": "chart", "required": True, "ref": refs["chart"],
+             "chart_kind": "line", "block": "b2"},
+            {"id": "item3", "label": "表格 CSV", "kind": "file", "required": True, "ref": refs["table"], "format": "csv"},
+        ]
+        envelope = {"claim": "new", "items": items}
+        if compact:
+            envelope["version"] = 2
+            for item in items:
+                item.pop("id")
+            items[1].pop("block")
+        return final("订单表 [[p1]]。\n\n每日折线 [[p2]]。\n" +
+                     f"<!--handoff:{json.dumps(envelope, ensure_ascii=False)}-->")
+
+    def audit(packet):
+        basis = json.loads(packet["messages"][-1]["content"])
+        assert [item["id"] for item in basis["items"]] == ["item1", "item2", "item3"]
+        assert basis["items"][1]["block"] == "b2" and basis["items"][1]["chart_kind"] == "line"
+        return verdict("b1", "b2", "b3")
+
+    app.transport.steps[:] = [
+        lambda _: tool("trend", "run_analysis", mode="python", inputs=[{"name": "t", "ref": "source:orders:v1"}],
+                       code="f=data('t').groupby('order_date', as_index=False)['amount'].sum(); "
+                            "emit_table('daily', f); emit_chart('trend', table='daily', kind='line', x='order_date', y='amount')"),
+        author, audit,
+    ]
+    state = submit_request(app, session, "给每日订单表、折线与 CSV")
+    answer = request_answer(app, session, state["request_id"])
+    assert state["delivery"] == "full" and purposes(app, session) == AUDITED
+    assert [(item["kind"], item["state"]) for item in answer["items"]] == [
+        ("table", "delivered"), ("chart", "delivered"), ("file", "delivered")]
+    [table, chart] = answer["products"]
+    assert table == answer["items"][2]["ref"] and chart == answer["items"][1]["ref"]
+
+
+@pytest.mark.parametrize("long_body_refs", [True, False])
+def test_formal_chart_readback_aligns_precise_handoff_and_audits_english_revision(app, long_body_refs):
+    session = orders(app)
+    chart = lambda _: tool(
+        "trend", "run_analysis", mode="python", inputs=[{"name": "t", "ref": "source:orders:v1"}],
+        code="f=data('t').groupby('order_date', as_index=False)['amount'].sum(); "
+             "emit_table('daily', f); emit_chart('trend', table='daily', kind='line', x='order_date', y='amount')")
+    original_body = "原有业务值和表在这里 [[p1]]。\n\n折线见 [[p2]]。"
+    app.transport.steps[:] = [chart, lambda _: final(handoff(original_body, {"kind": "table", "ref": "p1"},
+        {"kind": "chart", "ref": "p2", "block": "b2", "chart_kind": "line"})), lambda _: verdict("b1", "b2")]
+    initial = submit_request(app, session, "交付表和折线")
+    saved = request_answer(app, session, initial["request_id"])
+    table_ref, chart_ref = saved["products"]
+
+    def candidate(body):
+        return handoff(body, {"kind": "table", "ref": table_ref},
+                       {"kind": "chart", "ref": chart_ref, "block": "b1", "chart_kind": "line"}, claim="none")
+
+    app.transport.steps[:] = [
+        lambda _: tool("history", "inspect", kind="answer", ref="answer:" + saved["answer_id"]),
+        lambda _: final(candidate(original_body))]
+    verbatim = submit_request(app, session, "请原样读回")
+    recovered = request_answer(app, session, verbatim["request_id"])
+    assert (verbatim["review"], verbatim["executions"], recovered["delivery"]) == ("none", 0, "full")
+    assert recovered["body"] == saved["body"] and recovered["products"] == saved["products"]
+
+    table_cite, chart_cite = (f"[{table_ref}]", f"[{chart_ref}]") if long_body_refs else ("[[p1]]", "[[p2]]")
+    app.transport.steps[:] = [lambda _: final(candidate(
+        f"See the original table {table_cite}.\n\nSee the unchanged line chart {chart_cite}.")), lambda _: verdict("b1", "b2")]
+    revision = submit_request(app, session, "Restate the result and chart in English.")
+    translated = request_answer(app, session, revision["request_id"])
+    assert (revision["review"], revision["executions"], translated["delivery"]) == ("passed", 0, "full")
+    assert translated["products"] == saved["products"]
+    calls = list_model_calls(app.store, session, request_id=revision["request_id"])
+    assert [call["purpose"] for call in calls] == ["analysis", "review"]
+
+
 def test_web_submits_reads_progress_and_reads_back_the_formal_answer(app):
     session = orders(app)
     app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
@@ -376,7 +735,11 @@ def test_web_submits_reads_progress_and_reads_back_the_formal_answer(app):
         assert answer["answer_id"] == state["answer_id"] and "10/20/30" in answer["body"]
         run = client.get(f"/api/runs/{state['attempt_id']}").json()
         assert (run["stage"], run["dispatches"], run["executions"]) == ("committed", 3, 1)
-        events = client.get(f"/api/sessions/{session}/events", params={"after": "0"}).json()
+        for _ in range(100):
+            events = client.get(f"/api/sessions/{session}/events", params={"after": "0"}).json()
+            if events and events[-1]["kind"] == "turn_ended":
+                break
+            time.sleep(0.02)
         assert [event["kind"] for event in events][-2:] == ["answer_committed", "turn_ended"]
         assert client.get(f"/api/requests/{request_id}/answer").status_code == 400
         assert client.post(f"/api/sessions/{session}/requests", json={"question": " "}).status_code == 400

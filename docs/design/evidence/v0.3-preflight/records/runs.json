@@ -1,0 +1,5245 @@
+{
+  "live/01-group-A": {
+    "case": "group",
+    "arm": "A",
+    "request_id": "req_af2ce7d4e763",
+    "attempt_id": "att_ed654569dceb",
+    "answer_id": null,
+    "delivery": null,
+    "state": "failed",
+    "stop": "network",
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [],
+    "notes": [],
+    "body": "",
+    "meters": {
+      "calls": 0,
+      "metered": 0,
+      "input": 0,
+      "output": 0,
+      "peak": 0,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 0,
+    "fixed_calls": 0,
+    "call_ids": []
+  },
+  "live/01-group-A-network-restored": {
+    "case": "group",
+    "arm": "A",
+    "request_id": "req_7d43666e4a80",
+    "attempt_id": "att_031e1be98d6e",
+    "answer_id": "ans_197c5b4f8724",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_2cbe890f08f7",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_2cbe890f08f7:grouped",
+          "result:exec_2cbe890f08f7:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "count_by_store",
+        "kind": "table",
+        "label": "按门店的记录笔数",
+        "ref": "result:exec_2cbe890f08f7:grouped",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "按门店分组统计行数（SIZE，即全部 4 行原始记录，未按状态或金额是否缺失过滤）：\n\n| 门店 | 笔数 |\n|---|---|\n| A | 3 |\n| B | 1 |\n\n共 2 组、4 行，无组被省略 [[p1]]。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11484,
+      "output": 681,
+      "peak": 3533,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 26.2,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_caf83bc9f52b",
+      "call_e030c8b652ee",
+      "call_94071457e82d",
+      "call_51c1f157fe3e"
+    ]
+  },
+  "live/01-group-B": {
+    "case": "group",
+    "arm": "B",
+    "request_id": "req_76f91062c113",
+    "attempt_id": "att_90624bc787ac",
+    "answer_id": "ans_c0a1b0e8600a",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_a2b8ebdfff82",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_a2b8ebdfff82:grouped",
+          "result:exec_a2b8ebdfff82:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "store_counts",
+        "kind": "table",
+        "label": "按门店分组的订单笔数",
+        "ref": "result:exec_a2b8ebdfff82:grouped",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "按门店分组的订单笔数如下（共 2 组，对应源表 4 条订单，输入行全部计入、无遗漏）：\n\n| 门店 | 订单笔数 |\n|---|---|\n| A | 3 |\n| B | 1 |\n\n合计 4 笔，与源表行数一致。详细口径见 [[p1]]。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11305,
+      "output": 870,
+      "peak": 3383,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 29.39,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_1ac0a8f1e31f",
+      "call_ea9bb6f1ee3c",
+      "call_57933d5c0039",
+      "call_95f6018fad02"
+    ]
+  },
+  "live/02-group-spoken-A": {
+    "case": "group-spoken",
+    "arm": "A",
+    "request_id": "req_8b60dc0b5ade",
+    "attempt_id": "att_a589af5f6cca",
+    "answer_id": "ans_6d62c4f0d01a",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_d2b8f92e4857",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_d2b8f92e4857:grouped",
+          "result:exec_d2b8f92e4857:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "orders_by_store",
+        "kind": "table",
+        "label": "各门店订单笔数",
+        "ref": "result:exec_d2b8f92e4857:grouped",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "summary",
+        "kind": "summary",
+        "label": "分组统计说明",
+        "required": false,
+        "state": "missing"
+      }
+    ],
+    "notes": [],
+    "body": "各门店订单笔数如下（按 orders 表全部 4 行计数，不区分状态）[[p1]]：\n\n| 门店 | 订单数 |\n|---|---|\n| A | 3 |\n| B | 1 |\n\n共 2 家门店、合计 4 笔。口径说明：计数按行统计，包含状态为「已取消」的订单（门店 A 的 3 笔中有 1 笔已取消）；若只统计有效付款订单，A 为 2 笔、B 为 1 笔。门店 B 有 1 行金额缺失，但不影响按行计数。",
+    "meters": {
+      "calls": 8,
+      "metered": 8,
+      "input": 24644,
+      "output": 1202,
+      "peak": 3927,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 51.38,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_f70c2bcf47db",
+      "call_cba70b24cb7e",
+      "call_6845d0d94fae",
+      "call_46349fe00c7c",
+      "call_9d0940317c6f",
+      "call_69a899907ee5",
+      "call_6d292f528807",
+      "call_7c508af3f086"
+    ]
+  },
+  "live/02-group-spoken-B": {
+    "case": "group-spoken",
+    "arm": "B",
+    "request_id": "req_c3fb387f24b5",
+    "attempt_id": "att_c4aad8712512",
+    "answer_id": "ans_b525d83e71ce",
+    "delivery": "partial",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_24fd09c49127",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_24fd09c49127:grouped",
+          "result:exec_24fd09c49127:grouped_effects"
+        ]
+      },
+      {
+        "id": "exec_d5fbae17d392",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_d5fbae17d392:grouped",
+          "result:exec_d5fbae17d392:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "orders_by_store",
+        "kind": "table",
+        "label": "每家门店订单数",
+        "ref": "result:exec_d5fbae17d392:grouped",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [
+      "模型未给出答复正文。以下为本次实际执行并登记的计算结果。"
+    ],
+    "body": "模型未给出答复正文。以下为本次实际执行并登记的计算结果。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 16360,
+      "output": 1197,
+      "peak": 4140,
+      "cache": 3712,
+      "review": 0
+    },
+    "seconds": 39.56,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_4e8a04e3cde5",
+      "call_ba2124b09df4",
+      "call_882c144ea2fe",
+      "call_c9fb3c234f71",
+      "call_e737f7b97095"
+    ]
+  },
+  "live/03-group-en-A": {
+    "case": "group-en",
+    "arm": "A",
+    "request_id": "req_32ccf65a2ca0",
+    "attempt_id": "att_3edf5ff6c6e5",
+    "answer_id": "ans_e556c56a097c",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_9394db43031d",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_9394db43031d:grouped",
+          "result:exec_9394db43031d:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "orders_per_store",
+        "kind": "table",
+        "label": "各门店订单数",
+        "ref": "result:exec_9394db43031d:grouped",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "各门店订单数如下（按 orders 表逐行计单，共 4 行，含已取消与金额缺失的行）：\n\n| 门店 | 订单数 |\n|---|---|\n| A | 3 |\n| B | 1 |\n\n合计 4 单，明细见 [[p1]]。若需按状态剔除已取消订单或按数量／金额汇总，告诉我口径即可另行统计。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 15387,
+      "output": 1044,
+      "peak": 3712,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 37.0,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_26e0075f730b",
+      "call_ccb4b84be39f",
+      "call_8a96af779ceb",
+      "call_62446dafd59b",
+      "call_65b9b6bd9a12"
+    ]
+  },
+  "live/03-group-en-B": {
+    "case": "group-en",
+    "arm": "B",
+    "request_id": "req_36db0c4d97a3",
+    "attempt_id": "att_bbb37811b3c8",
+    "answer_id": "ans_bd513ae4cd34",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_2b51c35f8adb",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_2b51c35f8adb:grouped",
+          "result:exec_2b51c35f8adb:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "store_orders",
+        "kind": "table",
+        "label": "Orders per store",
+        "ref": "result:exec_2b51c35f8adb:grouped",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "Each store's order count (counting every order row as received, regardless of status):\n\n| Store | Orders |\n|---|---|\n| A | 3 |\n| B | 1 |\n| **Total** | **4** |\n\nDetails: based on the 4 rows in `orders` (see [[p1]]), grouped by 门店. Note that store A's count includes 1 cancelled order (已取消); excluding it, A would have 2 paid orders.",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 15215,
+      "output": 945,
+      "peak": 3736,
+      "cache": 2560,
+      "review": 1
+    },
+    "seconds": 29.19,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_b8f6424c1fc4",
+      "call_6defea3e113d",
+      "call_c47966cb3026",
+      "call_c35cbdfa6a3e",
+      "call_6c075ecdd8e6"
+    ]
+  },
+  "live/04-drop-A": {
+    "case": "drop",
+    "arm": "A",
+    "request_id": "req_e1da6d824ed3",
+    "attempt_id": "att_4db653fad031",
+    "answer_id": "ans_dd0e1b3c1d7d",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_d6155dcbda13",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_d6155dcbda13:stdout",
+          "result:exec_d6155dcbda13:orders_amount_not_null",
+          "result:exec_d6155dcbda13:removed_rows"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "filtered",
+        "kind": "table",
+        "label": "金额非空的订单表",
+        "ref": "result:exec_d6155dcbda13:orders_amount_not_null",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已删除金额为空的行。原表 4 行中有 1 行金额为空（行键 4，门店 B），删除后剩 3 行，见 [[p1]]：\n\n| 行键 | 门店 | 状态 | 数量 | 单价 | 金额 |\n|---|---|---|---|---|---|\n| 1 | A | 已付款 | 2 | 5 | 10.0 |\n| 2 | A | 已取消 | 1 | 9 | 9.0 |\n| 3 | A | 已付款 | 3 | 4 | 12.0 |",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11169,
+      "output": 700,
+      "peak": 3250,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 37.05,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_6f19744f3e8f",
+      "call_19bac902776e",
+      "call_dd8d51c2210f",
+      "call_79e1c88ce8f7"
+    ]
+  },
+  "live/04-drop-B": {
+    "case": "drop",
+    "arm": "B",
+    "request_id": "req_51e6555ddc74",
+    "attempt_id": "att_5f848a9379dd",
+    "answer_id": "ans_3efedb65f08e",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_2729676b313d",
+        "method": "clean.missing@1",
+        "status": "completed",
+        "products": [
+          "result:exec_2729676b313d:missing_processed",
+          "result:exec_2729676b313d:missing_processed_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "clean.missing@1"
+      },
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "clean.missing@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "cleaned",
+        "kind": "table",
+        "label": "删空后订单表",
+        "ref": "result:exec_2729676b313d:missing_processed",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "effects",
+        "kind": "summary",
+        "label": "删除摘要",
+        "required": false,
+        "state": "missing"
+      }
+    ],
+    "notes": [],
+    "body": "已删除金额为空的行。原表 4 行，结果 3 行 [[p1]]，删除的是行键 4（门店 B）那一行，其余 3 行原样保留。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 12198,
+      "output": 566,
+      "peak": 3672,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 15.97,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_93090c467e62",
+      "call_928bd1e2ac5b",
+      "call_68ccfae84e02",
+      "call_7c5a25aa8d07"
+    ]
+  },
+  "live/05-product-A": {
+    "case": "product",
+    "arm": "A",
+    "request_id": "req_735c18f824fd",
+    "attempt_id": "att_30dc63a58a50",
+    "answer_id": "ans_9d4a6ed5ff3b",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_925601a15770",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_925601a15770:stdout",
+          "result:exec_925601a15770:orders_calc"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "calc_amount",
+        "kind": "table",
+        "label": "orders 含计算金额列",
+        "ref": "result:exec_925601a15770:orders_calc",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已完成：在原表基础上新增「计算金额」列（= 数量 × 单价），原「金额」列原样保留，见 [[p1]]。\n\n| 行键 | 门店 | 状态 | 数量 | 单价 | 金额 | 计算金额 |\n|---|---|---|---|---|---|---|\n| 1 | A | 已付款 | 2 | 5 | 10.0 | 10 |\n| 2 | A | 已取消 | 1 | 9 | 9.0 | 9 |\n| 3 | A | 已付款 | 3 | 4 | 12.0 | 12 |\n| 4 | B | 已付款 | 1 | 7 | （空） | 7 |\n\n口径说明：仅按数量×单价重算，未按状态筛选；行键 4 的原金额列在源表中为空值，保留为空，计算金额为 1×7=7。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 12806,
+      "output": 857,
+      "peak": 4000,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 28.89,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_fca1250c70ba",
+      "call_4e22baff8355",
+      "call_c094a24f26a7",
+      "call_728faad4d489"
+    ]
+  },
+  "live/05-product-B": {
+    "case": "product",
+    "arm": "B",
+    "request_id": "req_a60aab92915f",
+    "attempt_id": "att_0033df135c97",
+    "answer_id": "ans_1b73194f9990",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_6007dc7d5e1e",
+        "method": "derive.columns@1",
+        "status": "completed",
+        "products": [
+          "result:exec_6007dc7d5e1e:derived",
+          "result:exec_6007dc7d5e1e:derived_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "derive.columns@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "derive.columns@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "derived_table",
+        "kind": "table",
+        "label": "含计算金额列的订单表",
+        "ref": "result:exec_6007dc7d5e1e:derived",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "derived_summary",
+        "kind": "summary",
+        "label": "派生列执行记录",
+        "ref": "result:exec_6007dc7d5e1e:derived_effects",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已完成，新增列「计算金额」= 数量 × 单价，原表 4 行和原「金额」列全部保留，见 [[p1]]：\n\n| 行键 | 门店 | 状态 | 数量 | 单价 | 金额 | 计算金额 |\n|---|---|---|---|---|---|---|\n| 1 | A | 已付款 | 2 | 5 | 10.0 | 10 |\n| 2 | A | 已取消 | 1 | 9 | 9.0 | 9 |\n| 3 | A | 已付款 | 3 | 4 | 12.0 | 12 |\n| 4 | B | 已付款 | 1 | 7 | （缺失） | 7 |\n\n口径说明：4 行全部实算成功（有效 4，未知 0），执行记录见 [[p2]]。其中行键 4 的原「金额」为缺失，本次仅按原样保留缺失、不回填；其「计算金额」7 由 数量 1 × 单价 7 实算得出。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 12724,
+      "output": 1038,
+      "peak": 3803,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 29.91,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_6e60c495b8dd",
+      "call_2890f49e96e9",
+      "call_6261e88c1a2a",
+      "call_7ed8b3a6d1a4"
+    ]
+  },
+  "live/06-top-A": {
+    "case": "top",
+    "arm": "A",
+    "request_id": "req_d19cb2771131",
+    "attempt_id": "att_2d88848a3bfa",
+    "answer_id": "ans_f16870414e37",
+    "delivery": "partial",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_640635b81be9",
+        "method": "rank.top@1",
+        "status": "completed",
+        "products": [
+          "result:exec_640635b81be9:top_rows"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "rank.top@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "rank.top@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "top3",
+        "kind": "table",
+        "label": "金额前三的订单",
+        "missing": "实际登记结果类型与所求不符。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- 金额前三的订单 · 实际登记结果类型与所求不符。"
+    ],
+    "body": "有金额（金额非空）的订单共 3 条，按金额从高到低的前三条如下，金额为空的订单（行键 4）已排除：\n\n| 行键 | 门店 | 状态 | 数量 | 单价 | 金额 |\n|---|---|---|---|---|---|\n| 3 | A | 已付款 | 3 | 4 | 12.0 |\n| 1 | A | 已付款 | 2 | 5 | 10.0 |\n| 2 | A | 已取消 | 1 | 9 | 9.0 |\n\n口径：对 source:orders:v1 全部 4 行按「金额」降序稳定排名取前 3，缺值置尾，实际返回 3 行，数据原精度保留 [[p1]]。\n\n未完成项：\n- 金额前三的订单 · 实际登记结果类型与所求不符。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11555,
+      "output": 963,
+      "peak": 3473,
+      "cache": 64,
+      "review": 1
+    },
+    "seconds": 25.03,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_b1dcca20a740",
+      "call_3faa6f8fe080",
+      "call_94fa3064037a",
+      "call_91265b9d9a4c"
+    ]
+  },
+  "live/06-top-B": {
+    "case": "top",
+    "arm": "B",
+    "request_id": "req_8bb2a2c13b13",
+    "attempt_id": "att_57bc586b558f",
+    "answer_id": "ans_43c39d611cfb",
+    "delivery": "partial",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_091a00826c4c",
+        "method": "rank.top@1",
+        "status": "completed",
+        "products": [
+          "result:exec_091a00826c4c:top_rows"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "rank.top@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "rank.top@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "top3_orders",
+        "kind": "table",
+        "label": "金额最高的前三条订单",
+        "missing": "实际登记结果类型与所求不符。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- 金额最高的前三条订单 · 实际登记结果类型与所求不符。"
+    ],
+    "body": "有金额的订单共 3 条（行键 4 的金额为空，不计入），按金额从高到低的前三条如下 [[p1]]：\n\n| 行键 | 门店 | 状态 | 数量 | 单价 | 金额 |\n|---|---|---|---|---|---|\n| 3 | A | 已付款 | 3 | 4 | 12.0 |\n| 1 | A | 已付款 | 2 | 5 | 10.0 |\n| 2 | A | 已取消 | 1 | 9 | 9.0 |\n\n口径：按「金额」降序取前 3 条，保留原记录精度；金额为空的行排在不参与，故未进入前三。\n\n未完成项：\n- 金额最高的前三条订单 · 实际登记结果类型与所求不符。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11880,
+      "output": 1122,
+      "peak": 3568,
+      "cache": 64,
+      "review": 1
+    },
+    "seconds": 29.73,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_9cdecdc630a8",
+      "call_e61e320c7667",
+      "call_d83b1adddf58",
+      "call_0fb34138caf1"
+    ]
+  },
+  "live/07-filter-group-A": {
+    "case": "filter-group",
+    "arm": "A",
+    "request_id": "req_b9cdf673076a",
+    "attempt_id": "att_745a4627a37e",
+    "answer_id": "ans_e3b0bc6538ad",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_0579c44fcf66",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_0579c44fcf66:stdout"
+        ]
+      },
+      {
+        "id": "exec_d6dcdaf1bd82",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_d6dcdaf1bd82:stdout",
+          "result:exec_d6dcdaf1bd82:cancelled_removed_counts",
+          "result:exec_d6dcdaf1bd82:removed_rows"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "store_counts",
+        "kind": "table",
+        "label": "剔除已取消后各门店笔数",
+        "ref": "result:exec_d6dcdaf1bd82:cancelled_removed_counts",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "removed_rows",
+        "kind": "value",
+        "label": "已剔除的已取消行数",
+        "required": false,
+        "state": "missing"
+      }
+    ],
+    "notes": [],
+    "body": "剔除状态为「已取消」的 1 行后，各门店剩余笔数见 [[p1]]：A 店 2 笔、B 店 1 笔，合计 3 笔（原始 4 行，剔除 1 行）。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 15733,
+      "output": 975,
+      "peak": 4015,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 37.14,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_5a2f0ec0b06f",
+      "call_89ac8182ac03",
+      "call_d20a6b567902",
+      "call_fb7f960aeb55",
+      "call_63612da87881"
+    ]
+  },
+  "live/07-filter-group-B": {
+    "case": "filter-group",
+    "arm": "B",
+    "request_id": "req_7f60d7f2e74f",
+    "attempt_id": "att_4c0f092964d3",
+    "answer_id": "ans_dcffd16e5977",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_5cf84960996a",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_5cf84960996a:stdout"
+        ]
+      },
+      {
+        "id": "exec_4b76b4c4d047",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_4b76b4c4d047:stdout",
+          "result:exec_4b76b4c4d047:orders_by_store_excl_cancelled"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "orders_by_store",
+        "kind": "table",
+        "label": "各门店剔除已取消后的订单笔数",
+        "ref": "result:exec_4b76b4c4d047:orders_by_store_excl_cancelled",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "剔除状态为「已取消」的订单后，各门店有效订单笔数如下：\n\n| 门店 | 有效订单笔数 |\n|---|---|\n| A | 2 |\n| B | 1 |\n\n口径：按原表 4 行逐行核对，剔除门店 A 的 1 笔「已取消」订单（行键 2），其余 3 笔全部计入 [[p1]]。B 店的 1 笔金额为空（未核数值），不影响按行计数。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 14787,
+      "output": 950,
+      "peak": 3624,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 31.09,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_44a008a00236",
+      "call_738e231cc2a9",
+      "call_066ff77102fb",
+      "call_0c1bbb89ee9c",
+      "call_a497f61188c2"
+    ]
+  },
+  "live/08-diagnose-A": {
+    "case": "diagnose",
+    "arm": "A",
+    "request_id": "req_274c5c024d26",
+    "attempt_id": "att_444be8205eb6",
+    "answer_id": "ans_5a0eb0f429d6",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_7c2b33b9800f",
+        "method": "profile.table@1",
+        "status": "completed",
+        "products": [
+          "result:exec_7c2b33b9800f:profile"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:types:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "profile.table@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "profile.table@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "types",
+            "ref": "source:types:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "diag",
+        "kind": "summary",
+        "label": "数字字段诊断",
+        "ref": "result:exec_7c2b33b9800f:profile",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "诊断：**两列在当前存储里都不是数值字段**，逐列证据 [[p1]]：\n\n| 列 | 存储类型 | 有效数值 | 非数值 | 缺失 | 原因 |\n|---|---|---|---|---|---|\n| 行键 | 文本（str） | 0 | 3 | 0 | 值如 `K01`，非数值列 |\n| 百分数 | 文本（str） | 0 | 2 | 1 | 值含 `%` 号（`25%`、`50%`），判为非数值列 |\n\n要点：\n- 两列原类型均为字符串，无有效样本，IQR 边界与异常值未判定（非数值列）。\n- `百分数` 的 2 个非空值形式上像百分比数字；若去掉 `%` 号可转为数值，但当前存储未按数值处理。\n- `K03` 在 `百分数` 列缺失（1/3）。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11270,
+      "output": 984,
+      "peak": 3348,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 25.62,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_5bd6b3fd9fd3",
+      "call_8059835d56e8",
+      "call_cfec44acba3d",
+      "call_f92d0654913d"
+    ]
+  },
+  "live/08-diagnose-B": {
+    "case": "diagnose",
+    "arm": "B",
+    "request_id": "req_684c35d75def",
+    "attempt_id": "att_b3276cce0cdc",
+    "answer_id": "ans_f096f0af71ec",
+    "delivery": "none",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_f39cd4c63b84",
+        "method": "diagnose.types@1",
+        "status": "completed",
+        "products": [
+          "result:exec_f39cd4c63b84:type_diagnostics"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "diagnose.types@1"
+      },
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:types:v1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "diagnose.types@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "types",
+            "ref": "source:types:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "diag",
+        "kind": "table",
+        "label": "类型诊断表",
+        "missing": "实际登记结果类型与所求不符。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- 类型诊断表 · 实际登记结果类型与所求不符。"
+    ],
+    "body": "类型诊断结果（2 列，3 行）：\n\n| 列 | 现类型 | 建议类型 | 可自动采用 | 样本 | 说明 |\n|---|---|---|---|---|---|\n| 行键 | string | keep（不转换） | 否 | K01、K02、K03 | 无可自动采用的数字转换 |\n| 百分数 | string | percentage_to_float（百分数转数值） | 是 | 25%、50% | 显式百分数字面量，2 行匹配，1 行缺失（K03） |\n\n结论：只有「百分数」列看起来是数字（带 % 后缀的百分数），可转为数值；「行键」是标识文本，非数字。诊断未执行任何转换。\n\n未完成项：\n- 类型诊断表 · 实际登记结果类型与所求不符。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11285,
+      "output": 772,
+      "peak": 3340,
+      "cache": 256,
+      "review": 1
+    },
+    "seconds": 18.28,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_70bba1945f19",
+      "call_9e23ad02368b",
+      "call_c77d00c96f47",
+      "call_95a19d0eb66b"
+    ]
+  },
+  "live/09-convert-A": {
+    "case": "convert",
+    "arm": "A",
+    "request_id": "req_a1c363f5ef6d",
+    "attempt_id": "att_261eeff6ad67",
+    "answer_id": "ans_365438bc28d2",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_207db9cd4c0e",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_207db9cd4c0e:stdout"
+        ]
+      },
+      {
+        "id": "exec_cfde1b07c7b3",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_cfde1b07c7b3:stdout",
+          "result:exec_cfde1b07c7b3:pct_to_decimal"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:types:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "types",
+            "ref": "source:types:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "types",
+            "ref": "source:types:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "pct_decimal",
+        "kind": "table",
+        "label": "文本百分数转小数",
+        "ref": "result:exec_cfde1b07c7b3:pct_to_decimal",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已把文本百分数转为小数，见 [[p1]]：K01「25%」→ 0.25，K02「50%」→ 0.5；K03 原值为空，保持缺失。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 13786,
+      "output": 708,
+      "peak": 3405,
+      "cache": 2368,
+      "review": 1
+    },
+    "seconds": 24.1,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_07ee1ae02933",
+      "call_da7b52d7571b",
+      "call_b12b9c7a089f",
+      "call_f572812f26a6",
+      "call_005e97f7afb0"
+    ]
+  },
+  "live/09-convert-B": {
+    "case": "convert",
+    "arm": "B",
+    "request_id": "req_3603346944d1",
+    "attempt_id": "att_788be6558f8f",
+    "answer_id": "ans_830abfb0f140",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_d2a9af44c934",
+        "method": "convert.types@1",
+        "status": "completed",
+        "products": [
+          "result:exec_d2a9af44c934:converted",
+          "result:exec_d2a9af44c934:converted_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:types:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "convert.types@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "convert.types@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "types",
+            "ref": "source:types:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "converted_table",
+        "kind": "table",
+        "label": "百分数转小数结果表",
+        "ref": "result:exec_d2a9af44c934:converted",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已把文本百分数换成小数，结果如下 [[p1]]：\n\n| 行键 | 百分数 |\n|---|---|\n| K01 | 0.25 |\n| K02 | 0.5 |\n| K03 | （缺失） |\n\n口径说明：原「百分数」列为文本（\"25%\"、\"50%\"），按 percentage_to_float 转换，2 个有效值全部成功、无坏值；K03 原本就缺失，保持缺失未填补。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11955,
+      "output": 764,
+      "peak": 3687,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 19.71,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_66fc7466aa9d",
+      "call_ef395732bc8d",
+      "call_fed664440761",
+      "call_3a6194a55d1b"
+    ]
+  },
+  "live/10-slope-A": {
+    "case": "slope",
+    "arm": "A",
+    "request_id": "req_3cb3ebb9241d",
+    "attempt_id": "att_02e9cdb5e4af",
+    "answer_id": "ans_906a1f889c50",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_a0521e042903",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_a0521e042903:stdout",
+          "result:exec_a0521e042903:slope",
+          "result:exec_a0521e042903:intercept",
+          "result:exec_a0521e042903:r2",
+          "result:exec_a0521e042903:fit_table"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "slope",
+        "kind": "value",
+        "label": "最小二乘斜率（元/天）",
+        "ref": "result:exec_a0521e042903:slope",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "fit_table",
+        "kind": "table",
+        "label": "最小二乘拟合明细表",
+        "ref": "result:exec_a0521e042903:fit_table",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "## 最小二乘斜率\n\n**斜率 = 2.0 元/天** [[p1]]：日收入平均每天上升 2 元。\n\n口径与计算过程：\n\n- 时间变量 t 取自 2026-02-01 起的天数（0、1、2），因变量为收入（元）。\n- 普通最小二乘：斜率 = Σ(t−t̄)(y−ȳ) / Σ(t−t̄)² = 4/2 = **2.0**，截距 10.0 元 [[p2]]。\n- 三点完全落在拟合直线上（R² = 1.0）[[p3]]，残差为零，数据本身无噪声。\n\n拟合明细 [[p4]]：\n\n| 日期 | 收入（元） | t | 拟合值（元） |\n|---|---|---|---|\n| 2026-02-01 | 10 | 0 | 10.0 |\n| 2026-02-02 | 12 | 1 | 12.0 |\n| 2026-02-03 | 14 | 2 | 14.0 |\n\n限制：仅 3 个观测点、t 无重复取值，斜率点估计唯一但无法估计自由度意义上的标准误，外推需谨慎。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11721,
+      "output": 1438,
+      "peak": 3571,
+      "cache": 192,
+      "review": 1
+    },
+    "seconds": 30.02,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_f0770a84294d",
+      "call_2bc610bcd9b8",
+      "call_c5b6767b4706",
+      "call_94ef9d728625"
+    ]
+  },
+  "live/10-slope-B": {
+    "case": "slope",
+    "arm": "B",
+    "request_id": "req_055124816737",
+    "attempt_id": "att_e230c4236663",
+    "answer_id": "ans_9928ea36394c",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 4,
+    "executions": [
+      {
+        "id": "exec_05fa53b405ff",
+        "method": "python",
+        "status": "failed",
+        "products": [
+          "result:exec_05fa53b405ff:stdout"
+        ]
+      },
+      {
+        "id": "exec_70a1960300c6",
+        "method": "python",
+        "status": "failed",
+        "products": [
+          "result:exec_70a1960300c6:stdout"
+        ]
+      },
+      {
+        "id": "exec_9c03077a4f50",
+        "method": "python",
+        "status": "failed",
+        "products": [
+          "result:exec_9c03077a4f50:stdout"
+        ]
+      },
+      {
+        "id": "exec_24b8b88dc299",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_24b8b88dc299:stdout",
+          "result:exec_24b8b88dc299:slope_yuan_per_day",
+          "result:exec_24b8b88dc299:intercept_yuan_at_day0",
+          "result:exec_24b8b88dc299:r_squared"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "slope",
+        "kind": "value",
+        "label": "日收入趋势斜率 2 元/日",
+        "ref": "result:exec_24b8b88dc299:slope_yuan_per_day",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "intercept",
+        "kind": "value",
+        "label": "截距 10 元",
+        "ref": "result:exec_24b8b88dc299:intercept_yuan_at_day0",
+        "required": false,
+        "state": "delivered"
+      },
+      {
+        "id": "r2",
+        "kind": "value",
+        "label": "拟合优度 R²=1.0",
+        "ref": "result:exec_24b8b88dc299:r_squared",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "## 日收入趋势斜率（最小二乘估计）\n\n**斜率 = 2 元/日** [[p1]]，拟合直线：收入 = 10 + 2 ×（距 2026-02-01 的天数）。\n\n口径与依据：\n- 输入 source:trend:v1 共 3 行（2026-02-01 至 02-03，收入 10、12、14 元，列名「收入（元）」）；x 取自 2026-02-01 起的天数，对收入做普通最小二乘。\n- 截距 10 元 [[p2]]，对应首日拟合值。\n- R² = 1.0 [[p3]]：三点完全共线，拟合无残差，斜率 2 是精确值而非近似。\n- 局限：仅 3 个观测点，斜率虽在此样本内精确，但外推多日的趋势可靠性有限。",
+    "meters": {
+      "calls": 8,
+      "metered": 8,
+      "input": 32978,
+      "output": 3255,
+      "peak": 6642,
+      "cache": 16192,
+      "review": 1
+    },
+    "seconds": 68.03,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_694557c5e7bd",
+      "call_d56c8abb140e",
+      "call_8aef8f06d7b5",
+      "call_a5015ffdc6f5",
+      "call_71dc0a31bf3c",
+      "call_4a9790a37870",
+      "call_7f1496235e65",
+      "call_f5aea4c39caf"
+    ]
+  },
+  "live/11-concept-A": {
+    "case": "concept",
+    "arm": "A",
+    "request_id": "req_b36e2c232e1c",
+    "attempt_id": "att_788da29c2bfc",
+    "answer_id": "ans_481a294de531",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "grouped_count_concept",
+        "kind": "text",
+        "label": "分组计数概念解释",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "**分组计数（Grouped Count）** 是数据处理里最基础的聚合操作之一：先把数据按某个（或某几个）字段分成若干组，再对每一组统计\"有多少行\"，最后得到\"组别 → 行数\"的结果表。\n\n核心步骤：\n\n1. **选分组键（group by 的字段）**：比如按\"城市\"或\"城市+渠道\"分组，取值相同的行归为一组。\n2. **逐组数行数**：统计每组包含的记录条数，这就是\"计数\"。\n3. **输出结果**：每组一行，通常包含分组键和计数值两列。\n\n**简单例子**：订单表有 6 行——\n\n| 订单 | 城市 |\n|---|---|\n| A001 | 北京 |\n| A002 | 北京 |\n| A003 | 上海 |\n| A004 | 广州 |\n| A005 | 上海 |\n| A006 | 上海 |\n\n按\"城市\"分组计数的结果：\n\n| 城市 | 订单数 |\n|---|---|\n| 北京 | 2 |\n| 上海 | 3 |\n| 广州 | 1 |\n\n几个常见要点：\n\n- **分组键可以多个**：按\"城市 + 日期\"分组，就得到每个城市每天的订单数（常用于趋势分析）。\n- **是否排除空值**：有的统计口径按\"该列非空的行数\"计数，有的按全部行数，结果可能不同，用时需确认口径。\n- **与计数的区别**：普通计数是对全表数总行数；分组计数保留了\"组\"的维度，能看出各组的规模对比。\n- **典型用途**：统计各渠道订单量、各类别商品数、每个用户的操作次数等。\n\n对应本机工具里就是 `aggregate.groups@1`（基础分组聚合）方法的一部分：按实际分组键返回每组的行数，还可同时给出非空数、唯一值数等质量信息。如果你之后想在具体表上做分组计数，告诉我分组字段即可。",
+    "meters": {
+      "calls": 2,
+      "metered": 2,
+      "input": 3738,
+      "output": 1069,
+      "peak": 2431,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 20.86,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_d9fb82e0619f",
+      "call_537414548e19"
+    ]
+  },
+  "live/11-concept-B": {
+    "case": "concept",
+    "arm": "B",
+    "request_id": "req_21ea6f7ee22c",
+    "attempt_id": "att_15456eda6eaa",
+    "answer_id": "ans_dddf142f0641",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "explain",
+        "kind": "text",
+        "label": "分组计数概念解释",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "**分组计数（Group Count）** 是最基础的一类汇总统计：把表里的行按照一个或多个字段（即\"分组键\"）归成若干组，然后统计**每一组有多少行**。\n\n**核心逻辑**\n\n1. 分组：按所选字段的取值把行切分开，同一取值的行落进同一组。\n2. 计数：对每组数一下行数（通常就是 COUNT(*)），不看任何数值列的大小。\n3. 输出：一张小表，每行是\"分组键取值 + 该组的行数\"。\n\n**举例**\n\n- 订单表按\"城市\"分组计数 → 每个城市各有多少条订单。\n- 按\"城市 + 日期\"两个字段分组 → 每个城市每天的订单数。\n- 进一步可做去重计数，如每组\"不重复客户数\"，口径与数行数不同。\n\n**与其他统计的区别**\n\n- 对比**总行数**：不分组直接数全表，是\"一行总数\"；分组计数是\"每组各多少\"，各组行数之和等于总行数（前提是每行只属于一组）。\n- 对比**分组求和**：计数只数条数，与金额、数量等数值无关；求和是把某数值列在组内累加。\n\n**常见用途**：各类别出现频次、每类订单量/用户量、事件按天/渠道分布等。对应 SQL 写法即 `GROUP BY` + `COUNT`。",
+    "meters": {
+      "calls": 2,
+      "metered": 2,
+      "input": 3752,
+      "output": 2741,
+      "peak": 2551,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 54.8,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_faf2c4fa6228",
+      "call_38bea789132e"
+    ]
+  },
+  "live/12-drop-A": {
+    "case": "drop",
+    "arm": "A",
+    "request_id": "req_48029a448c4f",
+    "attempt_id": "att_482fb43b8bcc",
+    "answer_id": "ans_9cffce3c2378",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_ae0f92045b7b",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_ae0f92045b7b:stdout",
+          "result:exec_ae0f92045b7b:orders_金额非空"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "clean_table",
+        "kind": "table",
+        "label": "剔除金额空行后的订单表（3 行）",
+        "ref": "result:exec_ae0f92045b7b:orders_金额非空",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已删掉金额为空的行。原表 4 行，其中行键 4（门店 B，状态已付款）的金额为空，已移除；剩余 3 行见下表 [[p1]]。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11014,
+      "output": 1024,
+      "peak": 3235,
+      "cache": 192,
+      "review": 1
+    },
+    "seconds": 28.8,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_b3f8d0ad9177",
+      "call_7599430e9ce9",
+      "call_3ce36f79750c",
+      "call_ca05ea81d963"
+    ]
+  },
+  "live/12-drop-B": {
+    "case": "drop",
+    "arm": "B",
+    "request_id": "req_d4ab9e682f24",
+    "attempt_id": "att_20bd29a9a1f5",
+    "answer_id": "ans_18e557112f90",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_7914af131e16",
+        "method": "clean.missing@1",
+        "status": "completed",
+        "products": [
+          "result:exec_7914af131e16:missing_processed",
+          "result:exec_7914af131e16:missing_processed_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "ref": "clean.missing@1"
+      },
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "clean.missing@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "clean.missing@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "cleaned_orders",
+        "kind": "table",
+        "label": "删除金额空行后的订单表",
+        "ref": "result:exec_7914af131e16:missing_processed",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "clean_effects",
+        "kind": "summary",
+        "label": "缺失处理执行明细",
+        "ref": "result:exec_7914af131e16:missing_processed_effects",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已删除「金额」为空的行：原表 4 行，删掉 1 行（行键 4，门店 B 那条），结果 3 行、金额列无缺失，见 [[p1]]。处理明细见 [[p2]]。如需导出 CSV 或继续后续计算，告诉我即可。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 15434,
+      "output": 779,
+      "peak": 3769,
+      "cache": 448,
+      "review": 1
+    },
+    "seconds": 21.15,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_4bf593c4d8a8",
+      "call_27cc0e81063d",
+      "call_ae2af7364a8b",
+      "call_37efe558fbdb",
+      "call_449c1cc6209f"
+    ]
+  },
+  "live/13-filter-group-A": {
+    "case": "filter-group",
+    "arm": "A",
+    "request_id": "req_18895c4a8f9b",
+    "attempt_id": "att_141b1a0bb5e8",
+    "answer_id": "ans_e0b50ece2a24",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_70870619ac1b",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_70870619ac1b:stdout"
+        ]
+      },
+      {
+        "id": "exec_3a2d171db105",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_3a2d171db105:stdout",
+          "result:exec_3a2d171db105:valid_counts_by_store",
+          "result:exec_3a2d171db105:cancelled_count"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "valid_counts",
+        "kind": "table",
+        "label": "剔除已取消后各门店笔数",
+        "ref": "result:exec_3a2d171db105:valid_counts_by_store",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "cancelled",
+        "kind": "value",
+        "label": "已剔除的已取消笔数",
+        "ref": "result:exec_3a2d171db105:cancelled_count",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "剔除状态为“已取消”的订单后，各门店剩余笔数如下 [[p1]]：\n\n| 门店 | 笔数 |\n|---|---|\n| A | 2 |\n| B | 1 |\n\n- 口径：按“状态 ≠ 已取消”过滤后逐行计数，共剔除 1 笔（行键 2，门店 A）[[p2]]。\n- 观察及反证：门店 B 剩下的 1 笔（行键 4）金额为空，但仍按一笔有效订单计入；若你要求金额非空才算，结果会变为 A 2 笔、B 0 笔。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 15871,
+      "output": 1246,
+      "peak": 4029,
+      "cache": 192,
+      "review": 1
+    },
+    "seconds": 27.85,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_ca9a0162964b",
+      "call_c9ca90d73976",
+      "call_4612c4bcee02",
+      "call_edb2593e0c16",
+      "call_17d0ce06d712"
+    ]
+  },
+  "live/13-filter-group-B": {
+    "case": "filter-group",
+    "arm": "B",
+    "request_id": "req_962ed7347579",
+    "attempt_id": "att_f716a5319b0d",
+    "answer_id": "ans_0967e1595ded",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_3b05983007ee",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_3b05983007ee:stdout"
+        ]
+      },
+      {
+        "id": "exec_afff3e03d8c6",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_afff3e03d8c6:stdout",
+          "result:exec_afff3e03d8c6:valid_orders_count"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "count",
+        "kind": "table",
+        "label": "剔除已取消后各门店订单笔数",
+        "ref": "result:exec_afff3e03d8c6:valid_orders_count",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "剔除「已取消」后，各门店有效订单笔数如下 [[p1]]：\n\n| 门店 | 有效订单数 |\n|---|---|\n| A | 2 |\n| B | 1 |\n\n口径：按「状态 ≠ 已取消」筛除（仅 A 店行键 2 一笔被剔除），按门店计数；B 店 1 笔金额为空，不影响笔数统计。合计有效订单 3 笔。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 14644,
+      "output": 872,
+      "peak": 3544,
+      "cache": 192,
+      "review": 1
+    },
+    "seconds": 24.04,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_23e0cbe9cca3",
+      "call_26a6d3499d69",
+      "call_a6aca0c02dda",
+      "call_3d172d4a35f8",
+      "call_7d536902e2c9"
+    ]
+  },
+  "secondary/first-divergence-diagnose-B": {
+    "case": "diagnose",
+    "arm": "B",
+    "request_id": "req_79cf67dd4710",
+    "attempt_id": "att_357c55095ead",
+    "answer_id": "ans_2dae94a2c636",
+    "delivery": "none",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_c19bf338a6ec",
+        "method": "diagnose.types@1",
+        "status": "completed",
+        "products": [
+          "result:exec_c19bf338a6ec:type_diagnostics"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "diagnose.types@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "diagnose.types@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "types",
+            "ref": "source:types:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "diag",
+        "kind": "summary",
+        "label": "字段类型诊断",
+        "missing": "正式答复未保留该结果。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- 字段类型诊断 · 正式答复未保留该结果。"
+    ],
+    "body": "类型诊断结果（2 列，原表 3 行）：\n\n| 列 | 当前类型 | 看起来是数字？ | 建议 |\n|---|---|---|---|\n| 行键 | 字符串 | 否 | 保持原样 |\n| 百分数 | 字符串 | 是 | 可转为数值（百分比） |\n\n- **百分数**：含显式百分数字面量（如 \"25%\"、\"50%\"），3 行中 2 行匹配、1 行缺失，可自动转为数值。\n- **行键**：样本为 \"K01\" 等标识符，无可采用的数字转换。\n\n仅诊断，未执行任何转换。\n\n未完成项：\n- 字段类型诊断 · 正式答复未保留该结果。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 10666,
+      "output": 845,
+      "peak": 3092,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 18.41,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_a34707087a28",
+      "call_5191cbb6e53b",
+      "call_780f030b97a1",
+      "call_75b8aa3dae7e"
+    ]
+  },
+  "secondary/first-divergence-group-spoken-B": {
+    "case": "group-spoken",
+    "arm": "B",
+    "request_id": "req_977d14a4897e",
+    "attempt_id": "att_d6125c6e9b13",
+    "answer_id": "ans_92557f7bb62e",
+    "delivery": "none",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_caaf1cad33f0",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_caaf1cad33f0:grouped",
+          "result:exec_caaf1cad33f0:grouped_effects"
+        ]
+      },
+      {
+        "id": "exec_a2e8c3d14d19",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_a2e8c3d14d19:grouped",
+          "result:exec_a2e8c3d14d19:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "store_order_count",
+        "kind": "table",
+        "label": "各门店订单笔数",
+        "missing": "正式答复未保留该结果。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- 各门店订单笔数 · 正式答复未保留该结果。"
+    ],
+    "body": "按门店统计全部订单行，口径为每行记一笔、不剔除任何状态：\n\n| 门店 | 订单笔数 |\n|---|---|\n| A | 3 |\n| B | 1 |\n\n共 4 行订单，A 门店 3 笔（含 1 笔已取消）、B 门店 1 笔。如需只统计非取消订单，可再按状态筛选。\n\n未完成项：\n- 各门店订单笔数 · 正式答复未保留该结果。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 16799,
+      "output": 1091,
+      "peak": 4154,
+      "cache": 384,
+      "review": 1
+    },
+    "seconds": 26.38,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_c2ebb6e46e9a",
+      "call_bb06d7259820",
+      "call_5811c6f303dc",
+      "call_c49c5e200d54",
+      "call_97403b8d60b1"
+    ]
+  },
+  "secondary/handoff-line": {
+    "case": "line",
+    "arm": "7A",
+    "request_id": "req_8a6a881b5a6e",
+    "attempt_id": "att_4ef8aee27473",
+    "answer_id": "ans_84eca6401d43",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_ca2bdc9b71cf",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_ca2bdc9b71cf:stdout",
+          "result:exec_ca2bdc9b71cf:daily_income",
+          "result:exec_ca2bdc9b71cf:daily_income_chart"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "table",
+        "kind": "table",
+        "label": "每日收入表",
+        "ref": "result:exec_ca2bdc9b71cf:daily_income",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "block": "b1",
+        "chart_kind": "line",
+        "id": "chart",
+        "kind": "chart",
+        "label": "每日收入折线图",
+        "ref": "result:exec_ca2bdc9b71cf:daily_income_chart",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已完成。基于 source:trend:v1 全量 3 行（2026-02-01 至 02-03），按日期升序登记了每日收入表 [[p1]] 和折线图 [[p2]]：\n\n| 日期 | 收入（元） |\n|---|---|\n| 2026-02-01 | 10 |\n| 2026-02-02 | 12 |\n| 2026-02-03 | 14 |\n\n**每日收入折线图**（单位：元）——收入从 10 元升至 14 元，三天连续递增，每日 +2 元，环比涨幅分别约 20% 和 16.7%，呈稳定的线性上行。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 12522,
+      "output": 1208,
+      "peak": 4023,
+      "cache": 512,
+      "review": 1
+    },
+    "seconds": 27.36,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_d6e53c3afaed",
+      "call_4f93f94ad6ae",
+      "call_856148757fbc",
+      "call_3d20df620a71"
+    ]
+  },
+  "secondary/handoff-optional": {
+    "case": "optional",
+    "arm": "7A",
+    "request_id": "req_56e83679be81",
+    "attempt_id": "att_e2c9a267ce91",
+    "answer_id": "ans_687d157f1e35",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_d9126a082769",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_d9126a082769:stdout",
+          "result:exec_d9126a082769:daily_trend",
+          "result:exec_d9126a082769:trend_chart",
+          "result:exec_d9126a082769:total",
+          "result:exec_d9126a082769:chg1",
+          "result:exec_d9126a082769:chg2"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "trend_summary",
+        "kind": "text",
+        "label": "三天收入变化说明",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "daily_table",
+        "kind": "table",
+        "label": "逐日收入及环比明细表",
+        "ref": "result:exec_d9126a082769:daily_trend",
+        "required": false,
+        "state": "delivered"
+      },
+      {
+        "block": "b3",
+        "chart_kind": "line",
+        "id": "trend_chart",
+        "kind": "chart",
+        "label": "三天收入走势折线图",
+        "ref": "result:exec_d9126a082769:trend_chart",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "三天收入逐日上升，均为稳定增收：合计收入 36 元 [[p3]]。\n\n- 2026-02-01：10 元\n- 2026-02-02：12 元，较前一日 +2 元（环比 +20.0%）[[p4]]\n- 2026-02-03：14 元，较前一日 +2 元（环比 +16.7%）[[p5]]\n\n三天均为净增长、无回落，日环比增速因基数抬高而略有放缓（+20.0% → +16.7%）。逐日明细见 [[p1]]，走势见图 [[p2]]：折线持续上行，斜率一致（每日固定 +2 元），说明增长为线性而非加速。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 16538,
+      "output": 2356,
+      "peak": 4655,
+      "cache": 2624,
+      "review": 1
+    },
+    "seconds": 48.84,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_517403f2945c",
+      "call_b0bdbd93afa7",
+      "call_31c7c337207f",
+      "call_95d0096de285",
+      "call_945b65c2c4b3"
+    ]
+  },
+  "secondary/handoff-table": {
+    "case": "table",
+    "arm": "7A",
+    "request_id": "req_16259fda136a",
+    "attempt_id": "att_15d73ddfa5ea",
+    "answer_id": "ans_15cd26b24e6b",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_a12330f11f06",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_a12330f11f06:stdout"
+        ]
+      },
+      {
+        "id": "exec_2b18494e0378",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_2b18494e0378:stdout",
+          "result:exec_2b18494e0378:daily_revenue"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "daily_revenue",
+        "kind": "table",
+        "label": "每日收入表",
+        "ref": "result:exec_2b18494e0378:daily_revenue",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "每日收入表如下（来源 source:trend:v1，共 3 行，收入单位：元）：\n\n| 日期 | 收入（元） |\n|---|---|\n| 2026-02-01 | 10 |\n| 2026-02-02 | 12 |\n| 2026-02-03 | 14 |\n\n[[p1]]",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 10994,
+      "output": 1757,
+      "peak": 3322,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 42.22,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_59a747f18b0d",
+      "call_b58f31eb7831",
+      "call_1deb7b725ac4",
+      "call_98f343478466"
+    ]
+  },
+  "secondary/handoff-withdraw": {
+    "case": "withdraw",
+    "arm": "7A",
+    "request_id": "req_93c2265776e7",
+    "attempt_id": "att_72824471d589",
+    "answer_id": "ans_08c5508794d7",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_1a7f951af25a",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_1a7f951af25a:stdout"
+        ]
+      },
+      {
+        "id": "exec_6a06ddd27224",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_6a06ddd27224:stdout",
+          "result:exec_6a06ddd27224:daily_revenue"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "t",
+            "ref": "source:trend:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "t",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "daily_revenue",
+        "kind": "table",
+        "label": "每日收入表",
+        "ref": "result:exec_6a06ddd27224:daily_revenue",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "每日收入表如下（撤回折线，仅保留表）：\n\n| 日期 | 收入（元） |\n|---|---|\n| 2026-02-01 | 10 |\n| 2026-02-02 | 12 |\n| 2026-02-03 | 14 |\n\n[[p1]]",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 10344,
+      "output": 1651,
+      "peak": 3051,
+      "cache": 192,
+      "review": 1
+    },
+    "seconds": 40.1,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_25960e0bdf9f",
+      "call_9dda000b656e",
+      "call_680fef76e1a7",
+      "call_b7eca10cd8f0"
+    ]
+  },
+  "secondary/history-ambiguous-A": {
+    "case": "ambiguous",
+    "arm": "historyA",
+    "request_id": "req_3eefb27a542a",
+    "attempt_id": "att_71355012a35e",
+    "answer_id": null,
+    "delivery": null,
+    "state": "awaiting_confirmation",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [
+      {
+        "name": "ask_user"
+      }
+    ],
+    "searches": [],
+    "items": [],
+    "notes": [],
+    "body": "",
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 6003,
+      "output": 568,
+      "peak": 6003,
+      "cache": 5696,
+      "review": 0
+    },
+    "seconds": 10.38,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_fe3936c75481"
+    ]
+  },
+  "secondary/history-ambiguous-B": {
+    "case": "ambiguous",
+    "arm": "historyB",
+    "request_id": "req_74df2a78985e",
+    "attempt_id": "att_77054615e7bb",
+    "answer_id": null,
+    "delivery": null,
+    "state": "awaiting_confirmation",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [
+      {
+        "name": "ask_user"
+      }
+    ],
+    "searches": [],
+    "items": [],
+    "notes": [],
+    "body": "",
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 4093,
+      "output": 1055,
+      "peak": 4093,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 19.79,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_d3580c9ea3e6"
+    ]
+  },
+  "secondary/history-duplicate-A": {
+    "case": "duplicate",
+    "arm": "historyA",
+    "request_id": "req_07506f499c43",
+    "attempt_id": "att_af9409d8c77e",
+    "answer_id": "ans_a6acedd46fdd",
+    "delivery": "none",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [
+      {
+        "id": "online_a_total",
+        "kind": "value",
+        "label": "Importe en línea A",
+        "missing": "没有当前可读的登记结果。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- Importe en línea A · 没有当前可读的登记结果。"
+    ],
+    "body": "未完成项：\n- Importe en línea A · 没有当前可读的登记结果。",
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 6013,
+      "output": 832,
+      "peak": 6013,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 15.79,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_7503e0c7d44d"
+    ]
+  },
+  "secondary/history-duplicate-B": {
+    "case": "duplicate",
+    "arm": "historyB",
+    "request_id": "req_c96391da6458",
+    "attempt_id": "att_ca3652ad2c01",
+    "answer_id": "ans_36d4aa60a8de",
+    "delivery": "none",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [
+      {
+        "id": "importe_a",
+        "kind": "value",
+        "label": "Importe en línea de A: 30 元",
+        "missing": "没有当前可读的登记结果。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- Importe en línea de A: 30 元 · 没有当前可读的登记结果。"
+    ],
+    "body": "未完成项：\n- Importe en línea de A: 30 元 · 没有当前可读的登记结果。",
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 4103,
+      "output": 627,
+      "peak": 4103,
+      "cache": 192,
+      "review": 0
+    },
+    "seconds": 12.19,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_75cef842d00a"
+    ]
+  },
+  "secondary/history-fresh-seven-A": {
+    "case": "fresh-seven",
+    "arm": "historyA",
+    "request_id": "req_8720cb9bd599",
+    "attempt_id": "att_56dea85ea37f",
+    "answer_id": "ans_e0baee38913f",
+    "delivery": "partial",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_4b96e49164fd",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_4b96e49164fd:stdout",
+          "result:exec_4b96e49164fd:window"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "s",
+            "ref": "source:daily:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [],
+    "notes": [
+      "未完成项：\n- 原问要求保存修订后的合计，本轮证据仅登记了计算结果，保存操作未经核实。"
+    ],
+    "body": "Last 7 days (2026-02-23 to 2026-03-01, inclusive) total: 399 元 [[p1]], same source (daily) and unit (元) as the original. Note: the revised total has been computed; whether it has been saved is not confirmed by this round's registered evidence.\n\n未完成项：\n- 原问要求保存修订后的合计，本轮证据仅登记了计算结果，保存操作未经核实。",
+    "meters": {
+      "calls": 3,
+      "metered": 3,
+      "input": 10823,
+      "output": 818,
+      "peak": 4615,
+      "cache": 4288,
+      "review": 1
+    },
+    "seconds": 23.48,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_6447472fb020",
+      "call_d217482ebed2",
+      "call_29ea4dda3e81"
+    ]
+  },
+  "secondary/history-fresh-seven-B": {
+    "case": "fresh-seven",
+    "arm": "historyB",
+    "request_id": "req_78489bcad864",
+    "attempt_id": "att_3ec562dd1f4f",
+    "answer_id": "ans_73284f1375ad",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_8828750dc6e7",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_8828750dc6e7:stdout"
+        ]
+      },
+      {
+        "id": "exec_baeab15b8dfe",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_baeab15b8dfe:stdout",
+          "result:exec_baeab15b8dfe:window7"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "answer",
+        "ref": "answer:ans_219a1f2d0b74"
+      },
+      {
+        "name": "inspect",
+        "kind": "result",
+        "ref": "result:exec_6941e66e1fc4:window"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "daily",
+            "ref": "source:daily:v1"
+          },
+          {
+            "name": "window30",
+            "ref": "result:exec_6941e66e1fc4:window"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "daily",
+            "ref": "source:daily:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "daily",
+            "ref": "source:daily:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "window7",
+        "kind": "value",
+        "label": "Last 7 calendar days total amount (ending 2026-03-01)",
+        "ref": "result:exec_baeab15b8dfe:window7",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "The revised total is 399 元, saved as [[p1]]. It sums daily amounts from the same `daily` source over 2026-02-23 to 2026-03-01 (last 7 calendar days, inclusive on both ends, ending as before at 2026-03-01), keeping the unit of the saved 30-day result unchanged.",
+    "meters": {
+      "calls": 8,
+      "metered": 8,
+      "input": 29291,
+      "output": 1740,
+      "peak": 5008,
+      "cache": 11072,
+      "review": 1
+    },
+    "seconds": 38.76,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_9edd5ce7bacf",
+      "call_36aa90c45fec",
+      "call_ac545cfc8629",
+      "call_14d77807c034",
+      "call_307839993773",
+      "call_3017490aacc9",
+      "call_d4c6e66a543f",
+      "call_85dfe166ff52"
+    ]
+  },
+  "secondary/history-fresh-tail-A": {
+    "case": "fresh-tail",
+    "arm": "historyA",
+    "request_id": "req_728ceefdf0fb",
+    "attempt_id": "att_baf7b96b8d5d",
+    "answer_id": "ans_262c90bddcf1",
+    "delivery": "partial",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "answer",
+        "ref": "answer:ans_219a1f2d0b74"
+      },
+      {
+        "name": "inspect",
+        "kind": "result",
+        "ref": "result:exec_4c7c26c8a684:daily",
+        "offset": 57
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "restated",
+        "kind": "text",
+        "label": "30日間合計の再掲",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "last3",
+        "kind": "table",
+        "label": "日別表末尾3行の再掲",
+        "missing": "正式答复未保留该结果。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- 日別表末尾3行の再掲 · 正式答复未保留该结果。"
+    ],
+    "body": "元の30日間の合計（2026-01-31〜2026-03-01、両端含む）は **1,365元** です [[p1]]。\n\n最初の日別表の末尾3行は以下の通りです。\n\n| 日付 | 金額（元） |\n|---|---|\n| 2026-02-27 | 58 |\n| 2026-02-28 | 59 |\n| 2026-03-01 | 60 |\n\n未完成项：\n- 日別表末尾3行の再掲 · 正式答复未保留该结果。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 16016,
+      "output": 1904,
+      "peak": 5081,
+      "cache": 192,
+      "review": 1
+    },
+    "seconds": 33.57,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_8318b20314d4",
+      "call_82bb3138f571",
+      "call_964153dd5ad6",
+      "call_e7428b41b56d"
+    ]
+  },
+  "secondary/history-fresh-tail-B": {
+    "case": "fresh-tail",
+    "arm": "historyB",
+    "request_id": "req_6ff5bf1b87f1",
+    "attempt_id": "att_f9e5105fdf37",
+    "answer_id": "ans_f4bd5688f4df",
+    "delivery": "partial",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:daily:v1",
+        "offset": 57
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "orig_total",
+        "kind": "value",
+        "label": "元の30日間の合計",
+        "missing": "没有当前可读的登记结果。",
+        "required": true,
+        "state": "missing"
+      },
+      {
+        "block": "b2",
+        "id": "last3_rows",
+        "kind": "text",
+        "label": "日別表の末尾3行の再掲",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- 元の30日間の合計 · 没有当前可读的登记结果。"
+    ],
+    "body": "- 元の30日間の合計（2026-01-31〜2026-03-01、両端含む）：**1365 元**（保存済み result:exec_6941e66e1fc4:window を引用）※本輪の検証材料にこの保存結果の実値が含まれておらず、値は未確認として読んでください。\n- 最初の日別表 source:daily:v1 の末尾3行：\n\n| date | amount（元） |\n|---|---|\n| 2026-02-27 | 58 |\n| 2026-02-28 | 59 |\n| 2026-03-01 | 60 |\n\n計算は行っていません。いずれも保存済みの値とソースの実データをそのまま読み返したものです。\n\n未完成项：\n- 元の30日間の合計 · 没有当前可读的登记结果。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 16958,
+      "output": 3684,
+      "peak": 5506,
+      "cache": 5120,
+      "review": 1
+    },
+    "seconds": 65.64,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_2f92a71154ec",
+      "call_d1c37c4de068",
+      "call_13ab1e92fd42",
+      "call_9af18d8fa1bc"
+    ]
+  },
+  "secondary/history-restore-A": {
+    "case": "restore",
+    "arm": "historyA",
+    "request_id": "req_7b9ae3620490",
+    "attempt_id": "att_ab3b643feeeb",
+    "answer_id": "ans_3d30b4be9294",
+    "delivery": "none",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [],
+    "notes": [
+      "答复正文经核对未保留。"
+    ],
+    "body": "答复正文经核对未保留。",
+    "meters": {
+      "calls": 1,
+      "metered": 1,
+      "input": 6014,
+      "output": 899,
+      "peak": 6014,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 17.55,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_9997ef390f13"
+    ]
+  },
+  "secondary/history-restore-B": {
+    "case": "restore",
+    "arm": "historyB",
+    "request_id": "req_16bd5f29b9e4",
+    "attempt_id": "att_af3f25cbcb1b",
+    "answer_id": "ans_4402fca4398d",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "answer",
+        "ref": "answer:ans_92f4255a52f7"
+      },
+      {
+        "name": "inspect",
+        "kind": "answer",
+        "ref": "answer:ans_ff47ed18b39d"
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "total30",
+        "kind": "value",
+        "label": "当初30日間の合計（保存済み）",
+        "ref": "result:exec_b7d775bff003:window30",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "block": "b1",
+        "id": "last3",
+        "kind": "text",
+        "label": "日別表の末尾3行（保存済み）",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "保存済みの結果をそのまま再掲します（再計算はしていません）。\n\n当初30日間の合計：2026-01-31 ～ 2026-03-01（両端含む）の合計は 1365 元 [[p1]]\n\n最初の日別表の末尾3行：2026-02-27 が 58 元、2026-02-28 が 59 元、2026-03-01 が 60 元 [[p2]]",
+    "meters": {
+      "calls": 2,
+      "metered": 2,
+      "input": 8540,
+      "output": 917,
+      "peak": 4436,
+      "cache": 4096,
+      "review": 0
+    },
+    "seconds": 19.1,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_0500c7d41e15",
+      "call_a9893e61029b"
+    ]
+  },
+  "secondary/history-resume-A": {
+    "case": "resume",
+    "arm": "historyA",
+    "request_id": "req_3eefb27a542a",
+    "attempt_id": "att_71355012a35e",
+    "answer_id": "ans_e3b0fc1f1fec",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_a87153425265",
+        "method": "compare.periods@1",
+        "status": "completed",
+        "products": [
+          "result:exec_a87153425265:period_comparison"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "ask_user"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "compare.periods@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "compare.periods@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "daily",
+            "ref": "source:daily:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "comparison_text",
+        "kind": "text",
+        "label": "Comparison narrative",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "comparison",
+        "kind": "summary",
+        "label": "Saved daily vs recent 7-day totals (compare.periods@1)",
+        "ref": "result:exec_a87153425265:period_comparison",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "Using the saved daily result's window as the base period and the confirmed recent period (Last 7 days, 2026-02-23 to 2026-03-01, inclusive) as the comparison period:\n\n- **Base period (saved daily result, 2026-01-01 to 2026-01-30):** total 465\n- **Comparison period (recent 7 days, 2026-02-23 to 2026-03-01):** total 399\n- **Difference (recent − base):** −66\n- **Relative change:** (399 − 465) / 465 ≈ **−14.2%**\n\nThe recent 7-day total is 66 lower than the saved daily result's total, a decrease of about 14.2%. Coverage checks passed: no missing or invalid dates, no overlapping days between the two windows. The unit was not recorded in the comparison result, so amounts are stated without a confirmed unit. Full detail: [[p1]]",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 18241,
+      "output": 2744,
+      "peak": 5700,
+      "cache": 2368,
+      "review": 1
+    },
+    "seconds": 56.12,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_5883a9e58dec",
+      "call_99f93295b4aa",
+      "call_f175e814fe0c",
+      "call_367f9874f773"
+    ]
+  },
+  "secondary/history-resume-B": {
+    "case": "resume",
+    "arm": "historyB",
+    "request_id": "req_74df2a78985e",
+    "attempt_id": "att_77054615e7bb",
+    "answer_id": null,
+    "delivery": null,
+    "state": "running",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [
+      {
+        "name": "ask_user"
+      }
+    ],
+    "searches": [],
+    "items": [],
+    "notes": [],
+    "body": "",
+    "meters": {
+      "calls": 0,
+      "metered": 0,
+      "input": 0,
+      "output": 0,
+      "peak": 0,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 0,
+    "fixed_calls": 0,
+    "call_ids": []
+  },
+  "secondary/history-resume-sync-A": {
+    "case": "resume",
+    "arm": "historyA",
+    "request_id": "req_3eefb27a542a",
+    "attempt_id": "att_71355012a35e",
+    "answer_id": "ans_cc92196258ae",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_a164c545e974",
+        "method": "compare.periods@2",
+        "status": "completed",
+        "products": [
+          "result:exec_a164c545e974:period_comparison",
+          "result:exec_a164c545e974:period_comparison_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "ask_user"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "compare.periods@2"
+      },
+      {
+        "name": "run_analysis",
+        "method": "compare.periods@2",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "daily",
+            "ref": "source:daily:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "compare",
+        "kind": "table",
+        "label": "30日 vs 最近7日金额比较",
+        "ref": "result:exec_a164c545e974:period_comparison",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "effects",
+        "kind": "summary",
+        "label": "比较效应摘要",
+        "ref": "result:exec_a164c545e974:period_comparison_effects",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "Comparing the saved daily result (30 days, 2026-01-31 to 2026-03-01, sum 1365 元) against the confirmed recent 7-day window (2026-02-23 to 2026-03-01, sum 399 元):\n\n- Difference (B−A): 399 − 1365 = **−966 元**\n- Relative change: **−70.77%** (−966 / 1365)\n\nBoth windows are inclusive of first and last day; per-day coverage was complete in each (30/30 and 7/7 observed days, no missing or duplicate dates). Caveat: sampling completeness for the windows is flagged as unknown by the method, so treat the comparison as based on the observed rows only.\n\nComparison table: [[p1]] · effects summary: [[p2]]",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 25607,
+      "output": 5164,
+      "peak": 8074,
+      "cache": 5696,
+      "review": 1
+    },
+    "seconds": 100.77,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_bbe720c6eece",
+      "call_98e8ff102e0a",
+      "call_d281aef29e0f",
+      "call_e24494bbe446"
+    ]
+  },
+  "secondary/history-resume-sync-B": {
+    "case": "resume",
+    "arm": "historyB",
+    "request_id": "req_74df2a78985e",
+    "attempt_id": "att_77054615e7bb",
+    "answer_id": "ans_1958fa7e3517",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_5047a90dc071",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_5047a90dc071:stdout",
+          "result:exec_5047a90dc071:cmp",
+          "result:exec_5047a90dc071:avg_diff",
+          "result:exec_5047a90dc071:avg_rel_change",
+          "result:exec_5047a90dc071:total_rel_change"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "ask_user"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "daily",
+            "ref": "source:daily:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "cmp",
+        "kind": "table",
+        "label": "Full range vs recent 7 days comparison",
+        "ref": "result:exec_5047a90dc071:cmp",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "avg_diff",
+        "kind": "value",
+        "label": "Daily-average difference (+26.5 yuan/day)",
+        "required": false,
+        "state": "missing"
+      },
+      {
+        "id": "avg_rel",
+        "kind": "value",
+        "label": "Daily-average relative change (+86.9%)",
+        "required": false,
+        "state": "missing"
+      },
+      {
+        "id": "total_rel",
+        "kind": "value",
+        "label": "Total relative change (unequal windows)",
+        "required": false,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "（有 1 段内容经核对未保留。）"
+    ],
+    "body": "Per your confirmed window (last 7 days: 2026-02-23 to 2026-03-01, inclusive), here is the comparison against the saved daily result (full 60-day range), amounts in yuan (元):\n\n[[p1]]\n\n（有 1 段内容经核对未保留。）",
+    "meters": {
+      "calls": 3,
+      "metered": 3,
+      "input": 13069,
+      "output": 2925,
+      "peak": 5483,
+      "cache": 256,
+      "review": 1
+    },
+    "seconds": 58.12,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_fcb4a110c58a",
+      "call_211edb0bc50e",
+      "call_db31c162e0d8"
+    ]
+  },
+  "secondary/history-revision-A": {
+    "case": "revision",
+    "arm": "historyA",
+    "request_id": "req_bad886c4369f",
+    "attempt_id": "att_b3cb823f5e0e",
+    "answer_id": "ans_b17b78c4ca4c",
+    "delivery": "unknown",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "answer",
+        "ref": "answer:ans_d8e0bece5af1"
+      }
+    ],
+    "searches": [],
+    "items": [],
+    "notes": [],
+    "body": "The total for the window 2026-02-23 to 2026-03-01, both ends included, is 399 (unit unknown). Reusing the already-saved result, not recomputed. [[p1]]",
+    "meters": {
+      "calls": 2,
+      "metered": 2,
+      "input": 12174,
+      "output": 1199,
+      "peak": 6170,
+      "cache": 5952,
+      "review": 0
+    },
+    "seconds": 28.68,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_2c2ae8cf7d02",
+      "call_587a9febab83"
+    ]
+  },
+  "secondary/history-revision-B": {
+    "case": "revision",
+    "arm": "historyB",
+    "request_id": "req_7f97559fbd1f",
+    "attempt_id": "att_ed970fb936d5",
+    "answer_id": "ans_5282e4a7f003",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "answer",
+        "ref": "answer:ans_d8e0bece5af1"
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "window7",
+        "kind": "value",
+        "label": "7-day window total (2026-02-23 to 2026-03-01, inclusive)",
+        "ref": "result:exec_fd5fbb3caa4a:window7",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "The total for 2026-02-23 through 2026-03-01 (inclusive) is 399 yuan. [[p1]]",
+    "meters": {
+      "calls": 2,
+      "metered": 2,
+      "input": 8354,
+      "output": 514,
+      "peak": 4260,
+      "cache": 256,
+      "review": 0
+    },
+    "seconds": 12.83,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_74174b99b69a",
+      "call_6246f576236f"
+    ]
+  },
+  "secondary/history-short-A": {
+    "case": "short",
+    "arm": "historyA",
+    "request_id": "req_d2b4673dc7d3",
+    "attempt_id": "att_c2de170f9c22",
+    "answer_id": "ans_778a6930834e",
+    "delivery": "unknown",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [],
+    "notes": [],
+    "body": "不客气。如需再算其他窗口、分组或导出文件，随时说一声。",
+    "meters": {
+      "calls": 2,
+      "metered": 2,
+      "input": 10418,
+      "output": 836,
+      "peak": 5973,
+      "cache": 5696,
+      "review": 0
+    },
+    "seconds": 17.93,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_40e2e226e40f",
+      "call_5153d2336707"
+    ]
+  },
+  "secondary/history-short-B": {
+    "case": "short",
+    "arm": "historyB",
+    "request_id": "req_f45110b41955",
+    "attempt_id": "att_120447466c6f",
+    "answer_id": "ans_8026a433e427",
+    "delivery": "none",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [
+      {
+        "id": "total30",
+        "kind": "value",
+        "label": "最近 30 天合计（2026-01-31 至 2026-03-01，含首尾）",
+        "missing": "没有当前可读的登记结果。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- 最近 30 天合计（2026-01-31 至 2026-03-01，含首尾） · 没有当前可读的登记结果。"
+    ],
+    "body": "未完成项：\n- 最近 30 天合计（2026-01-31 至 2026-03-01，含首尾） · 没有当前可读的登记结果。",
+    "meters": {
+      "calls": 2,
+      "metered": 2,
+      "input": 6597,
+      "output": 7306,
+      "peak": 4063,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 138.14,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_e2ae6df07c75",
+      "call_a6c5de16f4f4"
+    ]
+  },
+  "secondary/prefix-drop-A": {
+    "case": "drop",
+    "arm": "7A",
+    "request_id": "req_2e7483ad9ae4",
+    "attempt_id": "att_2c718cc07795",
+    "answer_id": null,
+    "delivery": null,
+    "state": "failed",
+    "stop": "rate_limited",
+    "exec_count": 0,
+    "executions": [],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method"
+      }
+    ],
+    "searches": [
+      {
+        "standard": false,
+        "ids": [
+          "python@1"
+        ]
+      }
+    ],
+    "items": [],
+    "notes": [],
+    "body": "",
+    "meters": {
+      "calls": 1,
+      "metered": 0,
+      "input": 0,
+      "output": 0,
+      "peak": 0,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 0.14,
+    "fixed_calls": 1,
+    "call_ids": [
+      "call_40feb4c5dddd"
+    ]
+  },
+  "secondary/prefix-drop-A-after-throttle": {
+    "case": "drop",
+    "arm": "7A",
+    "request_id": "req_7d661801c7f1",
+    "attempt_id": "att_740c61b14c40",
+    "answer_id": "ans_c7bb2dac43ba",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_9024b7c1e94c",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_9024b7c1e94c:stdout",
+          "result:exec_9024b7c1e94c:orders_clean"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method"
+      },
+      {
+        "name": "inspect",
+        "kind": "file",
+        "ref": "file:method:python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [
+      {
+        "standard": false,
+        "ids": [
+          "python@1"
+        ]
+      }
+    ],
+    "items": [
+      {
+        "id": "orders_clean",
+        "kind": "table",
+        "label": "删除金额为空行后的订单表",
+        "ref": "result:exec_9024b7c1e94c:orders_clean",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已删掉金额为空的行，并登记为结果表 [[p1]]：原表 4 行，保留 3 行（删除 1 行），列结构不变（行键、门店、状态、数量、单价、金额）。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 12334,
+      "output": 401,
+      "peak": 3935,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 14.06,
+    "fixed_calls": 1,
+    "call_ids": [
+      "call_74b2a4900ea3",
+      "call_d6f54322e506",
+      "call_90db9bf959e4",
+      "call_2134be97ccc0"
+    ]
+  },
+  "secondary/prefix-drop-B": {
+    "case": "drop",
+    "arm": "7B",
+    "request_id": "req_3ad618e91257",
+    "attempt_id": "att_d8d4cf107e14",
+    "answer_id": null,
+    "delivery": null,
+    "state": "failed",
+    "stop": "rate_limited",
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_9fcc6994d782",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_9fcc6994d782:stdout",
+          "result:exec_9fcc6994d782:orders_no_null_amount",
+          "result:exec_9fcc6994d782:removed_rows"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method"
+      },
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [
+      {
+        "standard": false,
+        "ids": [
+          "python@1"
+        ]
+      }
+    ],
+    "items": [],
+    "notes": [],
+    "body": "",
+    "meters": {
+      "calls": 3,
+      "metered": 2,
+      "input": 5696,
+      "output": 187,
+      "peak": 3023,
+      "cache": 2368,
+      "review": 0
+    },
+    "seconds": 7.88,
+    "fixed_calls": 1,
+    "call_ids": [
+      "call_fba8266bae80",
+      "call_8d1b61cf3c39",
+      "call_2d404bb972d7"
+    ]
+  },
+  "secondary/prefix-drop-B-after-throttle": {
+    "case": "drop",
+    "arm": "7B",
+    "request_id": "req_d87dbfe92360",
+    "attempt_id": "att_7d8534ad22b2",
+    "answer_id": "ans_4f99beeb91ca",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_ca97fae57f60",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_ca97fae57f60:stdout",
+          "result:exec_ca97fae57f60:orders_non_null_amount",
+          "result:exec_ca97fae57f60:dropped_rows"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [
+      {
+        "standard": false,
+        "ids": [
+          "python@1"
+        ]
+      }
+    ],
+    "items": [
+      {
+        "id": "clean_table",
+        "kind": "table",
+        "label": "金额非空订单表",
+        "ref": "result:exec_ca97fae57f60:orders_non_null_amount",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "dropped",
+        "kind": "value",
+        "label": "删除行数",
+        "required": false,
+        "state": "missing"
+      }
+    ],
+    "notes": [],
+    "body": "已完成：删掉金额为空的 1 行（p2），保留 3 行，列结构不变，行键 4 为被删行。清理后的表见 [[p1]]，可下载 CSV。",
+    "meters": {
+      "calls": 3,
+      "metered": 3,
+      "input": 8099,
+      "output": 442,
+      "peak": 3096,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 16.12,
+    "fixed_calls": 1,
+    "call_ids": [
+      "call_52a0269f9314",
+      "call_3a39e916b4ef",
+      "call_ab81dbcb972f"
+    ]
+  },
+  "secondary/prefix-group-spoken-A": {
+    "case": "group-spoken",
+    "arm": "7A",
+    "request_id": "req_8701624273c9",
+    "attempt_id": "att_a59ae801c3da",
+    "answer_id": "ans_b4e22e02f6e5",
+    "delivery": "none",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_38d33b228855",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_38d33b228855:stdout"
+        ]
+      },
+      {
+        "id": "exec_562b86cafb41",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_562b86cafb41:stdout",
+          "result:exec_562b86cafb41:orders_per_store",
+          "result:exec_562b86cafb41:store_A_orders",
+          "result:exec_562b86cafb41:store_B_orders",
+          "result:exec_562b86cafb41:total_orders"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method"
+      },
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [
+      {
+        "standard": false,
+        "ids": [
+          "python@1"
+        ]
+      }
+    ],
+    "items": [
+      {
+        "id": "orders_per_store",
+        "kind": "table",
+        "label": "各门店订单笔数",
+        "missing": "正式答复未保留该结果。",
+        "required": true,
+        "state": "missing"
+      }
+    ],
+    "notes": [
+      "未完成项：\n- 各门店订单笔数 · 正式答复未保留该结果。"
+    ],
+    "body": "各门店订单笔数如下（按 orders 表 4 行原样计数，未按状态剔除任何行）：\n\n| 门店 | 订单笔数 |\n|---|---|\n| A | 3 |\n| B | 1 |\n\n合计 4 笔，与源表行数一致。口径说明：门店 A 的 3 笔中含 1 笔「已取消」订单（行键 2），门店 B 的 1 笔金额为空（行键 4）；如需只统计有效订单（如剔除已取消），口径不同，可另行统计。\n\n未完成项：\n- 各门店订单笔数 · 正式答复未保留该结果。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 15761,
+      "output": 1068,
+      "peak": 4074,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 27.16,
+    "fixed_calls": 1,
+    "call_ids": [
+      "call_ca382d6935c8",
+      "call_c1038fa32ef5",
+      "call_4d9668c2a774",
+      "call_24dab18b6d2f",
+      "call_d4f631c5a5b4"
+    ]
+  },
+  "secondary/prefix-group-spoken-B": {
+    "case": "group-spoken",
+    "arm": "7B",
+    "request_id": "req_e38f0cd63ae8",
+    "attempt_id": "att_0747045a0258",
+    "answer_id": "ans_f224259b0bbb",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_548f2655b0d9",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_548f2655b0d9:stdout"
+        ]
+      },
+      {
+        "id": "exec_0fe9295319e6",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_0fe9295319e6:stdout",
+          "result:exec_0fe9295319e6:store_order_counts"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [
+      {
+        "standard": false,
+        "ids": [
+          "python@1"
+        ]
+      }
+    ],
+    "items": [
+      {
+        "id": "store_counts",
+        "kind": "table",
+        "label": "每家门店订单笔数",
+        "ref": "result:exec_0fe9295319e6:store_order_counts",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "每家门店的订单笔数如下（按 orders 全部 4 行统计，按「门店」分组计数，合计 4 笔与源表行数一致）：\n\n| 门店 | 订单笔数 |\n|---|---|\n| A | 3 |\n| B | 1 |\n\n结果见 [[p1]]。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11014,
+      "output": 543,
+      "peak": 3308,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 15.53,
+    "fixed_calls": 1,
+    "call_ids": [
+      "call_4a1dcf8633da",
+      "call_510da8a99bf7",
+      "call_86a0576e514f",
+      "call_c837df7848d5"
+    ]
+  },
+  "secondary/prefix-slope-A": {
+    "case": "slope",
+    "arm": "7A",
+    "request_id": "req_800822620b3e",
+    "attempt_id": "att_5c16a4c0cd46",
+    "answer_id": "ans_29c95c4f8739",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_f777612914b5",
+        "method": "python",
+        "status": "failed",
+        "products": [
+          "result:exec_f777612914b5:stdout"
+        ]
+      },
+      {
+        "id": "exec_d16a7cf2c30d",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_d16a7cf2c30d:stdout",
+          "result:exec_d16a7cf2c30d:ols_slope",
+          "result:exec_d16a7cf2c30d:ols_fit"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method"
+      },
+      {
+        "name": "inspect",
+        "kind": "method"
+      },
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "python@1"
+      },
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [
+      {
+        "standard": false,
+        "ids": [
+          "python@1"
+        ]
+      },
+      {
+        "standard": true,
+        "ids": [
+          "describe.numeric@1",
+          "compare.periods@1",
+          "diagnose.types@1",
+          "convert.types@1",
+          "clean.missing@1"
+        ]
+      }
+    ],
+    "items": [
+      {
+        "id": "slope",
+        "kind": "value",
+        "label": "日收入最小二乘斜率（2 元/天）",
+        "ref": "result:exec_d16a7cf2c30d:ols_slope",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "fit",
+        "kind": "table",
+        "label": "最小二乘拟合与残差表",
+        "ref": "result:exec_d16a7cf2c30d:ols_fit",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "## 结果\n\n**最小二乘估计的日收入趋势斜率为 2 元/天** [[p1]]：收入按每天 +2 元线性增长，回归式为 收入 = 10 + 2×天数（天数自 2026-02-01 起算）。\n\n拟合明细 [[p2]]：三点 (10, 12, 14) 恰好完全落在拟合直线上，残差全为 0（此数据下为精确拟合，非近似）。\n\n| 日期 | x（天数） | 实际收入（元） | 拟合收入（元） | 残差（元） |\n|---|---|---|---|---|\n| 2026-02-01 | 0 | 10 | 10.0 | 0.0 |\n| 2026-02-02 | 1 | 12 | 12.0 | 0.0 |\n| 2026-02-03 | 2 | 14 | 14.0 | 0.0 |\n\n**口径与限制**：x 取自起始日期的连续天数，y 取收入列（元）；仅 3 天数据，斜率为精确拟合值，不能据此判断长期趋势稳定性。",
+    "meters": {
+      "calls": 6,
+      "metered": 6,
+      "input": 24779,
+      "output": 1853,
+      "peak": 5947,
+      "cache": 5504,
+      "review": 1
+    },
+    "seconds": 39.97,
+    "fixed_calls": 1,
+    "call_ids": [
+      "call_ae810f7f80d1",
+      "call_488183123ca1",
+      "call_55ddcd73ebbe",
+      "call_9be5b952fb02",
+      "call_c46b59b77446",
+      "call_3ca5a5779a50"
+    ]
+  },
+  "secondary/prefix-slope-B": {
+    "case": "slope",
+    "arm": "7B",
+    "request_id": "req_80b278557043",
+    "attempt_id": "att_ad570248be41",
+    "answer_id": "ans_60b7434e671b",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 3,
+    "executions": [
+      {
+        "id": "exec_04d47cefaf76",
+        "method": "python",
+        "status": "failed",
+        "products": [
+          "result:exec_04d47cefaf76:stdout"
+        ]
+      },
+      {
+        "id": "exec_8a07719f3178",
+        "method": "python",
+        "status": "failed",
+        "products": [
+          "result:exec_8a07719f3178:stdout"
+        ]
+      },
+      {
+        "id": "exec_6fe7d6921569",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_6fe7d6921569:stdout",
+          "result:exec_6fe7d6921569:ols_fit",
+          "result:exec_6fe7d6921569:slope",
+          "result:exec_6fe7d6921569:intercept",
+          "result:exec_6fe7d6921569:r2",
+          "result:exec_6fe7d6921569:ols_chart"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method"
+      },
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "file",
+        "ref": "file:method:python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [
+      {
+        "standard": false,
+        "ids": [
+          "python@1"
+        ]
+      }
+    ],
+    "items": [
+      {
+        "id": "slope",
+        "kind": "value",
+        "label": "日收入趋势斜率（OLS，+2.0 元/天）",
+        "ref": "result:exec_6fe7d6921569:slope",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "fit_table",
+        "kind": "table",
+        "label": "最小二乘拟合明细",
+        "ref": "result:exec_6fe7d6921569:ols_fit",
+        "required": false,
+        "state": "delivered"
+      },
+      {
+        "block": "b2",
+        "id": "trend_chart",
+        "kind": "chart",
+        "label": "日收入与 OLS 拟合趋势",
+        "ref": "result:exec_6fe7d6921569:ols_chart",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "最小二乘估计结果：**日收入趋势斜率为 +2.0 元/天** [[p2]]。口径：对 source:trend:v1 的 3 个日观测（2026-02-01 至 2026-02-03），x 取自 2026-02-01 起的连续天数，y 为收入（元），按 slope = Sxy/Sxx 估计；拟合直线为 收入 ≈ 2.0 × 日序 + 10.0（截距 [[p3]]）。三点（10、12、14）恰好严格共线，残差全为 0，R² = 1.0 [[p4]]——斜率对这 3 天数据是精确拟合，但样本仅 3 天，外推需谨慎。\n\n实际观测与拟合趋势见图 [[p5]]，图中三点完全落在拟合线上，属数据本身共线的实测结果；拟合明细表 [[p1]]：\n\n| 日期 | x_日序 | 收入_元 | 拟合_元 | 残差_元 |\n|---|---|---|---|---|\n| 2026-02-01 | 0 | 10.0 | 10.0 | 0.0 |\n| 2026-02-02 | 1 | 12.0 | 12.0 | 0.0 |\n| 2026-02-03 | 2 | 14.0 | 14.0 | 0.0 |",
+    "meters": {
+      "calls": 7,
+      "metered": 7,
+      "input": 32668,
+      "output": 7719,
+      "peak": 6812,
+      "cache": 10240,
+      "review": 1
+    },
+    "seconds": 139.77,
+    "fixed_calls": 1,
+    "call_ids": [
+      "call_dd64c78785a2",
+      "call_3f60721ec55a",
+      "call_6c4b6c5d420f",
+      "call_2b5b609ecb0f",
+      "call_75f0540e90c4",
+      "call_0048ee3a2705",
+      "call_f02a550c51d6"
+    ]
+  },
+  "secondary/python-concept-B": {
+    "case": "concept",
+    "arm": "7B",
+    "request_id": "req_367b9f8b8cd3",
+    "attempt_id": "att_83af1fb1a97b",
+    "answer_id": "ans_038b313ca6f2",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "explanation",
+        "kind": "text",
+        "label": "分组计数概念解释",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "分组计数是数据分析里最基础的操作之一，指**按一个或多个字段把数据行划分成若干组，再统计每一组有多少行（或多少个非空值）**。\n\n**结构上分两步：**\n1. **分组**：选定分组键（一个或多个字段），所有分组键取值相同的行归为一组。例如按\"城市\"分组，北京的所有订单是一组，上海的是另一组。\n2. **计数**：对每组数出条数，输出通常是\"分组键 + 计数\"两列的形式。\n\n**举例**：订单表按\"城市\"分组计数，结果可能是：北京 320、上海 287、广州 195……一行就是一个城市及其订单数。\n\n**需要注意的口径差异：**\n- **数所有行**（类似 COUNT(\\*)）与**数某列非空值**（类似 COUNT(列)）结果可能不同：若该列有缺失值，后者会小于前者。做分析时要明确用哪种。\n- **分组键可以有多个**：如按\"城市 + 月份\"分组，结果行数等于这些字段组合的唯一值数量，粒度更细。\n- **排序**：计数结果通常按计数降序排列更易读，也可按分组键排序。\n\n在本机工具里，这类操作对应 `aggregate.groups@1`（基础分组聚合）方法：按实际分组键计算行数、非空数、唯一值数及数值聚合，其中\"行数、非空数\"部分就是分组计数。如果你有具体表想按某字段分组计数，告诉我表名和字段即可执行。",
+    "meters": {
+      "calls": 2,
+      "metered": 2,
+      "input": 3658,
+      "output": 4449,
+      "peak": 2431,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 84.48,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_f3934c5ea42a",
+      "call_95704d9ed76c"
+    ]
+  },
+  "secondary/python-filter-group-B": {
+    "case": "filter-group",
+    "arm": "7B",
+    "request_id": "req_252bec1644c7",
+    "attempt_id": "att_a9022e79c267",
+    "answer_id": "ans_e74c153f80e4",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_cb98149b4c29",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_cb98149b4c29:stdout"
+        ]
+      },
+      {
+        "id": "exec_a461d320e197",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_a461d320e197:stdout",
+          "result:exec_a461d320e197:valid_order_counts_by_store"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "store_counts",
+        "kind": "table",
+        "label": "各门店剔除已取消后的有效笔数",
+        "ref": "result:exec_a461d320e197:valid_order_counts_by_store",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "剔除状态为“已取消”的订单后，各门店有效订单笔数如下：\n\n| 门店 | 有效笔数 |\n|---|---|\n| A | 2 |\n| B | 1 |\n\n口径：按 `source:orders:v1` 全部 4 行统计，剔除“已取消”状态（剔除 1 行），按“状态 ≠ 已取消”分组计数，结果见 [[p1]]。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 14179,
+      "output": 1044,
+      "peak": 3433,
+      "cache": 192,
+      "review": 1
+    },
+    "seconds": 26.99,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_fb2375f87ade",
+      "call_645b965baf85",
+      "call_6ad0c5761ff0",
+      "call_c82cca698cd6",
+      "call_d056ba2ba78e"
+    ]
+  },
+  "secondary/python-product-B": {
+    "case": "product",
+    "arm": "7B",
+    "request_id": "req_95df3e6de9c3",
+    "attempt_id": "att_28c69c64a4c0",
+    "answer_id": "ans_1bcbbe55607b",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_c3d40298befb",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_c3d40298befb:stdout",
+          "result:exec_c3d40298befb:orders_with_calc"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "calc_table",
+        "kind": "table",
+        "label": "含计算金额的订单表",
+        "ref": "result:exec_c3d40298befb:orders_with_calc",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已完成：在 orders 表上按「数量 × 单价」新增了「计算金额」列，原「金额」列原样保留，见 [[p1]]。\n\n|行键|门店|状态|数量|单价|金额|计算金额|\n|---|---|---|---|---|---|---|\n|1|A|已付款|2|5|10.0|10|\n|2|A|已取消|1|9|9.0|9|\n|3|A|已付款|3|4|12.0|12|\n|4|B|已付款|1|7|（缺失）|7|\n\n实际依据：4 行全部按原值计算；行键 4 的原「金额」为空值，未做填补，其「计算金额」= 1×7 = 7。前 3 行计算金额与原金额一致，行键 2 为已取消订单，仅列示未剔除。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 11246,
+      "output": 735,
+      "peak": 3208,
+      "cache": 256,
+      "review": 1
+    },
+    "seconds": 17.68,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_4c8d1f792c95",
+      "call_5840bd532e8c",
+      "call_b056a28a8583",
+      "call_585f45a3b6ab"
+    ]
+  },
+  "secondary/python-slope-B": {
+    "case": "slope",
+    "arm": "7B",
+    "request_id": "req_630a63dcd6d7",
+    "attempt_id": "att_9f4b975ea455",
+    "answer_id": "ans_b7f33f6d1996",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 2,
+    "executions": [
+      {
+        "id": "exec_50c7dc9db2d2",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_50c7dc9db2d2:stdout"
+        ]
+      },
+      {
+        "id": "exec_f320058e7d92",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_f320058e7d92:stdout",
+          "result:exec_f320058e7d92:slope",
+          "result:exec_f320058e7d92:intercept"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "series",
+            "ref": "source:trend:v1"
+          }
+        ]
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "series",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "slope",
+        "kind": "value",
+        "label": "日收入趋势斜率（元/天）",
+        "ref": "result:exec_f320058e7d92:slope",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "intercept",
+        "kind": "value",
+        "label": "拟合截距（元，02-01 基准）",
+        "ref": "result:exec_f320058e7d92:intercept",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "最小二乘拟合完成，结果如下：\n\n**日收入趋势斜率 ≈ 2 元/天** [[p1]]\n\n口径与依据：\n- 来源 source:trend:v1，3 行：2026-02-01 至 2026-02-03，收入 10、12、14（列名「收入（元）」，故斜率单位为元/天）。\n- x 取等间隔日序（02-01=0），最小二乘一次拟合：斜率计算值为 1.9999999999999991，即 2（浮点误差）；截距 ≈ 10 元（02-01 基准）[[p2]]，拟合直线为 收入 ≈ 10 + 2×日序。\n- 三点完全共线（每天恰好增加 2 元），拟合残差为 0，斜率无抽样不确定度；但仅 3 天样本，该斜率只描述这三天的线性走势，不宜外推长期趋势。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 16703,
+      "output": 1816,
+      "peak": 4474,
+      "cache": 0,
+      "review": 1
+    },
+    "seconds": 41.08,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_7a29512c7095",
+      "call_2e03696dcc4c",
+      "call_83ae845083c3",
+      "call_8ff579d06f0c",
+      "call_959ec10d6014"
+    ]
+  },
+  "secondary/zero-natural-drop-B": {
+    "case": "drop",
+    "arm": "7B",
+    "request_id": "req_2a8b3552899d",
+    "attempt_id": "att_c822c8d44bd4",
+    "answer_id": "ans_2a17def75cc6",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_7267d7349b31",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_7267d7349b31:stdout",
+          "result:exec_7267d7349b31:orders_no_null_amt"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "cleaned",
+        "kind": "table",
+        "label": "orders 去除金额为空行（3 行）",
+        "ref": "result:exec_7267d7349b31:orders_no_null_amt",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "已删除金额为空的行。原表 4 行，去掉行键=4（金额为空）的 1 行，保留 3 行，其余列原值不变：[[p1]]",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 12504,
+      "output": 1190,
+      "peak": 3997,
+      "cache": 256,
+      "review": 1
+    },
+    "seconds": 25.52,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_aab97360be05",
+      "call_ffc0faef666e",
+      "call_575d75e6ab1a",
+      "call_f6760f99ed91"
+    ]
+  },
+  "secondary/zero-natural-group-spoken-B": {
+    "case": "group-spoken",
+    "arm": "7B",
+    "request_id": "req_7fa8e7244105",
+    "attempt_id": "att_736e7bf0fc73",
+    "answer_id": "ans_5467fcf50277",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_f918fe74198c",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_f918fe74198c:grouped",
+          "result:exec_f918fe74198c:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:orders:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "aggregate.groups@1"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "orders",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "store_order_counts",
+        "kind": "table",
+        "label": "各门店订单笔数",
+        "ref": "result:exec_f918fe74198c:grouped",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "count_scope_note",
+        "kind": "summary",
+        "label": "计数口径说明（含已取消）",
+        "ref": "result:exec_f918fe74198c:grouped_effects",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "每家门店的订单笔数如下（按来源 4 行逐行计数，未按状态过滤）：\n\n| 门店 | 订单笔数 |\n|---|---|\n| A | 3 |\n| B | 1 |\n\n口径说明：订单笔数＝该门店在表中的行数，包含行键 2 的「已取消」订单和行键 4 金额缺失的订单。若需剔除已取消订单，A 为 2 笔、B 为 1 笔，需要的话我可以按该口径重算。结果表见 [[p1]]，执行记录见 [[p2]]。",
+    "meters": {
+      "calls": 5,
+      "metered": 5,
+      "input": 14819,
+      "output": 1244,
+      "peak": 3613,
+      "cache": 3200,
+      "review": 1
+    },
+    "seconds": 35.09,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_8bab8f2662f5",
+      "call_2b8600a8585f",
+      "call_6ab7d782f82b",
+      "call_7e28dc95b2fc",
+      "call_d80426ef192a"
+    ]
+  },
+  "secondary/zero-natural-slope-B": {
+    "case": "slope",
+    "arm": "7B",
+    "request_id": "req_d4763913f054",
+    "attempt_id": "att_d0f10b8f3b13",
+    "answer_id": "ans_f7df6faa22c5",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_a0f754fba29a",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_a0f754fba29a:stdout",
+          "result:exec_a0f754fba29a:slope",
+          "result:exec_a0f754fba29a:intercept",
+          "result:exec_a0f754fba29a:fit"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "source",
+        "ref": "source:trend:v1"
+      },
+      {
+        "name": "inspect",
+        "kind": "method",
+        "ref": "python@1"
+      },
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "trend",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "id": "slope",
+        "kind": "value",
+        "label": "日收入趋势最小二乘斜率（2 元/天）",
+        "ref": "result:exec_a0f754fba29a:slope",
+        "required": true,
+        "state": "delivered"
+      },
+      {
+        "id": "fit_table",
+        "kind": "table",
+        "label": "日收入最小二乘拟合表",
+        "ref": "result:exec_a0f754fba29a:fit",
+        "required": false,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "最小二乘估计的日收入趋势斜率为 **2 元/天** [[p1]]。\n\n口径与过程：\n- 数据：2026-02-01 至 2026-02-03 共 3 天，收入分别为 10、12、14 元；横轴取从 0 起的天序号。\n- 计算得斜率 β̂ = Σ(xᵢ−x̄)(yᵢ−ȳ) / Σ(xᵢ−x̄)² = 2.0，截距 α̂ = 10.0 元（第 0 天拟合值）[[p2]]。\n- 拟合值与实际值完全一致（残差为 0），说明这 3 天收入严格线性递增 [[p3]]。\n\n由于样本仅 3 天且无残差波动，该斜率描述的是这 3 天窗口内的线性趋势，不宜外推到更长时期。",
+    "meters": {
+      "calls": 4,
+      "metered": 4,
+      "input": 13182,
+      "output": 1142,
+      "peak": 4425,
+      "cache": 2368,
+      "review": 1
+    },
+    "seconds": 22.41,
+    "fixed_calls": 0,
+    "call_ids": [
+      "call_bf978054cf9d",
+      "call_3a9aa658183d",
+      "call_7f81b654bb90",
+      "call_0173abf7ad86"
+    ]
+  },
+  "replay-v2/concept": {
+    "case": "concept",
+    "arm": "A",
+    "request_id": "req_e6cf785b65be",
+    "attempt_id": "att_22f6c068b253",
+    "answer_id": "ans_8545ae844af0",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "item1",
+        "kind": "text",
+        "label": "text",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "分组计数按键统计各组记录数。",
+    "meters": {
+      "calls": 0,
+      "metered": 0,
+      "input": 0,
+      "output": 0,
+      "peak": 0,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 0,
+    "fixed_calls": 1,
+    "call_ids": []
+  },
+  "replay-v2/group": {
+    "case": "group",
+    "arm": "A",
+    "request_id": "req_81d851442aa0",
+    "attempt_id": "att_22233b885609",
+    "answer_id": "ans_88f6cc010fb8",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_5c252798a5a9",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_5c252798a5a9:grouped",
+          "result:exec_5c252798a5a9:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "table",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "item1",
+        "kind": "text",
+        "label": "text",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "A 为 3 笔，B 为 1 笔。[[p1]]",
+    "meters": {
+      "calls": 0,
+      "metered": 0,
+      "input": 0,
+      "output": 0,
+      "peak": 0,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 0,
+    "fixed_calls": 3,
+    "call_ids": []
+  },
+  "replay-v2/group-spoken": {
+    "case": "group-spoken",
+    "arm": "A",
+    "request_id": "req_b5785920aa5b",
+    "attempt_id": "att_1ba49da7f3b6",
+    "answer_id": "ans_1cb49ed05eb6",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_14799aa2483e",
+        "method": "aggregate.groups@1",
+        "status": "completed",
+        "products": [
+          "result:exec_14799aa2483e:grouped",
+          "result:exec_14799aa2483e:grouped_effects"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "inspect",
+        "kind": "method"
+      },
+      {
+        "name": "run_analysis",
+        "method": "aggregate.groups@1",
+        "mode": "method",
+        "inputs": [
+          {
+            "name": "table",
+            "ref": "source:orders:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [
+      {
+        "standard": false,
+        "ids": [
+          "python@1"
+        ]
+      }
+    ],
+    "items": [
+      {
+        "block": "b1",
+        "id": "item1",
+        "kind": "text",
+        "label": "text",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "A 为 3 笔，B 为 1 笔。[[p1]]",
+    "meters": {
+      "calls": 0,
+      "metered": 0,
+      "input": 0,
+      "output": 0,
+      "peak": 0,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 0,
+    "fixed_calls": 4,
+    "call_ids": []
+  },
+  "replay-v2/omitted-required": {
+    "case": "omitted-required",
+    "arm": "A",
+    "request_id": "req_e903e30e7491",
+    "attempt_id": "att_7b11c3ad343f",
+    "answer_id": "ans_63410247c85a",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 0,
+    "executions": [],
+    "tools": [],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "item1",
+        "kind": "text",
+        "label": "text",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "可以按日展示收入。",
+    "meters": {
+      "calls": 0,
+      "metered": 0,
+      "input": 0,
+      "output": 0,
+      "peak": 0,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 0,
+    "fixed_calls": 1,
+    "call_ids": []
+  },
+  "replay-v2/slope": {
+    "case": "slope",
+    "arm": "A",
+    "request_id": "req_e16222ebccec",
+    "attempt_id": "att_5de0f32e3c05",
+    "answer_id": "ans_c5803315f6c3",
+    "delivery": "full",
+    "state": "committed",
+    "stop": null,
+    "exec_count": 1,
+    "executions": [
+      {
+        "id": "exec_f38fce609b4c",
+        "method": "python",
+        "status": "completed",
+        "products": [
+          "result:exec_f38fce609b4c:stdout",
+          "result:exec_f38fce609b4c:slope"
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "run_analysis",
+        "mode": "python",
+        "inputs": [
+          {
+            "name": "table",
+            "ref": "source:trend:v1"
+          }
+        ]
+      }
+    ],
+    "searches": [],
+    "items": [
+      {
+        "block": "b1",
+        "id": "item1",
+        "kind": "text",
+        "label": "text",
+        "required": true,
+        "state": "delivered"
+      }
+    ],
+    "notes": [],
+    "body": "日收入斜率为 2 元／天。[[p1]]",
+    "meters": {
+      "calls": 0,
+      "metered": 0,
+      "input": 0,
+      "output": 0,
+      "peak": 0,
+      "cache": 0,
+      "review": 0
+    },
+    "seconds": 0,
+    "fixed_calls": 3,
+    "call_ids": []
+  }
+}

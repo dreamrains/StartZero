@@ -16,6 +16,7 @@ from test_v02_review import call, compute, review, upload
 
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
+from data_kratos.context.api import prompt_sections
 from data_kratos.contracts.codec import encode
 from data_kratos.llm import _config, _http
 from data_kratos.llm.api import PRESET, HttpTransport, ScriptedTransport
@@ -217,6 +218,18 @@ def test_r21_production_http_dispatch(app, monkeypatch, purpose, timing):
         saved = json.loads(get_artifact(app.store, record["request_sha"]))
         assert saved["messages"] == sent["messages"]
         assert record["wire"]["body_sha256"] == sha256(raw).hexdigest()
+        segments = record["wire"]["segments"]
+        system, *messages = sent["messages"]
+        assert segments["context"]["sha256"] == sha256(encode(messages)).hexdigest()
+        if purpose == "review":
+            assert segments["review_rules"]["sha256"] == sha256(system["content"].encode()).hexdigest()
+            assert all(segments[key] is None for key in ("tools", "main_prompt", "handoff"))
+        else:
+            main, handoff_section, version = prompt_sections(system["content"])
+            assert segments["main_prompt"]["sha256"] == sha256(main.encode()).hexdigest()
+            assert segments["handoff"] == {"version": version, "sha256": sha256(handoff_section.encode()).hexdigest()}
+            assert segments["tools"]["sha256"] == sha256(encode(sent["tools"])).hexdigest()
+            assert segments["review_rules"] is None
         assert sent["reasoning_effort"] == ("max" if purpose == "analysis" else "low")
         assert (value.encode() in raw) == (timing in ("writing_revoke", "sent_revoke", "sent_drop")), timeline
         if timing == "sent_drop":

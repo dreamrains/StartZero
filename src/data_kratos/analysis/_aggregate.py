@@ -18,7 +18,7 @@ OPERATIONS = ("SIZE", "COUNT", "NUNIQUE", *NUMERIC)
 
 def validate(args, frames):
     name, frame = single_table(args, frames, {"group_by", "aggregations", "order_by", "limit"})
-    keys = column_ids(args.get("group_by"), frame, ["args", "group_by"])
+    keys = [] if args.get("group_by") == [] else column_ids(args.get("group_by"), frame, ["args", "group_by"])
     specs = args.get("aggregations")
     if not isinstance(specs, list) or not specs:
         raise Invalid("须声明至少一个聚合", ["args", "aggregations"])
@@ -99,7 +99,7 @@ def aggregate(args, frame, adopted):
     keys, specs = args["group_by"], args["aggregations"]
     wanted = set(keys) | {spec["column"] for spec in specs if "column" in spec}
     columns = {col: _types.normalized_values(frame[col]) for col in wanted}
-    buckets = {}
+    buckets = {} if keys else {(): list(range(len(frame)))}
     for position, key in enumerate(zip(*(columns[col] for col in keys), strict=True)):
         identity = tuple(_identity(value) for value in key)
         buckets.setdefault(identity, []).append(position)

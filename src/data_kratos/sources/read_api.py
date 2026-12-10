@@ -8,17 +8,19 @@ from pathlib import Path
 import pandas as pd
 
 from data_kratos.contracts.errors import Corrupt, Denied, Invalid, Missing, Unavailable
+from data_kratos.contracts.codec import TABLE_JSON_FORMAT, encode
 from data_kratos.contracts.file_refs import file_ref, logical_path
 from data_kratos.contracts.ids import parse_ref, source_ref
 from data_kratos.sources import _xlsx
 from data_kratos.sources._table import (check_preview_limit, column_summary, declared_encoding, load_table,
                                         parse_table, rows_as_json)
-from data_kratos.storage.api import (get_artifact, get_artifact_text, list_personal_files, list_session_sources, read_file_version,
+from data_kratos.storage.api import (exact_source_binding, get_artifact, get_artifact_text, list_personal_files, list_session_sources, read_file_version,
                                      read_pointer, read_source, read_source_authorization, read_source_description,
                                      read_source_import, read_source_version)
 
 __all__ = ["SourceView", "resolve_source", "check_read_access", "read_version", "inspect_version", "current_version",
-           "detail", "list_sources", "personal_files", "preview_file_version", "read_source_file", "upload_source_id"]
+           "detail", "list_sources", "personal_files", "preview_file_version", "read_source_file", "upload_source_id",
+           "reproduction_source"]
 
 
 @dataclass
@@ -39,6 +41,7 @@ class SourceView:
     file_version_id: str | None = None
     worksheet: str | None = None
     table_info: dict | None = None
+    format: str | None = None
 
     @property
     def ref(self) -> str:
@@ -48,7 +51,7 @@ class SourceView:
         return {"ref": self.ref, "name": self.name, "version": self.version, "filename": self.filename,
                 "row_count": self.row_count, "columns": [column["name"] for column in self.columns],
                 "sha256": self.sha256, "file_id": self.file_id, "file_version_id": self.file_version_id,
-                "worksheet": self.worksheet, "table_info": self.table_info or {}}
+                "worksheet": self.worksheet, "table_info": self.table_info or {}, "format": self.format}
 
 
 def _split(ref: str) -> tuple[str, int | None]:
@@ -113,14 +116,16 @@ def _read_version(store, session_id: str, ref: str, load, *, adopted: dict | Non
     return SourceView(record["source_id"], record["session_id"], record["name"], record["version"],
                       record["filename"], record["sha256"], record["row_count"], record["columns"],
                       description, frame, record["file_id"],
-                      record["file_version_id"], record["worksheet"], record["table_info"])
+                      record["file_version_id"], record["worksheet"], record["table_info"], record["format"])
 
 
 def _full_input(data: bytes, record: dict) -> pd.DataFrame:
     return load_table(data, record["filename"], record["worksheet"], record["parser"])
 
 
-def _preview_input(data: bytes, record: dict) -> pd.DataFrame:
+def _preview_input(data: bytes, record: dict) -> pd.DataFrame | None:
+    if record["format"] == "sqlite":
+        return None
     return _preview_table(data, record, record["worksheet"])[0]
 
 
@@ -142,6 +147,8 @@ def upload_source_id(store, session_id: str, ticket_id: str) -> str:
 
 def read_source_file(store, session_id: str, source_id: str, *, text: bool = False) -> tuple[dict, bytes | tuple[str, int]]:
     record = check_read_access(store, session_id, source_id)
+    if record["format"] == "sqlite":
+        raise Invalid("SQLite 数据库为二进制，请先执行只读查询", ["ref"])
     if Path(record["filename"]).suffix.lower() == ".xlsx":
         raise Invalid("Excel 原件为二进制，请使用工作表预览或合法下载", ["ref"])
     logical_path(record["filename"], "ref")
@@ -158,11 +165,34 @@ def read_source_file(store, session_id: str, source_id: str, *, text: bool = Fal
     return record, data
 
 
+def reproduction_source(store, session_id: str, source_id: str) -> tuple[dict, bytes, str, str]:
+    """Return the exact authorized original, or the selected sheet rather than a whole workbook."""
+    record = read_source(store, source_id)
+    if record is None:
+        raise Unavailable(f"来源版不存在：{source_id}")
+    _require_read_access(store, record["session_id"], record)
+    binding = record if record["session_id"] == session_id else exact_source_binding(store, session_id, record)
+    if binding is None:
+        raise Denied("other_session", "当前会话未引入该精确来源版")
+    if record["format"] != "xlsx":
+        _, data = read_source_file(store, session_id, binding["source_id"])
+        representation = "original"
+    else:
+        view = read_version(store, session_id, source_ref(binding["name"], binding["version"]))
+        data = encode({"format": TABLE_JSON_FORMAT, "columns": list(view.frame.columns),
+                       "rows": rows_as_json(view.frame), "worksheet": view.worksheet})
+        check_read_access(store, session_id, binding["source_id"])
+        representation = "worksheet"
+    return record, data, representation, binding["source_id"]
+
+
 def detail(view: SourceView, limit: int | None = None, offset: int = 0) -> dict:
     """来源详情，以及选定位置的真实预览行。"""
     if type(offset) is not int or offset < 0:
         raise Invalid("offset 须为非负整数", ["offset"])
     payload = {**view.brief(), "dtypes": view.columns, "description": view.description}
+    if view.format == "sqlite":
+        return {**payload, "note": "SQLite 数据库，执行查询后可查看快照", "rows": [], "returned": 0}
     if Path(view.filename).suffix.lower() != ".xlsx":
         payload["file_ref"] = file_ref("source", view.source_id)
     if view.row_count == 0:
@@ -192,11 +222,11 @@ def list_sources(store, session_id: str) -> list[dict]:
     items = []
     for record in list_session_sources(store, session_id):
         readable = read_source_authorization(store, record["source_id"]) is None
-        items.append({"ref": source_ref(record["name"], record["version"]), "name": record["name"],
+        items.append({"ref": source_ref(record["name"], record["version"]), "source_id": record["source_id"], "name": record["name"],
                       "version": record["version"], "filename": record["filename"],
                       "row_count": record["row_count"],
                       "columns": [column["name"] for column in record["columns"]],
-                      "readable": readable, "file_id": record["file_id"],
+                      "readable": readable, "format": record["format"], "file_id": record["file_id"],
                       "file_version_id": record["file_version_id"], "worksheet": record["worksheet"]})
     return items
 
@@ -227,6 +257,12 @@ def preview_file_version(store, file_id: str, file_version_id: str, worksheet: s
                          limit: int = 10) -> dict:
     size = check_preview_limit(limit)
     version = _readable_file_version(store, file_id, file_version_id)
+    if version["format"] == "sqlite":
+        get_artifact(store, version["sha256"])
+        _readable_file_version(store, file_id, file_version_id)
+        return {"file_id": file_id, "file_version_id": file_version_id, "sha256": version["sha256"],
+                "worksheet": None, "table_info": {}, "columns": [], "rows": [], "row_count": 0,
+                "returned": 0, "note": "将数据库引入会话后执行只读查询"}
     sheets = version["worksheets"]
     if worksheet is None and len(sheets) == 1:
         worksheet = sheets[0]

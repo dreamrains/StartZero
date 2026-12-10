@@ -6,7 +6,7 @@ import json
 from hashlib import sha256
 
 from data_kratos.contracts.errors import Conflict, Invalid
-from data_kratos.storage import _artifacts, _engine
+from data_kratos.storage import _artifacts, _branches, _engine
 from data_kratos.storage._engine import Store
 
 _JSON = ("blocks", "notes", "products", "review")
@@ -29,7 +29,7 @@ def commit_answer(store: Store, answer: dict, expected_state: str) -> str:
         if attempt is None or attempt["state"] != expected_state:
             return "changed"
         for source_id in answer["source_ids"]:
-            if conn.execute("SELECT 1 FROM source_authorization WHERE source_id = ?", [source_id]).fetchone():
+            if conn.execute("SELECT 1 FROM effective_source_revocations WHERE source_id = ?", [source_id]).fetchone():
                 return "changed"
         conn.execute(
             "INSERT INTO answers(answer_id, request_id, attempt_id, session_id, status, delivery, blocks, notes,"
@@ -48,15 +48,20 @@ def commit_answer(store: Store, answer: dict, expected_state: str) -> str:
     return "applied"
 
 
-def list_session_answers(store: Store, session_id: str, limit: int = 5) -> list[dict]:
+def list_session_answers(store: Store, session_id: str, limit: int = 5, *, inherited: bool = False) -> list[dict]:
     """会话内最近的正式答复及其原问，供续问按身份定位；``asked_at`` 是请求提出的时刻，供界面排列回合。"""
+    if inherited:
+        scope = "a.answer_id IN (SELECT answer_id FROM branch_answers WHERE session_id = ?)"
+        order, args = "r.rowid", [session_id, limit]
+    else:
+        scope = _branches.ANSWER_SCOPE
+        order, args = "a.rowid DESC", [session_id, session_id, limit]
     with store._read() as conn:
         rows = conn.execute(
-            "SELECT a.answer_id, a.request_id, a.status, a.delivery, a.created_at, r.created_at AS asked_at,"
+            "SELECT a.answer_id, a.request_id, a.attempt_id, a.session_id, a.status, a.delivery, a.created_at, r.created_at AS asked_at,"
             " json_extract(r.payload, '$.question') AS question"
             " FROM answers a JOIN requests r ON r.request_id = a.request_id"
-            " WHERE a.session_id = ? ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?",
-            [session_id, limit]).fetchall()
+            f" WHERE {scope} ORDER BY {order} LIMIT ?", args).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -70,6 +75,18 @@ def read_request_answer(store: Store, request_id: str) -> dict | None:
     with store._read() as conn:
         row = conn.execute("SELECT * FROM answers WHERE request_id = ?", [request_id]).fetchone()
     return _answer(row) if row else None
+
+
+def answers_using_results(store: Store, session_id: str, refs: set[str]) -> list[dict]:
+    if not refs:
+        return []
+    with store._read() as conn:
+        rows = conn.execute(
+            f"SELECT a.* FROM answers a WHERE {_branches.ANSWER_SCOPE} AND EXISTS ("
+            " SELECT 1 FROM json_each(a.products) p WHERE p.value IN (SELECT value FROM json_each(?)))"
+            " ORDER BY a.created_at DESC, a.rowid DESC",
+            [session_id, session_id, _engine.canonical(sorted(refs))]).fetchall()
+    return [_answer(row) for row in rows]
 
 
 def record_legacy_file_review(store: Store, receipt: dict) -> str:

@@ -3,19 +3,53 @@
 from __future__ import annotations
 
 from data_kratos.contracts.errors import KratosError, Unavailable
-from data_kratos.evidence.read_api import (answer_view, download, read_members, request_answer_view,
+from data_kratos.evidence.read_api import (answer_usage, answer_view, download, read_members, request_answer_view,
                                           session_answers as _session_answers)
+from data_kratos.read import _reproduction
 from data_kratos.read._files import file_page, session_files
 from data_kratos.sources.read_api import check_read_access, inspect_version, list_sources, personal_files, preview_file_version
-from data_kratos.storage.api import read_attempt, read_card, read_events
+from data_kratos.storage.api import (list_projects, list_sessions, read_attempt, read_card, read_events,
+                                     require_live_session, session_turn_records)
 
 __all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
            "read_answer", "request_answer", "session_answers", "pending_card", "personal_file_list",
-           "personal_file_preview", "file_page", "session_files"]
+           "personal_file_preview", "file_page", "session_files", "sessions", "session_turns", "projects",
+           "reproduction_file", "read_answer_usage"]
 
 STAGES = ("queued", "processing", "computing", "computed", "execution_failed", "exporting", "exported",
           "export_partial", "export_failed", "awaiting_confirmation",
           "reviewing", "review_failed", "committed", "stopped", "cancelled", "failed", "superseded")
+
+
+def sessions(app) -> list[dict]:
+    return list_sessions(app.store)
+
+
+def projects(app) -> list[dict]:
+    return list_projects(app.store)
+
+
+def session_turns(app, session_id: str) -> list[dict]:
+    """List durable request identities and their latest public status, including pending cards."""
+    require_live_session(app.store, session_id)
+    inherited = _session_answers(app.store, session_id, -1, inherited=True)
+    local, positions, inputs, revisions = session_turn_records(app.store, session_id, inherited)
+    turns = [
+        {**answer, "session_id": session_id, "state": "committed", "stage": "committed",
+         "inherited": True, "card": None, "queue_position": None, "queue_editable": False,
+         "answer_revision": revisions[answer["session_id"]],
+         "inputs": [item for item in inputs.get(answer["attempt_id"], []) if item["state"] == "applied"]}
+        for answer in inherited
+    ]
+    for attempt, question, asked_at in local:
+        run = _run_view(attempt)
+        editable = run["state"] == "queued" and attempt["number"] == 1 and not attempt["facts"].get("resume")
+        turns.append({**run, "question": question, "asked_at": asked_at, "answer_revision": revisions[session_id],
+                      "queue_position": positions.get(run["attempt_id"]) if run["state"] == "queued" else None,
+                      "queue_editable": editable,
+                      "inputs": inputs.get(run["attempt_id"], []),
+                      "card": _pending_card(app, attempt) if run["state"] == "awaiting_confirmation" else None})
+    return turns
 
 
 def session_sources(app, session_id: str) -> list[dict]:
@@ -44,14 +78,27 @@ def result_view(app, session_id: str, ref: str, offset: int = 0, limit: int | No
     return read_members(app.store, session_id, ref, offset, limit)
 
 
+def reproduction_file(app, session_id, answer_id, selected=None, include_files=False):
+    return _reproduction.build(app.store, session_id, answer_id, selected, include_files)
+
+
+def read_answer_usage(app, session_id, answer_id):
+    return answer_usage(app.store, session_id, answer_id)
+
+
 def read_run(app, attempt_id: str) -> dict:
     """固定步骤进度：由持久状态与已登记事实投影，通知只负责刷新。"""
     attempt = read_attempt(app.store, attempt_id)
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
+    require_live_session(app.store, attempt["session_id"])
+    return _run_view(attempt)
+
+
+def _run_view(attempt: dict) -> dict:
     facts = attempt["facts"]
     review = facts.get("review") or {}
-    return {"attempt_id": attempt_id, "request_id": attempt["request_id"], "session_id": attempt["session_id"],
+    return {"attempt_id": attempt["attempt_id"], "request_id": attempt["request_id"], "session_id": attempt["session_id"],
             "state": attempt["state"], "stage": stage_of(attempt), "stop_reason": attempt["stop_reason"],
             "executions": facts["executions"], "dispatches": len(facts["dispatches"]),
             "answer_id": facts.get("answer_id"), "delivery": facts.get("delivery"),
@@ -85,6 +132,7 @@ def read_answer(app, session_id: str, answer_id: str) -> dict:
 
 
 def request_answer(app, session_id: str, request_id: str) -> dict | None:
+    require_live_session(app.store, session_id)
     return request_answer_view(app.store, session_id, request_id)
 
 
@@ -100,6 +148,11 @@ def pending_card(app, attempt_id: str) -> dict | None:
     attempt = read_attempt(app.store, attempt_id)
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
+    require_live_session(app.store, attempt["session_id"])
+    return _pending_card(app, attempt)
+
+
+def _pending_card(app, attempt: dict) -> dict | None:
     card_id = attempt["facts"].get("card_id")
     card = read_card(app.store, card_id) if card_id else None
     if card is None or card["state"] != "pending":
@@ -121,4 +174,12 @@ def card_public(app, card: dict, session_id: str) -> dict:
 
 
 def session_events(app, session_id: str, after_seq: int = 0) -> list[dict]:
-    return read_events(app.store, session_id, after_seq)
+    events = read_events(app.store, session_id, after_seq)
+    for event in events:
+        if event["kind"] != "confirmation_required":
+            continue
+        payload = event["payload"]
+        card = read_card(app.store, payload["card_id"])
+        if not card or not card_public(app, card, session_id)["available"]:
+            event["payload"] = {"card_id": payload["card_id"], "available": False}
+    return events

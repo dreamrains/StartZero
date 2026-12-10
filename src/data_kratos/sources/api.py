@@ -6,18 +6,22 @@ from pathlib import Path
 from hashlib import sha256
 
 from data_kratos.contracts.clock import now
-from data_kratos.contracts.errors import Conflict, Invalid, Unavailable
+from data_kratos.contracts.codec import encode
+from data_kratos.contracts.errors import Conflict, Denied, Invalid, KratosError, Unavailable
 from data_kratos.contracts.file_refs import file_ref
 from data_kratos.contracts.ids import new_id
-from data_kratos.sources import _table
-from data_kratos.sources.read_api import resolve_source
-from data_kratos.storage.api import (finish_source_import, get_artifact, migrate_source_files, put_artifact,
+from data_kratos.sources import _sqlite, _table
+from data_kratos.sources.read_api import check_read_access, inspect_version, resolve_source
+from data_kratos.storage.api import (begin_sqlite_query, bind_source, bound_source, finish_sqlite_query,
+                                     finish_source_import, get_artifact, mark_sqlite_query, migrate_source_files, put_artifact,
+                                     read_file_version, remove_binding, revoke_file_version,
                                      read_pointer, read_source, read_source_authorization, read_source_import,
                                      write_source_authorization, write_source_description, write_source_import,
                                      write_source_version)
 
 __all__ = ["upload", "replace_version", "revoke_access", "confirm_description",
-           "initialize_files", "start_import", "select_sheet"]
+           "initialize_files", "start_import", "select_sheet", "introduce", "remove", "revoke_version",
+           "query_snapshot"]
 
 
 def initialize_files(store) -> None:
@@ -26,12 +30,17 @@ def initialize_files(store) -> None:
 
 
 def _record(session_id, filename, data, digest, fmt, sheets, parser, worksheet=None):
-    frame, table_info = _table.parse_table(data, filename, worksheet, parser)
-    columns = _table.column_summary(frame, infer_values=fmt in ("json", "jsonl"))
-    for column, label in zip(columns, table_info.get("header", [])):
-        column["label"] = label
+    if fmt == "sqlite":
+        _sqlite.check_file(data)
+        columns, row_count, table_info = [], 0, {}
+    else:
+        frame, table_info = _table.parse_table(data, filename, worksheet, parser)
+        columns = _table.column_summary(frame, infer_values=fmt in ("json", "jsonl"))
+        for column, label in zip(columns, table_info.get("header", [])):
+            column["label"] = label
+        row_count = len(frame)
     return {"source_id": new_id("source"), "session_id": session_id, "filename": filename, "sha256": digest,
-            "columns": columns, "row_count": int(len(frame)), "created_at": now(), "format": fmt,
+            "columns": columns, "row_count": row_count, "created_at": now(), "format": fmt,
             "parser": parser,
             "worksheets": sheets, "worksheet": worksheet, "table_info": table_info}
 
@@ -50,8 +59,64 @@ def _brief(record: dict) -> dict:
             "version": record["version"], "filename": record["filename"], "row_count": record["row_count"],
             "columns": [column["name"] for column in record["columns"]], "sha256": record["sha256"],
             "file_id": record["file_id"], "file_version_id": record["file_version_id"],
-            **({"file_ref": file_ref("source", record["source_id"])} if Path(record["filename"]).suffix.lower() != ".xlsx" else {}),
-            "worksheet": record["worksheet"], "table_info": record["table_info"]}
+            **({"file_ref": file_ref("source", record["source_id"])} if record["format"] not in ("sqlite", "xlsx") else {}),
+            "format": record["format"], "worksheet": record["worksheet"], "table_info": record["table_info"]}
+
+
+def query_snapshot(store, session_id: str, ref, sql, parameters, name, command_id, *,
+                   expected_version=None, max_rows=_sqlite.MAX_ROWS, timeout=_sqlite.MAX_SECONDS,
+                   cancelled=None) -> dict:
+    """Read one authorized database version and atomically publish the resulting source version."""
+    for field, value in (("ref", ref), ("command_id", command_id)):
+        _require_identity(value, field)
+    if (not isinstance(name, str) or not 1 <= len(name) <= 128
+            or name != name.strip() or any(ch in name for ch in ':\\/\x00')):
+        raise Invalid("快照名称须为 1—128 个字符，且不含路径或引用分隔符", ["name"], reason="sqlite_snapshot_name")
+    if expected_version is not None and (type(expected_version) is not int or expected_version < 1):
+        raise Invalid("刷新快照须指定现有快照版号", ["expected_version"])
+    _sqlite.query_parameters(sql, parameters, max_rows, timeout)
+    parent = resolve_source(store, session_id, ref)
+    source_id = parent["source_id"]
+    check_read_access(store, session_id, source_id)
+    if parent["format"] != "sqlite":
+        raise Unavailable("此来源不是受支持的 SQLite 数据库")
+    inputs = {"session_id": session_id, "source_id": source_id, "name": name, "sql": sql,
+              "parameters": parameters, "expected_version": expected_version, "max_rows": max_rows, "timeout": timeout}
+    prior = begin_sqlite_query(store, command_id, inputs, source_id, expected_version)
+    if prior is not None:
+        return _snapshot_page(store, session_id, prior)
+
+    def stopped():
+        return bool(cancelled and cancelled()) or read_source_authorization(store, source_id) is not None
+
+    try:
+        data = get_artifact(store, parent["sha256"])
+        _sqlite.check_file(data)
+        started = now()
+        output = _sqlite.read(data, sql, parameters, max_rows, timeout, stopped,
+                              lambda: mark_sqlite_query(store, command_id))
+        query = {"command_id": command_id, "database_ref": f"source:{parent['name']}:v{parent['version']}",
+                 "database_sha256": parent["sha256"], "sql": sql, "parameters": parameters,
+                 "started_at": started, "finished_at": now(), "engine": output.pop("engine"),
+                 "limits": output.pop("limits"), "scope": "仅证明本次查询返回的范围"}
+        blob = encode({**output, "query": query})
+        digest = put_artifact(store, blob)
+        record = _record(session_id, f"{name}.json", blob, digest, "sqlite-snapshot", [], _sqlite.SNAPSHOT_PARSER)
+        record.update(name=name, version=(expected_version or 0) + 1)
+        finish_sqlite_query(store, command_id, record, expected_version, stopped)
+    except Exception as error:
+        detail = str(error) if isinstance(error, KratosError) else "查询快照未能保存"
+        mark_sqlite_query(store, command_id, detail)
+        check_read_access(store, session_id, source_id)
+        if isinstance(error, KratosError):
+            raise
+        raise Unavailable(detail) from error
+    return _snapshot_page(store, session_id, record)
+
+
+def _snapshot_page(store, session_id, record) -> dict:
+    snapshot, source_id = inspect_version(store, session_id, _brief(record)["ref"], 10)
+    return {**snapshot, "source_id": source_id}
 
 
 def start_import(store, session_id: str, filename: str, data: bytes, command_id: str | None = None, *,
@@ -60,7 +125,7 @@ def start_import(store, session_id: str, filename: str, data: bytes, command_id:
     """创建会话导入票据。单一工作表直接完成，多工作表等用户明确选择。"""
     name = Path(filename).stem
     if not name:
-        raise Invalid("文件名不能为空", ["filename"])
+        raise Invalid("文件名不能为空", ["filename"], reason="import_filename")
     fmt = _table.file_format(filename)
     parser = _table.import_parser(fmt, encoding, delimiter)
     signature = {"filename": filename, "sha256": sha256(data).hexdigest(),
@@ -74,7 +139,7 @@ def start_import(store, session_id: str, filename: str, data: bytes, command_id:
         parser_changed = (prior["parser"] != parser if "parser" in prior else
                           encoding is not None or delimiter is not None)
         if parser_changed or any(prior[key] != value for key, value in signature.items()):
-            raise Conflict("导入命令已用不同内容登记", "command_id")
+            raise Conflict("导入命令已用不同内容登记", "command_id", reason="import_command_conflict")
         return _import_result(store, session_id, prior)
     digest = put_artifact(store, data)
     sheets = _table.worksheets(get_artifact(store, digest), filename)
@@ -97,11 +162,11 @@ def select_sheet(store, session_id: str, ticket_id: str, worksheet: str | None) 
     ticket = read_source_import(store, session_id, ticket_id)
     sheets = ticket["worksheets"]
     if (sheets and worksheet not in sheets) or (not sheets and worksheet is not None):
-        raise Invalid("工作表不在此工作簿的可用列表中", ["worksheet"])
+        raise Invalid("工作表不在此工作簿的可用列表中", ["worksheet"], reason="import_sheet_choice")
     if ticket["result_source_id"] is not None:
         existing = read_source(store, ticket["result_source_id"])
         if existing["worksheet"] != worksheet:
-            raise Conflict("此导入票据已选定其他工作表")
+            raise Conflict("此导入票据已选定其他工作表", reason="import_sheet_selected")
         return _brief(existing)
     data = get_artifact(store, ticket["sha256"])
     fmt = ticket["format"]
@@ -148,6 +213,50 @@ def revoke_access(store, session_id: str, ref: str) -> dict:
     return {"ref": f"source:{record['name']}:v{record['version']}", "revoked": True}
 
 
+def _require_identity(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise Invalid("需要非空身份", [field])
+
+
+def introduce(store, session_id, file_id, file_version_id, worksheet, command_id) -> dict:
+    """Materialize the selected sheet of an exact personal file version in the target session."""
+    _require_identity(file_id, "file_id")
+    _require_identity(file_version_id, "file_version_id")
+    _require_identity(command_id, "command_id")
+    if worksheet is not None:
+        _require_identity(worksheet, "worksheet")
+    inputs = {"action": "introduce", "session_id": session_id, "file_id": file_id,
+              "file_version_id": file_version_id, "worksheet": worksheet}
+    record = bound_source(store, command_id, inputs)
+    if record is None:
+        version = read_file_version(store, file_id, file_version_id)
+        if not version:
+            raise Unavailable("没有这个原件版本")
+        if version["revoked"]:
+            raise Denied("revoked", "文件版本已撤销读取")
+        sheets = version["worksheets"]
+        if (sheets and worksheet not in sheets) or (not sheets and worksheet is not None):
+            raise Invalid("工作表须属于该文件版本", ["worksheet"])
+        data = get_artifact(store, version["sha256"])
+        record = _record(session_id, version["filename"], data, version["sha256"], version["format"],
+                         sheets, version["parser"], worksheet)
+        record.update(name=Path(version["filename"]).stem, version=1, file_id=file_id, file_version_id=file_version_id)
+        record = bind_source(store, command_id, inputs, record)
+    return {**_brief(record), "source_id": record["source_id"],
+            "readable": read_source_authorization(store, record["source_id"]) is None}
+
+
+def remove(store, session_id, source_id, command_id) -> dict:
+    _require_identity(source_id, "source_id")
+    _require_identity(command_id, "command_id")
+    return remove_binding(store, command_id, session_id, source_id)
+
+
+def revoke_version(store, file_id, file_version_id, command_id) -> dict:
+    _require_identity(command_id, "command_id")
+    return revoke_file_version(store, command_id, file_id, file_version_id)
+
+
 def confirm_description(store, session_id: str, ref: str, expected_revision: int, form: dict) -> dict:
     """为精确源版追加一版已确认说明。表单须针对仍是当前指针的确切源版。"""
     if ":v" not in ref:
@@ -162,7 +271,7 @@ def confirm_description(store, session_id: str, ref: str, expected_revision: int
     payload = _description_form(form, record["columns"])
     state = write_source_description(store, record["source_id"], expected_revision, payload)
     if state == "changed":
-        raise Conflict("说明已被并发修改，请重新打开后核对")
+        raise Conflict("说明已被并发修改，请重新打开后核对", reason="description_changed")
     return {"ref": ref, "revision": expected_revision + 1, "description": payload}
 
 

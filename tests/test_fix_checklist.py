@@ -678,7 +678,7 @@ def test_a_request_keeps_its_pinned_config_for_the_review_and_the_confirmation_r
 
     session = ledger(app)
     app.hooks["before_review"] = lambda attempt: switch("GLM-5.3-Flash", "https://second.invalid/v4")  # 成文之后
-    app.transport.steps[:] = [run_python(code=NET), lambda body: final("净额为 85。[[p1]]\n<!--claims:new-->"),
+    app.transport.steps[:] = [ledger_python(), lambda body: final("净额为 85。[[p1]]\n<!--claims:new-->"),
                               lambda body: verdict("b1")]
     assert submit_request(app, session, "算一下净额", request_id="req_cfg1")["state"] == "committed"
     sent = app.transport.sent
@@ -1362,6 +1362,7 @@ def test_audit_table_rows_follow_the_actual_read_range_and_not_draft_words(app, 
     entry = basis_of(app.transport.sent, -1)["evidence"][0]
     assert [row["order_id"] for row in entry["rows"]] == [f"o{i:02d}" for i in range(30)] + (["A10"] if read_tail else [])
     assert (entry["sampled"], entry["omitted"]) == ({"head": 30, "read": int(read_tail), "extremes": 0}, 50 - int(read_tail))
+    assert entry["row_offsets"] == list(range(30)) + ([79] if read_tail else [])
 
 
 UNUSABLE = [
