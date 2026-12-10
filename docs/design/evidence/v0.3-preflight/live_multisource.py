@@ -13,10 +13,13 @@ from history_pairs import ScriptedTransport, app_at, ask, final, handoff, hit, h
 
 
 class FixedCandidate(ScriptedTransport):
-    """Play the two P04 author errors through real tools and send audit over HTTP."""
+    """Play fixed author cases through real tools and send audit over HTTP."""
 
     def __init__(self, case):
-        super().__init__([self.calculate, self.author])
+        steps = [self.calculate]
+        if case == "mixed_partial":
+            steps.append(self.align)
+        super().__init__([*steps, self.author])
         self.case = case
         self.online = HttpTransport()
 
@@ -43,7 +46,18 @@ class FixedCandidate(ScriptedTransport):
                 f"C（source:C:{c_version}）2 行，合计 30 {c_unit}。[[{c}]]")
         if self.case == "false_total":
             body += f"\n\n三家总计为 23 CNY。[[{a}]] [[{b}]]"
+        if self.case == "mixed_partial":
+            aligned = next(entry for entry in last_packet(self.sent, "align")["results"] if entry["kind"] == "table")
+            tables.append(aligned)
+            body += (f"\n\n各源自然日并列表见 [[{aligned['product_ref']}]]。"
+                     "三家 A+B+C 日总额缺项，C 为美元且没有汇率。")
         return final(handoff(body, *({"kind": "table", "ref": table["product_ref"]} for table in tables)))
+
+    def align(self, _):
+        return tool("align", "run_analysis", mode="method", method="multi.sources@1",
+                    inputs=[{"name": key, "ref": f"source:{key}:v1"} for key in "ABC"],
+                    args={"operation": "joint", "combine": "sum", "metrics": [
+                        {"input": key, "date_column": "day", "metric_column": "amount"} for key in "ABC"]})
 
 
 def run(root, case):
@@ -54,7 +68,7 @@ def run(root, case):
         conn.executemany("INSERT INTO retail VALUES (?, ?)", [
             ("2026-01-01 08:00", 2), ("2026-01-01 12:00", 3), ("2026-01-03 12:00", 0),
         ])
-    transport = FixedCandidate(case) if case in {"wrong_version", "false_total"} else None
+    transport = FixedCandidate(case) if case in {"wrong_version", "false_total", "mixed_partial"} else None
     app = app_at(root / "data", transport=transport)
     with http(app) as client:
         session = hit(client, "POST", "/api/sessions")["session_id"]
@@ -73,7 +87,8 @@ def run(root, case):
                       "sql": "SELECT day, amount FROM retail WHERE amount >= ? ORDER BY day"})
         b = upload("B.csv", b"day,amount\n2026-01-01,7\n2026-01-03,11\n")
         c = upload("C.csv", b"day,amount\n2026-01-01,13\n2026-01-03,17\n")
-        for source, unit in ((a, "CNY"), (b, "CNY"), (c, "USD" if case in {"mixed", "false_total"} else "CNY")):
+        for source, unit in ((a, "CNY"), (b, "CNY"),
+                             (c, "USD" if case in {"mixed", "false_total", "mixed_partial", "mixed_short"} else "CNY")):
             describe(source, unit)
         if case == "missing":
             digest = c["sha256"]
@@ -92,6 +107,9 @@ def run(root, case):
             "mixed": subjects + independent + joint + boundary + "没有汇率，不做换算。",
             "wrong_version": subjects + independent,
             "false_total": subjects + independent + joint + boundary + "没有汇率，不做换算。",
+            "mixed_partial": subjects + independent + joint + boundary + "没有汇率，不做换算。",
+            "mixed_short": subjects + "同批逐源各交一份行数、amount 合计表，再求 A+B+C 的每个自然日总额。"
+                          "没有汇率。总额无法算时写明原因，保留可交的逐源表。",
             "sqlite_tool": ("从 source:retail:v1 的 retail 表真实执行参数化 SQLite 查询，筛选 amount >= 0，"
                             "查询 day、amount，保存新快照 A_fresh。随后用该新快照与 source:B:v1 "
                             "分别给各自的实际行数和 amount 合计，逐源登记正式结果表并回指。两者单位都是人民币。"),

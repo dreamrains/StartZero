@@ -67,7 +67,10 @@ def _authorize(tables):
             return sqlite3.SQLITE_OK
         if action == sqlite3.SQLITE_FUNCTION and second.lower() not in _EXTERNAL_FUNCTIONS:
             return sqlite3.SQLITE_OK
-        if action == sqlite3.SQLITE_READ and database == "main" and first in tables:
+        # SQLite reports a table-only read with no database or column for COUNT(*) and EXISTS.
+        if action == sqlite3.SQLITE_READ and first in tables and (
+            database == "main" or (database is None and second == "")
+        ):
             return sqlite3.SQLITE_OK
         return sqlite3.SQLITE_DENY
 

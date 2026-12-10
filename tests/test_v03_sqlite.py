@@ -62,7 +62,10 @@ def test_snapshot_types_refresh_cold_read_and_revocation(app, tmp_path):
         assert refresh.status_code == 200, refresh.text
         assert refresh.json()["ref"] == "source:activity_snapshot:v2"
         assert refresh.json()["columns"] == ["day", "amount"] and refresh.json()["rows"] == []
-        assert dispatches(app) == {"read-v1": 1, "read-v2": 1}
+        total = web.post(query, json={**sql, "command_id": "count", "name": "total",
+                                     "sql": "SELECT count(*) AS n FROM activity", "parameters": []})
+        assert total.status_code == 200 and total.json()["rows"] == [[3]], total.text
+        assert dispatches(app) == {"read-v1": 1, "read-v2": 1, "count": 1}
         original = web.get(f"{session}/files/page", params={"ref": first["file_ref"]}).json()["content"]
         assert sha256(original.encode()).hexdigest() == first["sha256"]
     finally:
@@ -76,7 +79,7 @@ def test_snapshot_types_refresh_cold_read_and_revocation(app, tmp_path):
         detail = f"{session}/sources/{first['ref']}"
         assert web.get(detail, params={"limit": 10}).json()["rows"] == first["rows"]
         assert web.post(query, json=sql).json() == first
-        assert dispatches(cold) == {"read-v1": 1, "read-v2": 1}
+        assert dispatches(cold) == {"read-v1": 1, "read-v2": 1, "count": 1}
         parent_id = next(item["source_id"] for item in web.get(f"{session}/sources").json()
                          if item["ref"] == parent["ref"])
         assert web.post(f"{session}/source-bindings/{parent_id}/remove", json={"command_id": "remove-db"}).status_code == 200
@@ -84,7 +87,7 @@ def test_snapshot_types_refresh_cold_read_and_revocation(app, tmp_path):
         assert web.get(f"{session}/files/page", params={"ref": first["file_ref"]}).status_code == 403
         assert web.get(f"{session}/sources/{file_source['ref']}", params={"limit": 1}).json()["rows"] == [[1]]
         assert web.post(query, json=sql).status_code == 403
-        assert dispatches(cold) == {"read-v1": 1, "read-v2": 1}
+        assert dispatches(cold) == {"read-v1": 1, "read-v2": 1, "count": 1}
         assert list_model_calls(cold.store, session_id) == []
     finally:
         web.close()
