@@ -26,7 +26,7 @@ __all__ = ["read_ref", "read_members", "availability", "attempt_results", "execu
            "file_page_available", "result_files", "readable_blocks", "execution_coverage",
            "audit_basis", "author_basis", "audit_sources", "answer_sources", "retained_review_content", "delivery_after_loss",
            "review_note_digest", "visible_delivery_item",
-           "AUDIT_BASIS_LOST", "RESUME_PREFIX"]
+           "AUDIT_BASIS_LOST", "FILE_PAGE_GAP", "RESUME_PREFIX"]
 
 PAGE_MAX = 200
 
@@ -632,6 +632,7 @@ def execution_revisions(executions) -> dict:
 
 
 AUDIT_BASIS_LOST = "答复正文或审核说明所依据的部分材料当前不可核对，相应内容未提供。"
+FILE_PAGE_GAP = "用于作答的文件页当前不可读，相应内容未提供。"
 
 
 def audit_basis(messages) -> dict | None:
@@ -891,7 +892,9 @@ def kept_parts(record: dict, usable, touched: bool = False, file_usable=None,
         blocks, notes = [], []
     blocks, notes = retained_review_content(blocks, notes, review, review_visible)
     if lost_page:
-        notes = ["用于作答的文件页当前不可读，相应内容未提供。"]
+        notes = [FILE_PAGE_GAP]
+    elif FILE_PAGE_GAP in record["notes"] and FILE_PAGE_GAP not in notes:
+        notes.append(FILE_PAGE_GAP)
     return blocks, products, notes
 
 

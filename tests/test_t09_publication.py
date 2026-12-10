@@ -182,6 +182,28 @@ def test_new_analysis_gets_exactly_one_audit_on_the_registered_evidence(app):
         "state": "committed", "reason": None, "answer_id": result["answer_id"]}
 
 
+@pytest.mark.parametrize("unavailable", ["result", "format"])
+def test_review_is_not_dispatched_when_no_declared_subject_can_be_delivered(app, unavailable):
+    session = orders(app)
+    if unavailable == "result":
+        first = lambda _: tool("preview", "inspect", kind="source", ref="source:orders:v1", limit=1)
+        draft = handoff("结果见这一项。[[p99]]", {"kind": "value", "ref": "p99", "block": "b1"})
+    else:
+        first = lambda _: tool("table", "run_analysis", mode="python", code="emit_table('table', data('orders'))",
+                               inputs=[{"name": "orders", "ref": "source:orders:v1"}])
+        draft = handoff("", {"kind": "file", "ref": "p1", "format": "xlsx"})
+    app.transport.steps[:] = [first, lambda _: final(draft)]
+    run = submit_request(app, session, "请交付所求结果。")
+    [first_call, second_call] = list_model_calls(app.store, session, run["request_id"])
+    assert first_call["purpose"] == second_call["purpose"] == "analysis"
+    assert len(app.transport.sent) == 2
+    assert (run["state"], run["review"], run["delivery"]) == ("committed", "not_dispatched", "none"), run
+    stored = read_attempt(app.store, run["attempt_id"])["facts"]["review"]
+    assert (stored["call_id"], stored["reason"]) == (None, "no_eligible_candidate")
+    answer = request_answer(app, session, run["request_id"])
+    assert answer["products"] == [] and answer["items"][0]["state"] == "missing"
+
+
 def test_bad_citation_withholds_only_the_dependent_block(app):
     session = orders(app)
     candidate = "有效 5 个，缺失 1 个。[[p1]]\n\nP75 是 99。[[p9]]\n\n同比是与上年同期相比的指标。\n<!--claims:new-->"
@@ -445,6 +467,35 @@ def test_read_back_with_new_claims_is_audited_against_the_carried_products(app):
         {"p1": "E1"}, "E1", "此前已发布的结果，本轮按原身份读回"), "审核看到沿用的旧产物"
     view = request_answer(app, session, second["request_id"])
     assert (view["products"], view["citations"]) == (original["products"], original["citations"])
+
+
+def test_omitted_handoff_after_exact_old_result_read_is_repaired_before_review(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
+    first = submit_request(app, session, QUESTION)
+    original = request_answer(app, session, first["request_id"])
+    [ref] = original["products"]
+
+    def repair(body):
+        assert not body.get("tools") and "尚缺末行交接" in body["messages"][-1]["content"]
+        return final(handoff(f"El percentil 75 es 30. [{ref}]", {"kind": "summary", "ref": ref, "block": "b1"}))
+
+    def audit(body):
+        evidence = json.loads(body["messages"][-1]["content"])["evidence"]
+        assert [entry["ref"] for entry in evidence] == [ref]
+        return verdict("b1")
+
+    app.transport.steps[:] = [
+        lambda _: tool("old", "inspect", kind="result", ref=ref),
+        lambda _: final("El percentil 75 es 30."),
+        repair,
+        audit,
+    ]
+    follow = submit_request(app, session, "Repite en español el percentil 75 del resultado guardado.")
+    calls = list_model_calls(app.store, session, follow["request_id"])
+    assert [call["purpose"] for call in calls] == ["analysis", "analysis", "analysis", "review"]
+    assert (follow["state"], follow["executions"], follow["review"]) == ("committed", 0, "passed")
+    assert request_answer(app, session, follow["request_id"])["products"] == [ref]
 
 
 def test_located_history_pages_reuse_original_answer_and_respect_revocation(app):

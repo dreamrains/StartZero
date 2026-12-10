@@ -9,13 +9,13 @@ import re
 from data_kratos.contracts.citations import (RESULT_FILE_REFERENCE, RESULT_REFERENCE, citations, marker_values,
                                             replace_citations, replace_markers, with_refs)
 from data_kratos.contracts.errors import KratosError
-from data_kratos.evidence.read_api import (AUDIT_BASIS_LOST, answer_sources, answer_view, attempt_results, delivery_after_loss,
+from data_kratos.evidence.read_api import (AUDIT_BASIS_LOST, FILE_PAGE_GAP, answer_sources, answer_view, attempt_results, delivery_after_loss,
                                            execution_coverage, execution_revisions, file_page_available, published_result_answers,
                                            file_page_sources, read_execution, read_members, read_ref, readable_blocks,
                                            result_files, retained_review_content, review_note_digest, source_preview,
                                            source_refs, source_summaries, visible_delivery_item)
 
-__all__ = ["prepare_candidate", "review_messages", "parse_verdict", "apply_verdict", "direct_delivery",
+__all__ = ["prepare_candidate", "has_review_subjects", "review_messages", "parse_verdict", "apply_verdict", "direct_delivery",
            "product_only", "compose", "resolve_delivery", "withhold_author", "handoff_feedback", "align_handoff",
            "REVIEW_SYSTEM", "NO_REVIEW"]
 
@@ -67,7 +67,6 @@ NO_REVIEW = {"state": "none", "call_id": None}
 PRODUCTS = ("table", "chart", "value", "summary")
 EVIDENCE_REF = re.compile(r"\[E\d+\]")
 CHART_IMAGE_ALIAS = re.compile(r"^!\[([^\[\]\r\n]*)\]\((p[0-9]+)\)[ \t]*(?=\r?$)")
-FILE_PAGE_GAP = "用于作答的文件页当前不可读，相应内容未提供。"
 FILE_HANDOFF_GAP = "导出文件未完成有效交接，未提供下载。"
 FILE_REVIEW_GAP = "本次审核未明确保留该文件。"
 
@@ -631,6 +630,18 @@ def _file_subjects(prepared: dict):
 def _result_subjects(prepared: dict):
     first = len(prepared["blocks"]) + sum(item["kind"] == "file" for item in prepared["items"] or []) + 1
     return enumerate(prepared["standalone"], first)
+
+
+def has_review_subjects(store, prepared: dict) -> bool:
+    """Require a surviving candidate, including a separately eligible file or result."""
+    if prepared["standalone"] or any(block["id"] not in prepared["broken_blocks"] for block in prepared["blocks"]):
+        return True
+    for _, item in _file_subjects(prepared):
+        view = prepared["views"].get(item.get("ref"))
+        if not item.get("missing") and view and view["status"] == "available" and any(
+                file["format"] == item["format"] and file["status"] == "available" for file in result_files(store, view)):
+            return True
+    return False
 
 
 def apply_verdict(prepared: dict, verdict: dict) -> dict | None:

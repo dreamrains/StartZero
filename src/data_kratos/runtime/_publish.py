@@ -14,7 +14,7 @@ from data_kratos.contracts.errors import Conflict, KratosError
 from data_kratos.contracts.ids import new_id
 from data_kratos.evidence.read_api import audit_basis, audit_sources, file_page_available
 from data_kratos.llm.api import ModelRequest, ResolvedConfig, assess_capacity
-from data_kratos.publication.api import (NO_REVIEW, apply_verdict, compose, direct_delivery, parse_verdict,
+from data_kratos.publication.api import (NO_REVIEW, apply_verdict, compose, direct_delivery, has_review_subjects, parse_verdict,
                                         prepare_candidate, product_only, resolve_delivery, review_messages, withhold_author)
 from data_kratos.read.api import file_page
 from data_kratos.runtime import _dispatch, _loop, _run
@@ -70,6 +70,10 @@ def publish(app, attempt: dict, config: ResolvedConfig) -> dict:
             facts["review"] = review
             _save(app, attempt)
         return _loop._close(app, attempt, "cancelled", "cancelled", update=False)
+    if review.get("reason") == "no_eligible_candidate":
+        facts["review"] = review
+        return _commit(app, attempt, prepared,
+                       compose(store, direct_delivery(prepared), prepared, "complete", review))
     delivery = None if verdict is None else apply_verdict(prepared, verdict)
     if delivery is None and verdict is not None:
         review = {**review, "state": "unavailable", "reason": "裁决没有覆盖全部候选块"}
@@ -132,6 +136,8 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
             raise _dispatch.DispatchDeclined("review_basis_unavailable")
 
     while True:
+        if not has_review_subjects(store, prepared):
+            return None, _not_dispatched("no_eligible_candidate")
         messages = review_messages(store, session_id, prepared, attempt)
         basis = audit_basis(messages)
         capacity = assess_capacity(config, messages, None, effort, max_tokens)

@@ -380,9 +380,6 @@ def test_review_receives_only_the_exact_source_version_and_adopted_revision(app,
 
     def judged(packet):
         basis = review(packet)
-        if revoke:
-            assert "sources" not in basis and basis["evidence"] == []
-            return verdict()
         [source] = basis["sources"]
         assert source["ref"] == selected["ref"] and source["description_revision"] == 1
         assert source["description"]["grain"] == ("原订单", "结算行")[version - 1]
@@ -394,11 +391,11 @@ def test_review_receives_only_the_exact_source_version_and_adopted_revision(app,
     app.transport.steps[:] = [compute("table", selected["ref"], "emit_table('amounts', data('t'))"),
                               lambda _: final("实际金额表如下。[[p1]]<!--claims:new-->"), judged]
     run = runtime.submit_request(app, session, f"用订单 v{version} 交付金额表。")
-    assert sum(not step["body"].get("tools") for step in app.transport.sent) == 1
-    audit = next(step["body"] for step in app.transport.sent if not step["body"].get("tools"))
-    judged(audit)
-    if not revoke:
-        answer = request_answer(app, session, run["request_id"])
+    answer = request_answer(app, session, run["request_id"])
+    assert sum(not step["body"].get("tools") for step in app.transport.sent) == int(not revoke)
+    if revoke:
+        assert answer["review"]["state"] == "not_dispatched" and answer["products"] == []
+    else:
         assert answer["review"]["state"] == "passed"
 
 
@@ -573,9 +570,6 @@ def test_file_page_is_revalidated_in_one_audit_and_in_cold_read(app, revoke_befo
 
     def judged(body):
         basis = review(body)
-        if revoke_before_audit:
-            assert "914259" not in json.dumps(basis) and basis["evidence"] == []
-            return verdict()
         [page] = basis["evidence"]
         assert (page["kind"], page["ref"], page["sha256"], page["offset"], page["end_offset"], page["content"]) == (
             "file_page", source["file_ref"], source["sha256"], 0, len(first), first)
@@ -588,9 +582,11 @@ def test_file_page_is_revalidated_in_one_audit_and_in_cold_read(app, revoke_befo
         lambda _: tool("method", "inspect", kind="file", ref="file:method:python@1", max_chars=30),
         lambda _: final("首笔金额为 914259。<!--claims:new-->"), judged]
     run = runtime.submit_request(app, session, "按原文件报告首笔金额")
-    assert sum(not step["body"].get("tools") for step in app.transport.sent) == 1
+    assert sum(not step["body"].get("tools") for step in app.transport.sent) == int(not revoke_before_audit)
     answer = request_answer(app, session, run["request_id"])
-    if not revoke_before_audit:
+    if revoke_before_audit:
+        assert answer["review"]["state"] == "not_dispatched"
+    else:
         assert "914259" in answer["body"]
         runtime.revoke_source(app, session, source["ref"])
     cold = request_answer(create_app(app.store.root, app.config_dir), session, run["request_id"])
