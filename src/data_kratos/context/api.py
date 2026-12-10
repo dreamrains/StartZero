@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 
+from data_kratos.context import _prefix
 from data_kratos.contracts.codec import compact
 from data_kratos.contracts.errors import Invalid, KratosError, Unavailable
 from data_kratos.evidence.read_api import RESUME_PREFIX, authorized_history, request_answer_view, session_answers
@@ -12,6 +14,7 @@ from data_kratos.sources.read_api import check_read_access, list_sources
 from data_kratos.storage.api import read_history, session_cards
 
 __all__ = ["build_model_view", "model_view", "history_segment", "system_prompt", "prompt_sections", "with_notices", "parse_candidate",
+           "history_prefix_view", "save_prefix_index",
            "CLAIM_NONE", "CLAIM_NEW", "NOTICE_PREFIX"]
 
 CLAIM_NONE = "<!--claims:none-->"
@@ -90,8 +93,18 @@ def model_view(app, session_id: str, current_seq: int, converge: bool = False) -
     ``converge`` 是基础收敛：近期活动窗口之前已闭合的长回包改为真实预览加原引用，工具调用及其对应返回仍成对。
     最近几次按需读取属于当前工作，原样保留——模型正是要读这些行。
     """
-    notes = context_notes(app, session_id)
-    history = authorized_history(app.store, session_id, read_history(app.store, session_id))
+    raw = read_history(app.store, session_id)
+    history = authorized_history(app.store, session_id, raw)
+    return _model_messages(history, current_seq, _history_notes(app, session_id, raw, history), converge)
+
+
+def _history_notes(app, session_id: str, raw: list[dict], visible: list[dict]) -> str:
+    narrowed = {row["request_id"] for recorded, row in zip(raw, visible, strict=True)
+                if row["formal"] and recorded["message"]["content"] != row["message"]["content"]}
+    return context_notes(app, session_id, narrowed=narrowed)
+
+
+def _model_messages(history: list[dict], current_seq: int, notes: str, converge: bool) -> list[dict]:
     recent = _recent(history) if converge else set()
     view = []
     for row in history:
@@ -102,6 +115,40 @@ def model_view(app, session_id: str, current_seq: int, converge: bool = False) -
             message = {**message, "content": message["content"] + notes}
         view.append(message)
     return view
+
+
+@dataclass(frozen=True)
+class PrefixView:
+    original: list[dict]
+    baseline: list[dict]
+    cut: int
+    locator: dict | None
+    range_locator: dict | None
+    index: dict | None
+    index_change: str | None
+    snapshot: str
+    saved: tuple[str, str] | None
+    paired: bool
+
+
+def history_prefix_view(app, session_id: str, current_seq: int) -> PrefixView:
+    """Reconstruct a candidate and its proof from the current authorized canonical history."""
+    raw = read_history(app.store, session_id)
+    rows = authorized_history(app.store, session_id, raw)
+    notes = _history_notes(app, session_id, raw, rows)
+    original = _model_messages(rows, current_seq, notes, converge=False)
+    baseline = _model_messages(rows, current_seq, notes, converge=True)
+    paired = _prefix.closed_tool_pairs(raw)
+    cut, index = _prefix.build(app.store, session_id, current_seq, raw, rows) if paired else (0, None)
+    saved = _prefix.read(app.store, session_id)
+    change = _prefix.stored_change(saved, index) if index else None
+    snapshot = _prefix.fingerprint({"history": raw, "authorized": original, "index": index})
+    return PrefixView(original, baseline, cut, _prefix.render(index) if index else None,
+                      _prefix.render(index, minimal=True) if index else None, index, change, snapshot, saved, paired)
+
+
+def save_prefix_index(app, session_id: str, index: dict) -> tuple[str, str]:
+    return _prefix.save(app.store, session_id, index)
 
 
 def history_segment(store, session_id: str, *, ref=None, query=None, limit=None, offset=0, max_chars=None) -> dict:
@@ -214,7 +261,7 @@ def _shortened(message: dict) -> dict:
     return {**message, "content": compact(packet)}
 
 
-def context_notes(app, session_id: str) -> str:
+def context_notes(app, session_id: str, *, narrowed: frozenset[str] | set[str] = frozenset()) -> str:
     """随当前消息给出的概况：早先正式答复进入历史时作者引用已换成实际结果引用，续问可按原身份读取。"""
     sources = [item for item in list_sources(app.store, session_id) if item["readable"]]
     answers = session_answers(app.store, session_id)
@@ -229,7 +276,8 @@ def context_notes(app, session_id: str) -> str:
             f"- {item['name']}：{item['ref']}，{item['row_count']} 行，列：{', '.join(item['columns'])}" for item in sources)
     if answers:
         notes += ("\n\n[可按身份读回的正式答复]\n" + "\n".join(
-            f"- answer:{item['answer_id']}（问：{item['question'][:40]}）" for item in answers))
+            f"- answer:{item['answer_id']}" + (f"（问：{item['question'][:40]}）" if item["request_id"] not in narrowed else "")
+            for item in answers))
     if pending:
         notes += ("\n\n[仍在等待用户确认的问题]\n" + "\n".join(
             f"- card:{card['card_id']}（问：{card['questions'][0]['question'][:40]}）尚未答复，不要重复提问"

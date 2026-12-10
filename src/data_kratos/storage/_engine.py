@@ -214,6 +214,7 @@ CREATE TABLE IF NOT EXISTS attempts(
   created_at         TEXT NOT NULL,
   finished_at        TEXT
 );
+CREATE INDEX IF NOT EXISTS attempts_request ON attempts(request_id, number);
 CREATE TABLE IF NOT EXISTS run_queue(
   seq        INTEGER PRIMARY KEY AUTOINCREMENT,
   attempt_id TEXT NOT NULL UNIQUE REFERENCES attempts(attempt_id),
@@ -261,6 +262,11 @@ CREATE TABLE IF NOT EXISTS history(
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS history_request ON history(request_id, seq);
+CREATE TABLE IF NOT EXISTS history_prefixes(
+  session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
+  manifest   TEXT NOT NULL,
+  digest     TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events(
   seq        INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,

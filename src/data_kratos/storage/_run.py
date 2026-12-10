@@ -324,16 +324,33 @@ def read_history(store: Store, session_id: str, after_seq: int = 0, *, limit: in
                      AND (h.attempt_id = p.attempt_id OR h.seq = (
                          SELECT min(q.seq) FROM history q WHERE q.request_id = h.request_id AND q.role = 'user'))
                )
-               SELECT v.*, EXISTS (
+               SELECT v.*, (SELECT t.state FROM attempts t WHERE t.request_id = v.request_id
+                            ORDER BY t.number DESC LIMIT 1) AS request_state, EXISTS (
                    SELECT 1 FROM answers a WHERE a.request_id = v.request_id AND a.attempt_id = v.attempt_id
                      AND a.created_at = v.created_at AND v.role = 'assistant'
                      AND json_extract(v.payload, '$.draft') IS NULL AND json_extract(v.payload, '$.tool_calls') IS NULL
                ) AS formal FROM visible v ORDER BY seq LIMIT :limit""",
             {"sid": session_id, "after": after_seq, "limit": limit}).fetchall()
     return [{"seq": row["seq"], "session_id": row["session_id"], "formal": bool(row["formal"]),
+             "request_state": row["request_state"],
              "attempt_id": row["attempt_id"], "request_id": row["request_id"],
              "role": row["role"], "created_at": row["created_at"], "message": json.loads(row["payload"])}
             for row in rows]
+
+
+def read_history_prefix(store: Store, session_id: str) -> tuple[str, str] | None:
+    with store._read() as conn:
+        row = conn.execute("SELECT manifest, digest FROM history_prefixes WHERE session_id = ?", (session_id,)).fetchone()
+    return (row["manifest"], row["digest"]) if row else None
+
+
+def save_history_prefix(store: Store, session_id: str, manifest: str, digest: str) -> None:
+    with store._write() as conn:
+        _branches.require_live(conn, session_id)
+        conn.execute(
+            """INSERT INTO history_prefixes(session_id, manifest, digest) VALUES (?, ?, ?)
+               ON CONFLICT(session_id) DO UPDATE SET manifest = excluded.manifest, digest = excluded.digest""",
+            (session_id, manifest, digest))
 
 
 def append_event(store: Store, session_id: str, attempt_id: str, kind: str, payload: dict) -> int:

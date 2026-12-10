@@ -67,6 +67,8 @@ def send(app, attempt: dict, request: ModelRequest, config: ResolvedConfig, capa
             left = attempt["budget"]["max_calls"] - used
             check(app, attempt, left, clock)
             validate()
+            if capacity.get("input_sha256") not in (None, wire.body_sha256):
+                raise DispatchDeclined("capacity_unconfirmed", "实际请求与派发前计量的请求不一致")
             request_sha = put_artifact(store, request_bytes)
             check(app, attempt, left, clock)
             dispatched_facts = {**facts, "dispatches": [*facts["dispatches"], call_id]}

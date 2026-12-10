@@ -16,7 +16,7 @@ from data_kratos.contracts.codec import compact
 from data_kratos.evidence.read_api import author_basis
 from data_kratos.llm.api import ModelRequest, Unconfigured, assess_capacity
 from data_kratos.publication.api import align_handoff
-from data_kratos.runtime import _dispatch, _publish, _run, _tools
+from data_kratos.runtime import _dispatch, _history, _publish, _run, _tools
 from data_kratos.storage.api import (append_event, append_history, cancel_card, count_model_calls,
                                      read_attempt, read_card, run_inputs, seal_draft, session_revocation_count,
                                      update_attempt, write_card)
@@ -44,6 +44,7 @@ def run(app, attempt: dict) -> dict:
     effort, max_tokens = config.effective_reasoning("analysis"), config.output_limit("analysis")
     notices: list[str] = []
     repairing = False
+    history_retry = None
     while True:
         used = count_model_calls(store, session_id, request_id)
         left = budget["max_calls"] - used
@@ -59,53 +60,65 @@ def run(app, attempt: dict) -> dict:
         if facts["deadline_epoch"] - time() < budget["reserve_time_s"]:
             outgoing_notices.append(f"剩余运行时间约 {facts['deadline_epoch'] - time():.0f} 秒，请基于已有结果尽快成文。")
         revocations = session_revocation_count(store, session_id)
+        verify_prefix = None
 
         def validate():
-            if (session_revocation_count(store, session_id) != revocations
-                    or run_inputs(store, attempt_id, pending=True) != revisions):
-                raise _dispatch.DispatchDeclined("analysis_view_changed")
+            if session_revocation_count(store, session_id) != revocations:
+                raise _dispatch.DispatchDeclined("analysis_view_changed", "revocation_changed")
+            if run_inputs(store, attempt_id, pending=True) != revisions:
+                raise _dispatch.DispatchDeclined("analysis_view_changed", "revision_changed")
+            if verify_prefix is not None:
+                verify_prefix()
 
         view = [system, *model_view(app, session_id, current_seq), *added]
         offered_tools = None if repairing else tools
-        capacity = assess_capacity(config, with_notices(view, outgoing_notices), offered_tools, effort, max_tokens)
-        # 逼近可用上限：距上限已不足本次输出预留。容量无法确认时没有上限可比，不触发
-        near = capacity.get("limit") is not None and capacity["input_tokens"] > capacity["limit"] - max_tokens
-        # 基础收敛：越过 token 或字节软目标，或逼近、超过可用上限
-        if capacity.get("soft_exceeded") or capacity.get("bytes_exceeded") or near:
+
+        def measure(messages):
+            return assess_capacity(config, messages, offered_tools, effort, max_tokens)
+
+        def render(messages):
+            return with_notices([system, *messages, *added], outgoing_notices)
+
+        capacity = measure(with_notices(view, outgoing_notices))
+        cause = _history.pressure(capacity)
+        if cause:
             shorter = [system, *model_view(app, session_id, current_seq, converge=True), *added]
-            rechecked = assess_capacity(config, with_notices(shorter, outgoing_notices), offered_tools, effort, max_tokens)
-            if (rechecked.get("input_tokens") or 0) < (capacity.get("input_tokens") or 0):
-                reason = ("soft_target" if capacity.get("soft_exceeded")
-                          else "bytes_target" if capacity.get("bytes_exceeded") else "near_limit")
+            rechecked = measure(with_notices(shorter, outgoing_notices))
+            if _history.improves(rechecked, capacity, cause):
                 capacity = {**rechecked, "converged": {
-                    "reason": reason,
+                    "reason": cause,
                     "input_tokens_before": capacity["input_tokens"], "input_bytes_before": capacity["input_bytes"],
                     "packets": sum(1 for was, now in zip(view, shorter)
                                    if was["role"] == "tool" and was["content"] != now["content"])}}
                 view = shorter
         outgoing = with_notices(view, outgoing_notices)
-        if capacity["decision"] != "ok":
-            if (session_revocation_count(store, session_id) != revocations
-                    or run_inputs(store, attempt_id, pending=True) != revisions):
-                continue
-            if repairing:
-                delivery = _seal_and_publish(app, attempt, config)
-                if delivery is not None:
-                    return delivery
-                continue
-            reason = "over_capacity" if capacity["decision"] == "over" else "capacity_unconfirmed"
-            return _close(app, attempt, "stopped", reason, capacity.get("reason")
-                          or f"拟发输入 {capacity['input_tokens']} token，可容纳上限 {capacity['limit']}")
+        if app.history_prefix and (_history.pressure(capacity) or history_retry):
+            outgoing, capacity, verify_prefix = _history.select_prefix(
+                app, session_id, current_seq, render, measure, outgoing, capacity, history_retry)
         try:
+            if capacity["decision"] != "ok":
+                validate()
+                if repairing:
+                    delivery = _seal_and_publish(app, attempt, config)
+                    if delivery is not None:
+                        return delivery
+                    continue
+                reason = {"over": "over_capacity", "unsafe_history": "history_unavailable"}.get(
+                    capacity["decision"], "capacity_unconfirmed")
+                _emit(app, attempt, "capacity_refused", {"reason": reason, "capacity": capacity})
+                return _close(app, attempt, "stopped", reason, capacity.get("reason")
+                              or f"拟发输入 {capacity['input_tokens']} token，可容纳上限 {capacity['limit']}")
             reply, call_id = _dispatch.send(app, attempt, ModelRequest("analysis", max_tokens, outgoing, effort,
                                                                      offered_tools), config, capacity, time, validate,
                                              revisions=revisions)
         except _dispatch.DispatchDeclined as error:
             if error.reason == "analysis_view_changed":
+                history_retry = error.detail
                 continue
             if error.reason == "cancelled":
                 return _close(app, attempt, "cancelled", "cancelled", update=False)
             return _close(app, attempt, "stopped", error.reason, error.detail)
+        history_retry = None
         notices = []
         left_after = left - int(call_id is not None)
         if _run.is_cancelled(app, attempt_id):  # 回包已按原尝试记录；取消生效后不再执行工具或成文

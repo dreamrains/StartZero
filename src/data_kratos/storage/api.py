@@ -23,7 +23,7 @@ __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_
            "session_run_lock", "unfinished_run_sessions", "settle_interrupted_runs", "claim_queued_run",
            "write_run_input", "retrieve_run_input", "run_inputs", "seal_draft",
            "queued_run_ids", "edit_queued_run", "prioritize_queued_run",
-           "append_history", "read_history", "append_event", "read_events",
+           "append_history", "read_history", "read_history_prefix", "save_history_prefix", "append_event", "read_events",
            "model_dispatch", "finish_model_call", "session_revocation_count",
            "list_model_calls", "count_model_calls", "read_model_request_sha",
            "commit_answer", "read_answer", "read_request_answer", "list_session_answers", "answers_using_results",
@@ -90,6 +90,8 @@ edit_queued_run = _run.edit_queued_run
 prioritize_queued_run = _run.prioritize_queued_run
 append_history = _run.append_history
 read_history = _run.read_history
+read_history_prefix = _run.read_history_prefix
+save_history_prefix = _run.save_history_prefix
 append_event = _run.append_event
 read_events = _run.read_events
 model_dispatch = _run.model_dispatch

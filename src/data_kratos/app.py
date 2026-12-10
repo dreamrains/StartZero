@@ -94,6 +94,7 @@ class App:
     env_file: Path | None = None
     static_files: dict[str, bytes] = field(default_factory=dict)
     data_location: DataLocation | None = None
+    history_prefix: bool = False
 
     def config(self) -> ResolvedConfig:
         return resolve_config(self.config_dir, self.legacy_env, env_file=self.env_file)
@@ -138,12 +139,12 @@ class App:
 
 
 def create_app(data_dir: Path | str, config_dir: Path | None = None, legacy_env: Path | None = None,
-               transport: Transport | None = None, *, env_file: Path | None = None) -> App:
+               transport: Transport | None = None, *, env_file: Path | None = None, history_prefix: bool = False) -> App:
     """干净目录即可启动；配置缺失只在实际派发前反馈。"""
     store = Store(data_dir)
     initialize_files(store)
     return App(store=store, config_dir=config_dir or default_config_dir(),
-               legacy_env=legacy_env, transport=transport, env_file=env_file,
+               legacy_env=legacy_env, transport=transport, env_file=env_file, history_prefix=history_prefix,
                static_files={item["id"]: encode(signature(item["id"])) for item in catalog(include_all=True)})
 
 
@@ -153,6 +154,7 @@ def run_cli(argv: list[str] | None = None) -> int:
     parser.add_argument("--config-dir", type=Path, default=None, help="本机模型配置目录")
     parser.add_argument("--env-file", type=Path, help="显式使用本项目的模型配置文件")
     parser.add_argument("--install-root", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--history-prefix", action="store_true", help="启用实验性确定性历史前段压缩")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", help="显示数据目录与持久记录概况")
     serve = commands.add_parser("serve", help="启动本机 Web 服务")
@@ -178,7 +180,7 @@ def run_cli(argv: list[str] | None = None) -> int:
             if not (reopen / "kratos.db").is_file():
                 raise Unavailable(f"所选位置没有现有数据：{reopen}")
         root, location = _locate_data(reopen or options.data_dir, config, options.install_root)
-        app = create_app(root, config, env_file=options.env_file)
+        app = create_app(root, config, env_file=options.env_file, history_prefix=options.history_prefix)
         app.data_location = location
         return _dispatch(app, options)
     except KratosError as error:

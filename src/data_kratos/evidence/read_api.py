@@ -22,7 +22,7 @@ from data_kratos.storage.api import (answers_using_results, branch_has_answer, b
 
 __all__ = ["read_ref", "read_members", "availability", "attempt_results", "execution_receipt", "read_execution",
            "download", "answer_view", "request_answer_view", "session_answers", "published_result_answers", "source_summaries", "source_refs",
-           "source_preview", "execution_revisions", "authorized_history", "read_result_file", "file_page_sources",
+           "source_preview", "execution_revisions", "authorized_history", "history_answer_refs", "read_result_file", "file_page_sources",
            "file_page_available", "result_files", "readable_blocks", "execution_coverage",
            "audit_basis", "author_basis", "audit_sources", "answer_sources", "retained_review_content", "delivery_after_loss",
            "review_note_digest", "visible_delivery_item",
@@ -535,6 +535,20 @@ def session_answers(store, session_id: str, limit: int = 5) -> list[dict]:
     return list_session_answers(store, session_id, limit)
 
 
+def history_answer_refs(store, session_id: str, request_id: str) -> tuple[dict, set[str]]:
+    """For a closed history index, expose only the original answer and results that are still readable."""
+    record = read_request_answer(store, request_id)
+    if record is None or not _answer_in_scope(store, session_id, record):
+        return {}, {"unavailable"}
+    losses: set[str] = set()
+    view = _project(store, record["session_id"], record, losses=losses)
+    if view["redacted"]:
+        losses.add("narrowed")
+    if (losses or view["redacted"]) and not (view["blocks"] or view["products"]):
+        return {}, losses
+    return {"answer": f"answer:{view['answer_id']}", "results": view["products"]}, losses
+
+
 def published_result_answers(store, session_id: str, refs: set[str]) -> list[dict]:
     """定位精确引用所在的正式答复，只读登记关系；结果与原文另按当前授权核验。"""
     return [{"answer_id": record["answer_id"], "products": refs.intersection(record["products"]),
@@ -945,7 +959,7 @@ def _legacy_independent_formats(blocks, views, candidate, delivery_items, notes,
     return allowed
 
 
-def _project(store, session_id: str, record: dict) -> dict:
+def _project(store, session_id: str, record: dict, *, losses: set[str] | None = None) -> dict:
     """公开视图只带审核状态与扣留数量，审核理由等内部记录不外露。所沿用的来源说明按实际执行回指。"""
     cache: dict[str, dict] = {}
     pages = {}
@@ -1011,6 +1025,10 @@ def _project(store, session_id: str, record: dict) -> dict:
             if legacy_unverified and any(file["status"] == "available" and file not in permitted for file in view["files"]):
                 file_loss = True
             view["files"] = permitted
+    if losses is not None:
+        losses.update(states - {"available"})
+        losses.update(file["status"] for view in views for file in view["files"]
+                      if file["status"] in ("missing", "corrupt"))
     available_files = {view["ref"]: {file["format"] for file in view["files"] if file["status"] == "available"}
                        for view in views}
     visible_blocks = {block["id"] for block in blocks}
