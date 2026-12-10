@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from hashlib import sha256
+from platform import platform, python_version
 
 from data_kratos.analysis import _join, _methods, _multi, _python, _types, _worker
 from data_kratos.contracts.clock import now
@@ -111,7 +112,7 @@ def _run_export(app, context, args, bound, clock):
         table["rows"] = [[_types.preview_value(value) for value in row] for row in rows]
     spec = {"ref": item["ref"], "formats": list(dict.fromkeys(formats))}
     execution = _execution(context, "export", spec, bound, now())
-    execution.update(finished_at=now(), receipt={"parent_ref": item["ref"],
+    execution.update(finished_at=now(), receipt={**execution["receipt"], "parent_ref": item["ref"],
                                                 "rows": len(table["rows"]), "columns": table["columns"]})
     return register_export(app.store, execution, table, table.get("title") or item["name"], item["ref"],
                            depends=_sources(bound), parents=_consumed(bound), clock=clock)
@@ -126,7 +127,12 @@ def _execution(context: dict, mode: str, spec: dict, bound: list[dict], started_
     return {"execution_id": new_id("execution"), **context, "mode": mode, "spec": spec,
             "inputs": [{key: item[key] for key in INPUT_KEYS if key in item} for item in bound],
             "status": "running", "started_at": started_at, "finished_at": started_at,
-            "receipt": {}, "error": None}
+            "receipt": {"environment": _environment()}, "error": None}
+
+
+def _environment():
+    return {"python": python_version(), "platform": platform(), "pandas": _worker.pd.__version__,
+            "numpy": _worker.np.__version__}
 
 
 def _frame(table: dict):
@@ -192,6 +198,7 @@ def _run_method(app, context: dict, args: dict, bound: list[dict], frames: dict,
                          error={"type": type(error).__name__, "message": str(error)[:300]})
         return register_result(app.store, execution, [], clock=clock)
     execution.update(status="completed", finished_at=now(), receipt={
+        **execution["receipt"],
         "method": method.id, "params": spec["args"], "runtime": "in-process",
         "sample": result.sample, "limits": result.stats["limits"],
         **({"effects": result.effects} if result.effects is not None else {})})
@@ -230,7 +237,7 @@ def _run_multi(app, context, args, bound, cancelled, clock):
         title = goal
     result = _methods.MethodResult("daily_alignment", title, scope, coverage, coverage, frame)
     execution.update(status="partial" if findings else "completed", finished_at=now(),
-                     receipt={"method": method.id, "params": params, "runtime": "in-process",
+                     receipt={**execution["receipt"], "method": method.id, "params": params, "runtime": "in-process",
                               "sample": coverage, "limits": limits, "failed_members": findings})
     return register_result(app.store, execution, _method_members(result, bound), clock=clock)
 
@@ -249,7 +256,7 @@ def _run_join(app, context, args, bound, frames, clock):
              f"左独有 {sample['left_only_rows']}、右独有 {sample['right_only_rows']}。")
     result = _methods.MethodResult("joined", name or "两表连接结果", scope, sample, sample, table, effects)
     execution.update(status="completed", finished_at=now(),
-                     receipt={"method": method.id, "params": params, "runtime": "in-process", "sample": sample,
+                     receipt={**execution["receipt"], "method": method.id, "params": params, "runtime": "in-process", "sample": sample,
                               "effects": effects, "limits": sample["limits"]})
     members = _method_members(result, bound, formats=params["formats"])
     return register_result(app.store, execution, members, clock=clock,
@@ -329,7 +336,7 @@ def _run_python(app, context: dict, args: dict, bound: list[dict], frames: dict,
         _python.unregister(execution["execution_id"])
     execution["finished_at"] = now()
     result = outcome.get("result")
-    receipt = {key: outcome.get(key) for key in ("pid", "exit_code", "duration_ms", "process_closed")}
+    receipt = {**execution["receipt"], **{key: outcome.get(key) for key in ("pid", "exit_code", "duration_ms", "process_closed")}}
     receipt.update(runtime="local-python", timeout_seconds=timeout, code_sha256=digest,
                    stderr_tail=outcome.get("stderr_tail", ""))
     execution["receipt"] = receipt

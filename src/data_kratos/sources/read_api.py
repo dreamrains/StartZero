@@ -8,6 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from data_kratos.contracts.errors import Corrupt, Denied, Invalid, Missing, Unavailable
+from data_kratos.contracts.codec import TABLE_JSON_FORMAT, encode
 from data_kratos.contracts.file_refs import file_ref, logical_path
 from data_kratos.contracts.ids import parse_ref, source_ref
 from data_kratos.sources import _xlsx
@@ -18,7 +19,8 @@ from data_kratos.storage.api import (get_artifact, get_artifact_text, list_perso
                                      read_source_import, read_source_version)
 
 __all__ = ["SourceView", "resolve_source", "check_read_access", "read_version", "inspect_version", "current_version",
-           "detail", "list_sources", "personal_files", "preview_file_version", "read_source_file", "upload_source_id"]
+           "detail", "list_sources", "personal_files", "preview_file_version", "read_source_file", "upload_source_id",
+           "reproduction_source"]
 
 
 @dataclass
@@ -161,6 +163,19 @@ def read_source_file(store, session_id: str, source_id: str, *, text: bool = Fal
         data = read(store, record["sha256"])
     check_read_access(store, session_id, source_id)
     return record, data
+
+
+def reproduction_source(store, session_id: str, source_id: str) -> tuple[dict, bytes, str]:
+    """Return the exact authorized original, or the selected sheet rather than a whole workbook."""
+    record = check_read_access(store, session_id, source_id)
+    if record["format"] != "xlsx":
+        record, data = read_source_file(store, session_id, source_id)
+        return record, data, "original"
+    view = read_version(store, session_id, source_ref(record["name"], record["version"]))
+    data = encode({"format": TABLE_JSON_FORMAT, "columns": list(view.frame.columns),
+                   "rows": rows_as_json(view.frame), "worksheet": view.worksheet})
+    check_read_access(store, session_id, source_id)
+    return record, data, "worksheet"
 
 
 def detail(view: SourceView, limit: int | None = None, offset: int = 0) -> dict:

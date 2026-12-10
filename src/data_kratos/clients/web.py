@@ -16,7 +16,7 @@ from data_kratos.clients._access import BrowserAccess, EXCHANGE
 from data_kratos.clients._web_export import resource, resource_path
 from data_kratos.contracts.errors import Conflict, Corrupt, Denied, ExportFailed, Invalid, KratosError, Missing, Unavailable
 from data_kratos.read.api import (file_page, pending_card, personal_file_list, personal_file_preview,
-                                  projects, read_answer, read_run, request_answer, result_file, result_view,
+                                  projects, read_answer, read_answer_usage, read_run, reproduction_file, request_answer, result_file, result_view,
                                   session_answers, session_events, session_files, session_sources, session_turns, sessions,
                                   source_detail)
 from data_kratos.runtime.api import (add_run_input, assign_project, cancel_attempt, cancel_session_attempt,
@@ -104,6 +104,11 @@ class Web:
                  lambda m, q, b: _download(app, m, q))
         self._on("GET", "/api/sessions/{session_id}/results/{ref}",
                  lambda m, q, b: result_view(app, m["session_id"], m["ref"], _after(q), _limit(q)))
+        self._on("GET", "/api/sessions/{session_id}/answers/{answer_id}/reproduction",
+                 lambda m, q, b: _attachment(reproduction_file(app, m["session_id"], m["answer_id"],
+                                                                  q.get("ref"), _one(q, "files") == "1")))
+        self._on("GET", "/api/sessions/{session_id}/answers/{answer_id}/usage",
+                 lambda m, q, b: read_answer_usage(app, m["session_id"], m["answer_id"]))
         self._on("POST", "/api/sessions/{session_id}/requests", lambda m, q, b: _ask(app, m["session_id"], b))
         self._on("GET", "/api/sessions/{session_id}/requests", lambda m, q, b: session_unanswered(app, m["session_id"]))
         self._on("GET", "/api/requests/{request_id}", lambda m, q, b: _state(app, m["request_id"]))

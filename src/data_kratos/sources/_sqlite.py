@@ -9,7 +9,7 @@ from base64 import b64encode
 from contextlib import closing
 from math import isfinite
 from pathlib import Path
-from platform import python_version
+from platform import platform, python_version
 from tempfile import TemporaryDirectory
 from time import monotonic
 
@@ -131,7 +131,8 @@ def read(data, sql, parameters, max_rows, timeout, stopped, dispatched):
             raise Unavailable("SQLite 原件损坏或不可读") from error
         raise Invalid(f"SQLite 查询未完成：{error}", ["sql", "parameters"]) from error
     return {"columns": column_ids(labels), "labels": labels, "rows": rows, "storage_types": column_types,
-            "engine": {"sqlite": sqlite3.sqlite_version, "python": python_version(), "query_only": True},
+            "engine": {"sqlite": sqlite3.sqlite_version, "python": python_version(),
+                       "platform": platform(), "query_only": True},
             "limits": {"rows": max_rows, "bytes": MAX_BYTES, "timeout_s": timeout}}
 
 

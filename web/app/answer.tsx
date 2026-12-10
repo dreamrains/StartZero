@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { api, type Answer, type Page, type Product } from "./api";
+import { api, type Answer, type AnswerUsage, type Page, type Product } from "./api";
 import { DataTable, Icon, scalar, type Translate } from "./ui";
 
 function inline(text: string, citations: Answer["citations"]) {
@@ -63,6 +63,16 @@ function ResultPage({ session, reference, t }: { session: string; reference: str
   </>;
 }
 
+async function saveDownload(response: Response, fallback: string) {
+  const file = response.headers.get("Content-Disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file ? decodeURIComponent(file) : fallback;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function Result({ session, answerId, product, t, expanded = false }: {
   session: string; answerId: string; product: Product; t: Translate; expanded?: boolean;
 }) {
@@ -87,13 +97,7 @@ function Result({ session, answerId, product, t, expanded = false }: {
     setError("");
     try {
       const response = await api.file(session, answerId, ref, format);
-      const file = response.headers.get("Content-Disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = file ? decodeURIComponent(file) : filename || `${title}.${format}`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await saveDownload(response, filename || `${title}.${format}`);
     } catch (error) { setError((error as Error).message); }
   }
 
@@ -113,6 +117,11 @@ function Result({ session, answerId, product, t, expanded = false }: {
       {product.files.map(file => <button key={file.format} type="button" className="sk-btn sk-btn--ghost sk-btn--sm"
         disabled={file.status !== "available"} title={file.reason || t("下载", "Download")}
         onClick={() => void download(file.format, file.filename)}><Icon name="download" />{file.format.toUpperCase()}</button>)}
+      <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" onClick={() => {
+        setError("");
+        void api.reproduce(session, answerId, ref).then(response => saveDownload(response, "reproduction.zip"))
+          .catch(error => setError(error.message));
+      }}><Icon name="download" />{t("复现此结果", "Reproduce result")}</button>
     </div>
     {chartOpen && chartAvailable && chart && <iframe title={title} className="sz-chart"
       sandbox="allow-scripts" srcDoc={chart} />}
@@ -123,6 +132,9 @@ function Result({ session, answerId, product, t, expanded = false }: {
 
 export function FormalAnswer({ answer, session, t }: { answer: Answer; session: string; t: Translate }) {
   const { answer_id, citations } = answer;
+  const [usage, setUsage] = useState<AnswerUsage>();
+  const [evidenceError, setEvidenceError] = useState("");
+  useEffect(() => setUsage(undefined), [session, answer_id, answer.redacted, answer.delivery]);
   const review = answer.review.state;
   const placed = new Set<string>();
   const drawResult = (product: Product, expanded = false) =>
@@ -148,6 +160,31 @@ export function FormalAnswer({ answer, session, t }: { answer: Answer; session: 
     {answer.product_views.filter(view => !placed.has(view.ref)).map(view => drawResult(view))}
     {answer.notes.map((note, index) => <div className="sk-notice sk-notice--warn" key={index}><Text text={note} citations={citations} /></div>)}
     {(answer.sources.length > 0 || answer.items.length > 0) && <details className="sz-details"><summary>{t("依据与证据", "Sources and evidence")}</summary>
+      <div className="sk-table__foot">
+        <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" onClick={() => {
+          setEvidenceError("");
+          void api.answerUsage(session, answer_id).then(setUsage).catch(error => setEvidenceError(error.message));
+        }}>{t("实际用量", "Actual usage")}</button>
+        {answer.product_views.length > 0 && <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" onClick={() => {
+          setEvidenceError("");
+          void api.reproduce(session, answer_id).then(response => saveDownload(response, "reproduction.zip"))
+            .catch(error => setEvidenceError(error.message));
+        }}><Icon name="download" />{t("下载复现包", "Download reproduction ZIP")}</button>}
+      </div>
+      {usage && (usage.status === "restricted" ? <p role="status">{t("本轮完整用量当前不可读", "Full request usage is unavailable")}</p>
+        : <div role="status">
+          <p>{t(`实际派发 ${usage.dispatches} 次`, `${usage.dispatches} actual dispatches`)}
+            {" · "}{t(`审核 ${usage.calls.filter(call => call.purpose === "review").length} 次`,
+              `${usage.calls.filter(call => call.purpose === "review").length} reviews`)}</p>
+          {(["input", "output"] as const).map(key => {
+            const tokens = usage.tokens[key];
+            return <p key={key}>{key === "input" ? t("已知输入", "Known input") : t("已知输出", "Known output")}
+              {" "}{tokens.known_sum} tokens
+              {" · "}{t(`${tokens.reported_calls} 次有回执，${tokens.unknown_calls} 次未知`,
+                `${tokens.reported_calls} reported, ${tokens.unknown_calls} unknown`)}</p>;
+          })}
+        </div>)}
+      {evidenceError && <p role="alert">{evidenceError}</p>}
       {answer.sources.map(source => <section key={source.ref}>
         <strong>{source.ref}</strong>
         {source.description && <>

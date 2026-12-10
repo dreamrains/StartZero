@@ -84,6 +84,11 @@ export type Answer = {
   citations: Record<string, string>;
   sources: { ref: string; description_revision: number; description: Description | null }[];
 };
+export type AnswerUsage = {
+  status: string; dispatches?: number;
+  calls: { call_id: string; purpose: string }[];
+  tokens: Record<string, { known_sum: number; reported_calls: number; unknown_calls: number }>;
+};
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, readonly reason: string, detail: string) {
@@ -244,4 +249,8 @@ export const api = {
   result: (id: string, ref: string, offset: number) => object<Page>(`${result(id, ref)}?after=${offset}&limit=50`, page),
   file: (id: string, answerId: string, ref: string, format: string, inline = false) =>
     send(`${result(id, ref)}/files/${enc(format)}?answer_id=${enc(answerId)}${inline ? "&inline=1" : ""}`),
+  reproduce: (id: string, answerId: string, ref?: string) =>
+    send(`${session(id)}/answers/${enc(answerId)}/reproduction?files=1${ref ? `&ref=${enc(ref)}` : ""}`),
+  answerUsage: (id: string, answerId: string) =>
+    object<AnswerUsage>(`${session(id)}/answers/${enc(answerId)}/usage`, { status: "string", calls: "array", tokens: "object" }),
 };

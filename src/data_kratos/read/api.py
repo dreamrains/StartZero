@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from data_kratos.contracts.errors import KratosError, Unavailable
-from data_kratos.evidence.read_api import (answer_view, download, read_members, request_answer_view,
+from data_kratos.evidence.read_api import (answer_usage, answer_view, download, read_members, request_answer_view,
                                           session_answers as _session_answers)
+from data_kratos.read import _reproduction
 from data_kratos.read._files import file_page, session_files
 from data_kratos.sources.read_api import check_read_access, inspect_version, list_sources, personal_files, preview_file_version
 from data_kratos.storage.api import (list_projects, list_requests, list_sessions, queued_run_ids, read_attempt, read_card,
@@ -12,7 +13,8 @@ from data_kratos.storage.api import (list_projects, list_requests, list_sessions
 
 __all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
            "read_answer", "request_answer", "session_answers", "pending_card", "personal_file_list",
-           "personal_file_preview", "file_page", "session_files", "sessions", "session_turns", "projects"]
+           "personal_file_preview", "file_page", "session_files", "sessions", "session_turns", "projects",
+           "reproduction_file", "read_answer_usage"]
 
 STAGES = ("queued", "processing", "computing", "computed", "execution_failed", "exporting", "exported",
           "export_partial", "export_failed", "awaiting_confirmation",
@@ -75,6 +77,14 @@ def result_file(app, session_id: str, ref: str, fmt: str, answer_id: str | None 
 
 def result_view(app, session_id: str, ref: str, offset: int = 0, limit: int | None = None) -> dict:
     return read_members(app.store, session_id, ref, offset, limit)
+
+
+def reproduction_file(app, session_id, answer_id, selected=None, include_files=False):
+    return _reproduction.build(app.store, session_id, answer_id, selected, include_files)
+
+
+def read_answer_usage(app, session_id, answer_id):
+    return answer_usage(app.store, session_id, answer_id)
 
 
 def read_run(app, attempt_id: str) -> dict:

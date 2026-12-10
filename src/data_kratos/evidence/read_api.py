@@ -26,6 +26,7 @@ __all__ = ["read_ref", "read_members", "availability", "attempt_results", "execu
            "file_page_available", "result_files", "readable_blocks", "execution_coverage",
            "audit_basis", "author_basis", "audit_sources", "answer_sources", "retained_review_content", "delivery_after_loss",
            "review_note_digest", "visible_delivery_item",
+           "reproduction_materials", "reproduction_current", "answer_usage",
            "AUDIT_BASIS_LOST", "FILE_PAGE_GAP", "RESUME_PREFIX"]
 
 PAGE_MAX = 200
@@ -546,6 +547,24 @@ def answer_view(store, session_id: str, answer_id: str) -> dict:
     if record is None:
         raise Unavailable(f"正式答复不存在：{answer_id}")
     return _scoped_answer(store, session_id, record)
+
+
+def reproduction_materials(store, session_id, answer_id, selected, include_files):
+    from data_kratos.evidence._reproduction import materials
+
+    return materials(store, session_id, answer_id, selected, include_files)
+
+
+def reproduction_current(store, session_id, answer_id, scope):
+    from data_kratos.evidence._reproduction import still_current
+
+    return still_current(store, session_id, answer_id, scope)
+
+
+def answer_usage(store, session_id, answer_id):
+    from data_kratos.evidence._reproduction import answer_usage as summarize
+
+    return summarize(store, session_id, answer_id)
 
 
 def request_answer_view(store, session_id: str, request_id: str) -> dict | None:

@@ -36,7 +36,8 @@ STORAGE_OPS = {
                  "read_result", "list_attempt_results", "read_answer", "read_request_answer",
                  "list_session_answers", "answers_using_results", "read_card", "read_attempt", "read_source", "read_source_description",
                  "read_source_authorization", "sources_are_readable", "read_history",
-                 "read_legacy_file_reviews", "read_model_request_sha", "branch_has_answer", "branch_has_result"},
+                 "read_legacy_file_reviews", "read_model_request_sha", "branch_has_answer", "branch_has_result",
+                 "list_model_calls"},
 }
 
 PUBLIC_ENTRIES = {
