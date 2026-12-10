@@ -781,7 +781,7 @@ def retained_review_content(blocks: list[dict], notes: list[str], review: dict,
     if review_visible:
         return blocks, notes
     # A citation identifies a result, without attesting to the rest of the prose.
-    return [], [note for note in notes if not _review_note(note, review)]
+    return [], [note for note in notes if note == FILE_PAGE_GAP or not _review_note(note, review)]
 
 
 def _stored_request(store, session_id: str, attempt_id: str, call_id: str, purpose: str) -> dict:

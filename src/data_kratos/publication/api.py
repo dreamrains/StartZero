@@ -872,7 +872,7 @@ def resolve_delivery(store, session_id: str, composed: dict) -> tuple[dict, list
     blocks, notes = retained_review_content(blocks, composed["notes"], composed["review"], review_visible)
     with_files = [block for block in blocks if all(page_usable(page) for page in block.get("file_pages", []))]
     if len(with_files) != len(blocks):
-        notes = []
+        notes = [FILE_PAGE_GAP]
     if not review_visible:
         notes = notes if AUDIT_BASIS_LOST in notes else [*notes, AUDIT_BASIS_LOST]
     surviving = {block["id"] for block in with_files}
