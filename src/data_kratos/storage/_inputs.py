@@ -49,6 +49,16 @@ def _list(conn, attempt_id, pending):
     return [_input(row) for row in rows]
 
 
+def for_attempts(conn, attempt_ids):
+    rows = conn.execute(
+        "SELECT * FROM run_inputs WHERE attempt_id IN (SELECT value FROM json_each(?)) ORDER BY seq",
+        (_engine.canonical(attempt_ids),))
+    result = {}
+    for row in rows:
+        result.setdefault(row["attempt_id"], []).append(_input(row))
+    return result
+
+
 def has_pending(conn, attempt_id: str) -> bool:
     return conn.execute("SELECT 1 FROM run_inputs WHERE attempt_id=? AND state='pending' LIMIT 1",
                         (attempt_id,)).fetchone() is not None

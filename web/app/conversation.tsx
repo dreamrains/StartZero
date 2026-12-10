@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { api, ApiError, type Answer, type Card, type CardReply, type Event, type Source, type Turn } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError, errorText, type Answer, type Card, type CardReply, type Event, type Source, type Turn } from "./api";
 import { FormalAnswer } from "./answer";
 import { Icon, IconButton, type Translate } from "./ui";
 
@@ -15,41 +15,70 @@ type Conversation = {
 
 export function useConversation(session: string, version: number, onFailure: (error: unknown) => void) {
   const [data, setData] = useState<Conversation>();
+  const cache = useRef({ session: "", entries: new Map<string, { revision: number; answer: Answer | null }>() });
+  const updateAnswer = useCallback((id: string, answer: Answer) => {
+    if (cache.current.session !== id) return;
+    const entry = cache.current.entries.get(answer.answer_id);
+    if (!entry) return;
+    entry.answer = answer;
+    setData(current => current?.session === id ?
+      { ...current, answers: new Map(current.answers).set(answer.answer_id, answer) } : current);
+  }, []);
   useEffect(() => {
     if (!session) return;
+    if (cache.current.session !== session) cache.current = { session, entries: new Map() };
+    const { entries } = cache.current;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     let cursor = 0;
     let facts: Event[] = [];
     let previous = "";
-    let answers = new Map<string, Answer>();
-    let lastRefresh = 0;
 
     async function poll() {
       try {
         const [turns, events, sources] = await Promise.all([api.turns(session), api.events(session, cursor), api.sources(session)]);
-        const identity = JSON.stringify([turns, sources]);
-        if (identity !== previous || events.length || Date.now() - lastRefresh >= 5000) {
-          const ids = turns.flatMap(turn => turn.answer_id ? [turn.answer_id] : []);
-          answers = new Map(await Promise.all(ids.map(async id => [id, await api.answer(session, id)] as const)));
-          lastRefresh = Date.now();
-        }
         if (!active) return;
+        const identity = JSON.stringify([turns, sources]);
+        const revisions = new Map(turns.flatMap(turn =>
+          turn.answer_id ? [[turn.answer_id, turn.answer_revision] as const] : []));
+        let invalidated = false;
+        for (const [id, entry] of entries) {
+          if (revisions.get(id) === entry.revision) continue;
+          entries.delete(id);
+          invalidated = true;
+        }
+        const view = () => ({ session, turns, sources, events: facts, answers: new Map(
+          [...entries].flatMap(([id, entry]) => entry.answer ? [[id, entry.answer] as const] : []),
+        ) });
+        if (invalidated) setData(view());
         if (events.length) {
           facts = facts.concat(events);
           cursor = events[events.length - 1].seq;
         }
-        setData({ session, turns, sources, answers, events: facts });
+        const missing = [...revisions].filter(([id]) => !entries.has(id));
+        const loaded = await Promise.all(missing.map(async ([id, revision]) => {
+          try { return [id, { revision, answer: await api.answer(session, id) }] as const; }
+          catch (error) {
+            if (error instanceof ApiError && (error.status === 404 || error.code === "Denied"))
+              return [id, { revision, answer: null }] as const;
+            throw error;
+          }
+        }));
+        if (!active) return;
+        for (const [id, entry] of loaded) entries.set(id, entry);
+        if (identity !== previous || loaded.length || events.length) setData(view());
         previous = identity;
-        if (lastRefresh && answers.size) {
-          for (const id of answers.keys()) {
+        for (const [id, { answer }] of loaded) {
+          if (answer) {
             const mark = `startzero:${id}:formal-read`;
             if (!performance.getEntriesByName(mark).length) performance.mark(mark);
           }
         }
       } catch (error) {
         if (!active) return;
-        if (error instanceof ApiError && (error.code === "access_denied" || error.reason === "data_root_moved")) {
+        if (error instanceof ApiError && (error.code === "access_denied" || error.reason === "data_root_moved"
+          || error.status === 404)) {
+          entries.clear();
           setData(undefined);
           onFailure(error);
           return;
@@ -62,10 +91,12 @@ export function useConversation(session: string, version: number, onFailure: (er
     void poll();
     return () => { active = false; clearTimeout(timer); };
   }, [session, version, onFailure]);
-  return data?.session === session ? data : undefined;
+  return { data: data?.session === session ? data : undefined, updateAnswer };
 }
 
-function Confirmation({ session, card, refresh, t }: { session: string; card: Card; refresh: () => void; t: Translate }) {
+function Confirmation({ session, attempt, card, refresh, t }: {
+  session: string; attempt: string; card: Card; refresh: () => void; t: Translate;
+}) {
   const [index, setIndex] = useState(0);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [multiChoices, setMultiChoices] = useState<Record<string, string[]>>({});
@@ -73,7 +104,19 @@ function Confirmation({ session, card, refresh, t }: { session: string; card: Ca
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [adopt, setAdopt] = useState(false);
-  if (!card.available) return <aside className="sk-ask" role="status">{t("这张确认卡当前不可读", "This confirmation is no longer available")}</aside>;
+  async function cancel() {
+    setBusy(true);
+    setError("");
+    try { await api.stop(session, attempt); refresh(); }
+    catch (error) { setError(errorText(error, t)); }
+    finally { setBusy(false); }
+  }
+  const cancelButton = <button type="button" className="sk-btn sk-btn--ghost" disabled={busy}
+    onClick={() => void cancel()}>{t("取消待答", "Cancel confirmation")}</button>;
+  if (!card.available) return <aside className="sk-ask">
+    <p role="status">{t("这张确认卡当前不可读", "This confirmation is no longer available")}</p>
+    {cancelButton}{error && <p role="alert">{error}</p>}
+  </aside>;
   const question = card.questions[index];
   if (!question) return null;
   const complete = Boolean(text[question.id]?.trim() || choices[question.id] || multiChoices[question.id]?.length);
@@ -95,7 +138,7 @@ function Confirmation({ session, card, refresh, t }: { session: string; card: Ca
       await api.confirm(session, card.card_id, answers, useCurrent);
       refresh();
     } catch (error) {
-      setError((error as Error).message);
+      setError(errorText(error, t));
       setAdopt(error instanceof ApiError && error.reason === "source_version_changed");
     } finally { setBusy(false); }
   }
@@ -132,6 +175,7 @@ function Confirmation({ session, card, refresh, t }: { session: string; card: Ca
     </fieldset>
     {error && <p role="alert" className="sk-ask__err">{error}</p>}
     <div className="sk-ask__foot">
+      {cancelButton}
       {index > 0 && <button className="sk-btn sk-btn--ghost" onClick={() => setIndex(index - 1)}>{t("上一题", "Back")}</button>}
       <button className="sk-btn sk-btn--primary" disabled={busy || !complete} onClick={() => void submit()}>
         {index + 1 < card.questions.length ? t("下一题", "Next") : t("提交答复", "Submit confirmation")}</button>
@@ -171,9 +215,10 @@ function Process({ events, t }: { events: Event[]; t: Translate }) {
   </details>;
 }
 
-export function ConversationView({ data, t, refresh, failure, onRetrieve, onBranch }: {
+export function ConversationView({ data, t, refresh, failure, onRetrieve, onBranch, updateAnswer }: {
   data: Conversation; t: Translate; refresh: () => void; failure: (error: unknown) => void; onRetrieve: (text: string) => void;
   onBranch: (session: string, turn: Turn, includeAnswer: boolean) => void;
+  updateAnswer: (session: string, answer: Answer) => void;
 }) {
   const [busy, setBusy] = useState("");
   const [editing, setEditing] = useState<{ attempt: string; expected: string; text: string }>();
@@ -245,13 +290,11 @@ export function ConversationView({ data, t, refresh, failure, onRetrieve, onBran
           {queued ? t("移出队列", "Remove from queue") : t("停止分析", "Stop analysis")}</button>}
       </div>}
       <Process events={events} t={t} />
-      {turn.card && <Confirmation key={turn.card.card_id} card={turn.card} session={data.session} t={t} refresh={refresh} />}
-      {answer && <>
-        <FormalAnswer answer={answer} session={data.session} t={t} />
-        <div className="sk-actions">
-          <IconButton icon="branch" label={t("从此处分支", "Branch from here")} action={() => onBranch(data.session, turn, true)} />
-        </div>
-      </>}
+      {turn.card && <Confirmation key={turn.card.card_id} card={turn.card} attempt={turn.attempt_id}
+        session={data.session} t={t} refresh={refresh} />}
+      {turn.answer_id && <FormalAnswer key={turn.answer_id} answer={answer} session={data.session} t={t}
+        update={view => updateAnswer(data.session, view)}
+        branch={() => onBranch(data.session, turn, true)} />}
     </div>;
   })}</>;
 }

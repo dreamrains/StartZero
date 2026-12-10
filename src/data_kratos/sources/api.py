@@ -270,7 +270,7 @@ def confirm_description(store, session_id: str, ref: str, expected_revision: int
     payload = _description_form(form, record["columns"])
     state = write_source_description(store, record["source_id"], expected_revision, payload)
     if state == "changed":
-        raise Conflict("说明已被并发修改，请重新打开后核对")
+        raise Conflict("说明已被并发修改，请重新打开后核对", reason="description_changed")
     return {"ref": ref, "revision": expected_revision + 1, "description": payload}
 
 

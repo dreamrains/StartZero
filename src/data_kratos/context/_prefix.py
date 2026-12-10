@@ -6,7 +6,7 @@ import json
 from hashlib import sha256
 
 from data_kratos.contracts.codec import compact, encode
-from data_kratos.evidence.read_api import RESUME_PREFIX, history_answer_refs
+from data_kratos.evidence.read_api import history_answer_refs
 from data_kratos.storage.api import read_history_prefix, save_history_prefix
 
 RECENT_CLOSED = 2
@@ -75,11 +75,10 @@ def _index(store, session_id: str, raw: list[dict], rows: list[dict]) -> dict:
             losses.update(unavailable)
             if visible:
                 turn.update(answer_history=position, **visible)
-        elif row["role"] == "user" and not row["message"]["content"].startswith(RESUME_PREFIX):
-            if original["message"].get("input_id"):
-                turn.setdefault("revisions", []).append(position)
-            else:
-                turn.setdefault("question", position)
+        elif original.get("user_message") == "supplement":
+            turn.setdefault("revisions", []).append(position)
+        elif original.get("user_message") == "question":
+            turn.setdefault("question", position)
     return {
         "version": 1, "first": rows[0]["seq"], "last": rows[-1]["seq"],
         "history_sha256": fingerprint(raw), "authorized_sha256": fingerprint(rows),

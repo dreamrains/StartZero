@@ -12,6 +12,7 @@ from data_kratos.storage.api import list_model_calls, read_execution
 from test_v03_join import FORMATS, join_call, join_inputs
 from test_v03_multi import table, web_app
 from test_v03_sqlite import dispatches
+from test_v03_sources import select_north, workbook
 
 
 def unzip(response):
@@ -105,3 +106,57 @@ def test_reproduction_preserves_original_inputs_and_rechecks_after_revocation(ap
         assert web.get(f"{base}/usage").json()["status"] == "restricted"
         assert dispatches(cold) == sql and list_model_calls(cold.store, session) == calls
         assert read_execution(cold.store, joined["ref"].split(":")[1])["status"] == "completed"
+
+
+def test_branch_reproduction_requires_the_exact_sheet_and_version(app, monkeypatch):
+    with web_app(app) as web:
+        session = web.post("/api/sessions").json()["session_id"]
+        parent = f"/api/sessions/{session}"
+        v1 = select_north(web, parent, web.post(f"{parent}/sources", params={"filename": "data.xlsx"}, content=workbook(1)))
+        app.transport.steps[:] = [
+            lambda _: tool("north", "run_analysis", mode="python",
+                           inputs=[{"name": "t", "ref": v1["ref"]}], code="emit_table('north', data('t'))"),
+            lambda _: final(handoff("北区明细 [[p1]]", {"kind": "table", "ref": "p1"})),
+            lambda _: verdict("b1"),
+        ]
+        run = submit_request(app, session, "交北区明细")
+        identity = run["answer_id"]
+        v2 = select_north(web, parent, web.post(f"{parent}/sources/data/replace",
+                          params={"filename": "data.xlsx", "expected_version": 1}, content=workbook(10)))
+        branch = web.post(f"{parent}/branches", json={"answer_id": identity, "include_answer": True,
+                                                      "command_id": "fork"}).json()["session_id"]
+        child = f"/api/sessions/{branch}"
+        archive = f"{child}/answers/{identity}/reproduction"
+
+        def bind(version, worksheet, command):
+            result = web.post(f"{child}/source-bindings", json={"file_id": version["file_id"],
+                "file_version_id": version["file_version_id"], "worksheet": worksheet, "command_id": command})
+            assert result.status_code == 200, result.text
+            return result.json()
+
+        bind(v2, "North", "different-version")
+        bind(v1, "South", "different-sheet")
+        missing, files = unzip(web.get(archive))
+        assert missing["sources"] == [] and missing["missing"][0]["reason"] == "out_of_scope"
+        assert all(not path.startswith("sources/") for path in files)
+        same = bind(v1, "North", "original")
+        opened, files = unzip(web.get(archive))
+        [original] = opened["sources"]
+        assert original["file_version_id"] == v1["file_version_id"] and original["representation"] == "worksheet"
+        assert original["source_id"] != same["source_id"]
+        assert json.loads(files[original["path"]])["rows"] == [[30]]
+        remove = f"{child}/source-bindings/{same['source_id']}/remove"
+        before = _reproduction.ZipFile
+
+        def revoke_during_pack(*args, **kwargs):
+            assert web.post(remove, json={"command_id": "remove-exact"}).status_code == 200
+            return before(*args, **kwargs)
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(_reproduction, "ZipFile", revoke_during_pack)
+            denied, files = unzip(web.get(archive))
+        assert denied["sources"] == [] and all(not name.startswith("sources/") for name in files)
+        path = f"/api/personal-files/{v1['file_id']}/versions/{v1['file_version_id']}/revoke"
+        assert web.post(path, json={"command_id": "revoke-version"}).status_code == 200
+        revoked, _ = unzip(web.get(archive))
+        assert revoked["sources"] == revoked["results"] == []

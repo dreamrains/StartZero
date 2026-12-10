@@ -7,6 +7,7 @@ from conftest import admitted_client, final, handoff
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
 from data_kratos.runtime.api import submit_request
+from test_v03_multi import web_app
 
 
 def test_projects_move_same_named_sessions_by_identity_after_reopen(app):
@@ -52,3 +53,23 @@ def test_projects_move_same_named_sessions_by_identity_after_reopen(app):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_created_sessions_keep_their_initial_project_on_reopen(app):
+    with web_app(app) as web:
+        projects = [web.post("/api/projects", json={"command_id": name, "name": name}).json()["project_id"]
+                    for name in ("项目 A", "项目 B")]
+        locations = {}
+        for project in [*projects, None]:
+            command = {"command_id": f"create-{project}", "project_id": project}
+            session = web.post("/api/sessions", json=command).json()["session_id"]
+            assert web.post("/api/sessions", json=command).json()["session_id"] == session
+            locations[session] = project
+            app.transport.steps[:] = [lambda _: final(handoff("同名会话原答", {"kind": "text", "block": "b1"}, claim="none"))]
+            assert submit_request(app, session, "相同名称")["state"] == "committed"
+        assert web.post("/api/sessions", json={"project_id": "missing", "command_id": "invalid"}).status_code == 404
+    cold = create_app(app.store.root, app.config_dir, transport=app.transport)
+    with web_app(cold) as web:
+        rows = web.get("/api/sessions").json()
+        assert {row["session_id"]: row["project_id"] for row in rows} == locations
+        assert all(row["title"] == "相同名称" and row["latest_answer_id"] for row in rows)

@@ -8,8 +8,8 @@ from data_kratos.evidence.read_api import (answer_usage, answer_view, download, 
 from data_kratos.read import _reproduction
 from data_kratos.read._files import file_page, session_files
 from data_kratos.sources.read_api import check_read_access, inspect_version, list_sources, personal_files, preview_file_version
-from data_kratos.storage.api import (list_projects, list_requests, list_sessions, queued_run_ids, read_attempt, read_card,
-                                     read_events, request_attempts, require_live_session, run_inputs)
+from data_kratos.storage.api import (list_projects, list_sessions, read_attempt, read_card, read_events,
+                                     require_live_session, session_turn_records)
 
 __all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
            "read_answer", "request_answer", "session_answers", "pending_card", "personal_file_list",
@@ -32,24 +32,23 @@ def projects(app) -> list[dict]:
 def session_turns(app, session_id: str) -> list[dict]:
     """List durable request identities and their latest public status, including pending cards."""
     require_live_session(app.store, session_id)
+    inherited = _session_answers(app.store, session_id, -1, inherited=True)
+    local, positions, inputs, revisions = session_turn_records(app.store, session_id, inherited)
     turns = [
         {**answer, "session_id": session_id, "state": "committed", "stage": "committed",
          "inherited": True, "card": None, "queue_position": None, "queue_editable": False,
-         "inputs": [item for item in run_inputs(app.store, answer["attempt_id"]) if item["state"] == "applied"]}
-        for answer in _session_answers(app.store, session_id, -1, inherited=True)
+         "answer_revision": revisions[answer["session_id"]],
+         "inputs": [item for item in inputs.get(answer["attempt_id"], []) if item["state"] == "applied"]}
+        for answer in inherited
     ]
-    positions = {identity: index for index, identity in enumerate(queued_run_ids(app.store, session_id), 1)}
-    for request in list_requests(app.store, session_id):
-        attempts = request_attempts(app.store, request["request_id"])
-        if not attempts:
-            continue
-        run = _run_view(attempts[-1])
-        editable = run["state"] == "queued" and attempts[-1]["number"] == 1 and not attempts[-1]["facts"].get("resume")
-        turns.append({**run, "question": request["question"], "asked_at": request["created_at"],
+    for attempt, question, asked_at in local:
+        run = _run_view(attempt)
+        editable = run["state"] == "queued" and attempt["number"] == 1 and not attempt["facts"].get("resume")
+        turns.append({**run, "question": question, "asked_at": asked_at, "answer_revision": revisions[session_id],
                       "queue_position": positions.get(run["attempt_id"]) if run["state"] == "queued" else None,
                       "queue_editable": editable,
-                      "inputs": run_inputs(app.store, run["attempt_id"]),
-                      "card": pending_card(app, run["attempt_id"]) if run["state"] == "awaiting_confirmation" else None})
+                      "inputs": inputs.get(run["attempt_id"], []),
+                      "card": _pending_card(app, attempt) if run["state"] == "awaiting_confirmation" else None})
     return turns
 
 
@@ -150,6 +149,10 @@ def pending_card(app, attempt_id: str) -> dict | None:
     if attempt is None:
         raise Unavailable(f"尝试不存在：{attempt_id}")
     require_live_session(app.store, attempt["session_id"])
+    return _pending_card(app, attempt)
+
+
+def _pending_card(app, attempt: dict) -> dict | None:
     card_id = attempt["facts"].get("card_id")
     card = read_card(app.store, card_id) if card_id else None
     if card is None or card["state"] != "pending":

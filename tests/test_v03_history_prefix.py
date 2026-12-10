@@ -1,6 +1,8 @@
 """V03-08. Normal-entry capacity, canonical history, and first-write fault witnesses."""
 
+from contextlib import closing
 import json
+import sqlite3
 from dataclasses import replace
 from hashlib import sha256
 
@@ -8,11 +10,15 @@ import pytest
 from conftest import final, last_packet, tool, verdict
 from data_kratos.app import create_app
 from data_kratos.contracts.codec import compact
+from data_kratos.contracts.errors import Unavailable
+from data_kratos.context.api import history_prefix_view, history_segment
+from data_kratos.evidence.read_api import authorized_history
 from data_kratos.llm.api import sse
 from data_kratos.read.api import pending_card, request_answer, result_view
 from data_kratos.runtime import _dispatch, api as runtime
 from data_kratos.storage.api import (append_history, list_model_calls, read_events, read_history, read_history_prefix,
                                      read_result, request_attempts, save_history_prefix)
+from test_t13_confirmation import BOTH, FINAL_85, compute, waiting_for
 
 BYTES = " 数据" * 30_000
 TOKENS = " 0" * 40_000
@@ -55,6 +61,34 @@ def assert_shape(sent):
             assert not waiting
             waiting = {call["id"] for call in message.get("tool_calls", ())}
     assert not waiting
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_history_distinguishes_an_original_question_from_identical_card_text(app, legacy):
+    session, pending = waiting_for(app)
+    app.transport.steps[:] = [compute(), FINAL_85, lambda _: verdict("b1")]
+    runtime.answer_confirmation(app, session, pending["card_id"], BOTH)
+    [confirmation] = [row for row in read_history(app.store, session) if row.get("user_message") == "confirmation"]
+    identical = confirmation["message"]["content"]
+    if legacy:
+        with closing(sqlite3.connect(app.store.root / "kratos.db")) as conn, conn:
+            conn.execute("UPDATE history SET payload=json_remove(payload,'$.confirmation_card_id') WHERE seq=?",
+                         (confirmation["seq"],))
+    asked = reply(app, session, identical)
+    active_window(app, session)
+    reply(app, session, "当前轮")
+    runtime.revoke_source(app, session, "source:ledger:v1")
+    raw = read_history(app.store, session)
+    [question] = [row for row in raw if row["request_id"] == asked["request_id"] and row["role"] == "user"]
+    ref = f"history:{question['seq']}"
+    assert history_segment(app.store, session, ref=ref)["content"] == identical
+    assert [item["history_ref"] for item in history_segment(app.store, session, query=pending["card_id"])["candidates"]] == [ref]
+    with pytest.raises(Unavailable):
+        history_segment(app.store, session, ref=f"history:{confirmation['seq']}")
+    visible = {row["seq"]: row["message"]["content"] for row in authorized_history(app.store, session, raw)}
+    assert visible[question["seq"]] == identical and visible[confirmation["seq"]] != identical
+    index = history_prefix_view(app, session, raw[-1]["seq"]).index
+    assert ref in {turn.get("question") for turn in index["turns"]}
 
 
 @pytest.mark.parametrize(("padding", "limit", "cause", "signals"), [

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type DataLocation, type ImportTicket, type Page, type PersonalFile, type Project, type Session, type Settings, type Source, type SourceDetail } from "./api";
+import { api, ApiError, errorText, type DataLocation, type Description, type ImportTicket, type Page, type PersonalFile, type Project, type Session, type Settings, type Source, type SourceDetail } from "./api";
 import { DataTable, Icon, Modal, scalar, type Translate } from "./ui";
 
 export type Theme = "system" | "light" | "dark";
@@ -32,7 +32,7 @@ export function SettingsPanel({ close, t, settings, onSaved, theme, setTheme, la
     try {
       onSaved((await api.saveSettings(draft)).settings);
       setMessage(t("连接测试通过，已保存", "Connection verified and saved"));
-    } catch (error) { setMessage((error as Error).message); }
+    } catch (error) { setMessage(errorText(error, t)); }
     finally { setBusy(false); }
   }
   return <Modal title={t("设置", "Settings")} close={close} t={t} id="settings">
@@ -96,7 +96,7 @@ function DataLocationPanel({ t }: { t: Translate }) {
   const command = useRef<{ id: string; path: string } | null>(null);
   useEffect(() => {
     let live = true;
-    api.dataLocation().then(result => { if (live) setValue(result); }).catch(error => { if (live) setError(error.message); });
+    api.dataLocation().then(result => { if (live) setValue(result); }).catch(error => { if (live) setError(errorText(error, t)); });
     return () => { live = false; };
   }, []);
   async function submit(event: FormEvent) {
@@ -108,7 +108,7 @@ function DataLocationPanel({ t }: { t: Translate }) {
     try {
       const result = await api.moveData(path, command.current.id);
       if (value) setValue({ ...value, can_move: false, ...result });
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) { setError(errorText(error, t)); }
     finally { setBusy(false); }
   }
   async function cleanup() {
@@ -120,7 +120,7 @@ function DataLocationPanel({ t }: { t: Translate }) {
       await api.cleanupData(value.old_copy.path);
       setValue(await api.dataLocation());
       setConfirmCleanup(false);
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) { setError(errorText(error, t)); }
     finally { setBusy(false); }
   }
   const label = value?.source === "saved" ? t("已选位置", "Saved location") :
@@ -184,7 +184,7 @@ export function UploadPanel({ close, t, session, saved, replace }: PanelProps & 
         if ("ticket_id" in imported) setTicket(imported);
         else saved(imported.ref);
       }
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) { setError(errorText(error, t)); }
     finally { setBusy(false); }
   }
   const title = ticket ? t("选择工作表", "Select worksheet") :
@@ -225,31 +225,61 @@ function DescriptionForm({ data, session, t, saved }: {
 }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const existing = data.description;
+  const [existing, setExisting] = useState(data.description);
+  const [conflict, setConflict] = useState(false);
+  const [draft, setDraft] = useState<Omit<Description, "revision">>(() => ({
+    grain: existing?.grain ?? "", columns: existing?.columns ?? {},
+  }));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const columns = Object.fromEntries(data.columns.map((column, index) => [column, {
-      meaning: String(form.get(`meaning-${index}`) || ""), unit: String(form.get(`unit-${index}`) || ""),
-    }]));
     setBusy(true);
     try {
-      await api.description(session, data.ref, { expected_revision: existing?.revision ?? 0, grain: String(form.get("grain")), columns });
+      await api.description(session, data.ref, { expected_revision: existing?.revision ?? 0, ...draft });
       setMessage(t("已保存说明", "Description saved"));
       saved();
-    } catch (error) { setMessage((error as Error).message); }
+    } catch (error) {
+      setMessage(errorText(error, t));
+      if (error instanceof ApiError && error.reason === "description_changed") {
+        try {
+          const latest = (await api.source(session, data.ref, 1)).description;
+          setDraft(previous => ({
+            grain: previous.grain === (existing?.grain ?? "") ? latest?.grain ?? "" : previous.grain,
+            columns: Object.fromEntries(data.columns.map(column => [column, Object.fromEntries(
+              (["meaning", "unit"] as const).map(field => {
+                const value = previous.columns[column]?.[field] ?? "";
+                return [field, value === (existing?.columns[column]?.[field] ?? "") ?
+                  latest?.columns[column]?.[field] ?? "" : value];
+              }),
+            )])),
+          }));
+          setExisting(latest);
+          setConflict(true);
+        } catch (reloadError) { setMessage(errorText(reloadError, t)); }
+      }
+    }
     finally { setBusy(false); }
   }
+  function change(column: string, field: "meaning" | "unit", value: string) {
+    setDraft(current => ({ ...current, columns: { ...current.columns, [column]: { ...current.columns[column], [field]: value } } }));
+  }
   return <details><summary>{t("编辑来源说明", "Edit source description")}</summary>
-    <form className="sz-fields" key={existing?.revision ?? 0} onSubmit={event => void submit(event)}>
+    <form className="sz-fields" onSubmit={event => void submit(event)}>
+      {conflict && <div className="sk-notice" role="status">
+        <p>{t(`当前保存版本 v${existing?.revision ?? 0}。已保留你的修改，请核对后保存。`,
+          `Current saved revision v${existing?.revision ?? 0}. Your edits are kept. Check them before saving.`)}</p>
+        {existing?.grain && <p>{existing.grain}</p>}
+        {Object.entries(existing?.columns ?? {}).map(([column, fields]) => <p key={column}>
+          {[column, fields.meaning, fields.unit].filter(Boolean).join(" · ")}</p>)}
+      </div>}
       <label className="sz-field">{t("数据粒度", "Row grain")}
-        <input className="sk-input" name="grain" defaultValue={existing?.grain || ""} /></label>
+        <input className="sk-input" name="grain" disabled={busy} value={draft.grain}
+          onChange={event => setDraft({ ...draft, grain: event.target.value })} /></label>
       {data.columns.map((column, index) => <fieldset key={index} className="sz-fields">
         <legend>{column}</legend>
-        <label className="sz-field">{t("含义", "Meaning")}<input className="sk-input" name={`meaning-${index}`}
-          defaultValue={existing?.columns[column]?.meaning ?? ""} /></label>
-        <label className="sz-field">{t("单位", "Unit")}<input className="sk-input" name={`unit-${index}`}
-          defaultValue={existing?.columns[column]?.unit ?? ""} /></label>
+        <label className="sz-field">{t("含义", "Meaning")}<input className="sk-input" name={`meaning-${index}`} disabled={busy}
+          value={draft.columns[column]?.meaning ?? ""} onChange={event => change(column, "meaning", event.target.value)} /></label>
+        <label className="sz-field">{t("单位", "Unit")}<input className="sk-input" name={`unit-${index}`} disabled={busy}
+          value={draft.columns[column]?.unit ?? ""} onChange={event => change(column, "unit", event.target.value)} /></label>
       </fieldset>)}
       <button className="sk-btn sk-btn--secondary" disabled={busy}>{t("保存说明", "Save description")}</button>
       {message && <p role="status">{message}</p>}
@@ -263,6 +293,7 @@ function SQLiteQueryForm({ session, database, sources, t, saved }: {
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const pending = useRef<{ key: string; command: string } | null>(null);
   const prior = sources.find(source => source.ref === target);
   async function query(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -270,18 +301,21 @@ function SQLiteQueryForm({ session, database, sources, t, saved }: {
     setBusy(true);
     setError("");
     try {
-      const snapshot = await api.querySQLite(session, database, {
-        command_id: crypto.randomUUID(), name: prior?.name ?? String(form.get("name")),
+      const query = { name: prior?.name ?? String(form.get("name")),
         sql: String(form.get("sql")), parameters: String(form.get("parameters")) || "[]", expected_version: prior?.version,
-      });
+      };
+      const key = JSON.stringify([database, query]);
+      if (pending.current?.key !== key) pending.current = { key, command: crypto.randomUUID() };
+      const snapshot = await api.querySQLite(session, database, { command_id: pending.current.command, ...query });
+      pending.current = null;
       saved(snapshot.ref);
     } catch (error) {
       setError(error instanceof SyntaxError ? t("绑定参数须为合法 JSON", "Enter valid JSON for the bound parameters") :
-        (error as Error).message);
+        errorText(error, t));
     }
     finally { setBusy(false); }
   }
-  return <form className="sz-fields" onSubmit={query}>
+  return <form className="sz-fields" onSubmit={query} onChange={() => { if (!busy) pending.current = null; }}>
     <label className="sz-field">{t("保存查询快照", "Save query snapshot")}
       <select className="sk-input" value={target} onChange={event => setTarget(event.target.value)}>
         <option value="">{t("新建快照", "New snapshot")}</option>
@@ -325,7 +359,7 @@ export function SourcesPanel({ close, t, sources, selected, session, changed, re
     if (!ref) return;
     let current = true;
     api.source(session, ref, limit).then(value => { if (current) setDetail(value); }).catch(error => {
-      if (current) setError(error.message);
+      if (current) setError(errorText(error, t));
     });
     return () => { current = false; };
   }, [ref, session, limit, revision, readable]);
@@ -340,7 +374,7 @@ export function SourcesPanel({ close, t, sources, selected, session, changed, re
       setDetail(undefined);
       reload(value => value + 1);
       changed();
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) { setError(errorText(error, t)); }
     finally { setBusy(false); }
   }
   return <Modal title={t("会话来源", "Session sources")} close={close} t={t} id="source-details">
@@ -390,17 +424,20 @@ type FileActions = {
   sessions: Session[]; projects: Project[]; current: string; introduce: (selection: Introduction) => Promise<void>; changed: () => void;
 };
 
-export function DataSpace({ t, upload, files, ...actions }: FileActions & {
-  t: Translate; upload: () => void; files: PersonalFile[];
+export function DataSpace({ t, upload, files, loadError, ...actions }: FileActions & {
+  t: Translate; upload: () => void; files?: PersonalFile[]; loadError?: Error;
 }) {
   const [fileId, select] = useState("");
-  const file = files.find(file => file.file_id === fileId);
+  const file = files?.find(file => file.file_id === fileId);
   return <>
     <header className="sk-head"><span className="sk-head__title">{t("数据空间", "Data space")}</span><span className="sk-spacer" />
       <button className="sk-btn sk-btn--primary" onClick={upload}><Icon name="upload" />{t("上传文件", "Upload file")}</button>
     </header>
     <div className="sk-scroll"><div className="sk-col sz-asset-list">
-      {file ? <PersonalPreview key={file.file_id} file={file} close={() => select("")} t={t} {...actions} /> :
+      {loadError ? <div><p role="alert">{t("文件列表加载失败", "Could not load files")} · {errorText(loadError, t)}</p>
+        <button className="sk-btn sk-btn--secondary" onClick={actions.changed}>{t("重试", "Retry")}</button></div> :
+        file ? <PersonalPreview key={file.file_id} file={file} close={() => select("")} t={t} {...actions} /> :
+        !files ? <p role="status">{t("正在加载文件", "Loading files")}</p> :
         !files.length ? <p>{t("尚无文件", "No files yet")}</p> :
           <table className="sk-table">
             <thead><tr><th>{t("文件", "File")}</th><th>{t("版本", "Version")}</th><th>{t("状态", "Status")}</th></tr></thead>
@@ -440,7 +477,7 @@ function PersonalPreview({ file, close, t, sessions, projects, current, introduc
     if (status !== "available") return;
     let current = true;
     api.personalPreview(file.file_id, id, sheet, limit).then(value => { if (current) setPage(value); }).catch(error => {
-      if (current) setError(error.message);
+      if (current) setError(errorText(error, t));
     });
     return () => { current = false; };
   }, [file.file_id, id, sheet, limit, status]);
@@ -461,7 +498,7 @@ function PersonalPreview({ file, close, t, sessions, projects, current, introduc
         await introduce({ command: pending.current.command, file: file.file_id, version: id, worksheet: sheet || null, target });
       }
       pending.current = null;
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) { setError(errorText(error, t)); }
     finally { setBusy(false); }
   }
   return <div className="sz-fields">
@@ -483,7 +520,10 @@ function PersonalPreview({ file, close, t, sessions, projects, current, introduc
       </select>
     </label>
     {status && status !== "available" && <p role="status">{fileStatus(status, t)}</p>}
-    {page && status === "available" && <><DataTable columns={page.columns} rows={page.rows} />{page.note && <p>{page.note}</p>}</>}
+    {page && status === "available" && <>
+      <p role="status">{t(`显示 ${page.rows.length} 行，共 ${page.row_count} 行`,
+        `Showing ${page.rows.length} of ${page.row_count} rows`)}</p>
+      <DataTable columns={page.columns} rows={page.rows} />{page.note && <p>{page.note}</p>}</>}
     {status === "available" && <>
       <label className="sz-field">{t("目标会话", "Target session")}
         <select className="sk-input" aria-label={t("目标会话", "Target session")} value={target} onChange={event => setTarget(event.target.value)}>

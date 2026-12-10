@@ -274,6 +274,21 @@ def request_attempts(store: Store, request_id: str) -> list[dict]:
     return [_attempt(row) for row in rows]
 
 
+def session_turn_records(store: Store, session_id: str, inherited: list[dict]) -> tuple:
+    with store._read() as conn:
+        rows = conn.execute(
+            """SELECT a.*, json_extract(r.payload, '$.question') AS asked, r.created_at AS asked_at
+               FROM requests r JOIN attempts a ON a.rowid = (
+                   SELECT t.rowid FROM attempts t WHERE t.request_id = r.request_id ORDER BY t.number DESC LIMIT 1
+               ) WHERE r.session_id = ? ORDER BY r.rowid""", (session_id,)).fetchall()
+        positions = {row["attempt_id"]: index for index, row in enumerate(_queued(conn, session_id), 1)}
+        identities = [row["attempt_id"] for row in rows] + [item["attempt_id"] for item in inherited]
+        inputs = _inputs.for_attempts(conn, identities)
+        owners = {session_id, *(item["session_id"] for item in inherited)}
+        revisions = {owner: _revocation_count(conn, owner) for owner in owners}
+    return [(_attempt(row), row["asked"], row["asked_at"]) for row in rows], positions, inputs, revisions
+
+
 def _attempt(row) -> dict:
     attempt = {key: row[key] for key in ("attempt_id", "session_id", "request_id", "number", "state",
                                          "question", "config_version", "credential_version", "stop_reason",
@@ -324,18 +339,28 @@ def read_history(store: Store, session_id: str, after_seq: int = 0, *, limit: in
                      AND (h.attempt_id = p.attempt_id OR h.seq = (
                          SELECT min(q.seq) FROM history q WHERE q.request_id = h.request_id AND q.role = 'user'))
                )
-               SELECT v.*, (SELECT t.state FROM attempts t WHERE t.request_id = v.request_id
+               SELECT v.*, v.role = 'user' AND v.seq = (
+                   SELECT min(q.seq) FROM history q WHERE q.request_id = v.request_id AND q.role = 'user'
+               ) AS first_user, (SELECT t.state FROM attempts t WHERE t.request_id = v.request_id
                             ORDER BY t.number DESC LIMIT 1) AS request_state, EXISTS (
                    SELECT 1 FROM answers a WHERE a.request_id = v.request_id AND a.attempt_id = v.attempt_id
                      AND a.created_at = v.created_at AND v.role = 'assistant'
                      AND json_extract(v.payload, '$.draft') IS NULL AND json_extract(v.payload, '$.tool_calls') IS NULL
                ) AS formal FROM visible v ORDER BY seq LIMIT :limit""",
             {"sid": session_id, "after": after_seq, "limit": limit}).fetchall()
-    return [{"seq": row["seq"], "session_id": row["session_id"], "formal": bool(row["formal"]),
-             "request_state": row["request_state"],
-             "attempt_id": row["attempt_id"], "request_id": row["request_id"],
-             "role": row["role"], "created_at": row["created_at"], "message": json.loads(row["payload"])}
-            for row in rows]
+    result = []
+    for row in rows:
+        message = json.loads(row["payload"])
+        value = {key: row[key] for key in ("seq", "session_id", "request_state", "attempt_id", "request_id",
+                                           "role", "created_at")}
+        value.update(formal=bool(row["formal"]), message=message)
+        if row["role"] == "user":
+            # Old rows have the same structure: first request, tagged supplements, then card replies.
+            value["user_message"] = ("supplement" if message.get("input_id") else
+                                     "question" if row["first_user"] and not message.get("confirmation_card_id")
+                                     else "confirmation")
+        result.append(value)
+    return result
 
 
 def read_history_prefix(store: Store, session_id: str) -> tuple[str, str] | None:
@@ -374,11 +399,15 @@ def read_events(store: Store, session_id: str, after_seq: int = 0) -> list[dict]
 def session_revocation_count(store: Store, session_id: str) -> int:
     """会话授权变更标记。源版撤权只追加一次，投影跨过撤权时需重建。"""
     with store._read() as conn:
-        return conn.execute(
-            """SELECT count(DISTINCT r.source_id) FROM effective_source_revocations r JOIN sources s USING(source_id)
-               WHERE s.session_id = :sid OR s.session_id IN (
-                   SELECT a.session_id FROM branch_answers b JOIN answers a USING(answer_id) WHERE b.session_id = :sid
-               )""", {"sid": session_id}).fetchone()[0]
+        return _revocation_count(conn, session_id)
+
+
+def _revocation_count(conn, session_id):
+    return conn.execute(
+        """SELECT count(DISTINCT r.source_id) FROM effective_source_revocations r JOIN sources s USING(source_id)
+           WHERE s.session_id = :sid OR s.session_id IN (
+               SELECT a.session_id FROM branch_answers b JOIN answers a USING(answer_id) WHERE b.session_id = :sid
+           )""", {"sid": session_id}).fetchone()[0]
 
 
 @contextmanager

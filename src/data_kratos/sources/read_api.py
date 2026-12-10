@@ -14,7 +14,7 @@ from data_kratos.contracts.ids import parse_ref, source_ref
 from data_kratos.sources import _xlsx
 from data_kratos.sources._table import (check_preview_limit, column_summary, declared_encoding, load_table,
                                         parse_table, rows_as_json)
-from data_kratos.storage.api import (get_artifact, get_artifact_text, list_personal_files, list_session_sources, read_file_version,
+from data_kratos.storage.api import (exact_source_binding, get_artifact, get_artifact_text, list_personal_files, list_session_sources, read_file_version,
                                      read_pointer, read_source, read_source_authorization, read_source_description,
                                      read_source_import, read_source_version)
 
@@ -165,17 +165,25 @@ def read_source_file(store, session_id: str, source_id: str, *, text: bool = Fal
     return record, data
 
 
-def reproduction_source(store, session_id: str, source_id: str) -> tuple[dict, bytes, str]:
+def reproduction_source(store, session_id: str, source_id: str) -> tuple[dict, bytes, str, str]:
     """Return the exact authorized original, or the selected sheet rather than a whole workbook."""
-    record = check_read_access(store, session_id, source_id)
+    record = read_source(store, source_id)
+    if record is None:
+        raise Unavailable(f"来源版不存在：{source_id}")
+    _require_read_access(store, record["session_id"], record)
+    binding = record if record["session_id"] == session_id else exact_source_binding(store, session_id, record)
+    if binding is None:
+        raise Denied("other_session", "当前会话未引入该精确来源版")
     if record["format"] != "xlsx":
-        record, data = read_source_file(store, session_id, source_id)
-        return record, data, "original"
-    view = read_version(store, session_id, source_ref(record["name"], record["version"]))
-    data = encode({"format": TABLE_JSON_FORMAT, "columns": list(view.frame.columns),
-                   "rows": rows_as_json(view.frame), "worksheet": view.worksheet})
-    check_read_access(store, session_id, source_id)
-    return record, data, "worksheet"
+        _, data = read_source_file(store, session_id, binding["source_id"])
+        representation = "original"
+    else:
+        view = read_version(store, session_id, source_ref(binding["name"], binding["version"]))
+        data = encode({"format": TABLE_JSON_FORMAT, "columns": list(view.frame.columns),
+                       "rows": rows_as_json(view.frame), "worksheet": view.worksheet})
+        check_read_access(store, session_id, binding["source_id"])
+        representation = "worksheet"
+    return record, data, representation, binding["source_id"]
 
 
 def detail(view: SourceView, limit: int | None = None, offset: int = 0) -> dict:

@@ -102,11 +102,11 @@ def _require_sqlite_parent(conn, session_id: str, source_id: str) -> None:
 def _snapshot_target(conn, session_id: str, name: str, expected_version: int | None):
     prior = _current_source(conn, session_id, name)
     if (prior["version"] if prior else None) != expected_version:
-        raise Conflict("快照目标已存在或换版，请核对当前版本")
+        raise Conflict("快照目标已存在或换版，请核对当前版本", reason="snapshot_changed")
     if prior:
         existing = conn.execute(_SOURCE + " WHERE s.source_id=?", [prior["source_id"]]).fetchone()
         if existing["format"] != "sqlite-snapshot":
-            raise Conflict("该名称属于其它来源，请为快照选用新名称")
+            raise Conflict("该名称属于其它来源，请为快照选用新名称", reason="snapshot_name_taken")
     return prior
 
 
@@ -289,6 +289,18 @@ def list_session_sources(store: Store, session_id: str) -> list[dict]:
             " AND s.name = p.name AND s.version = p.version WHERE p.session_id = ? ORDER BY s.name",
             [session_id]).fetchall()
     return [_source(row) for row in rows]
+
+
+def exact_source_binding(store: Store, session_id: str, original: dict) -> dict | None:
+    if original["file_version_id"] is None:
+        return None
+    with store._read() as conn:
+        row = conn.execute(
+            _SOURCE + " WHERE s.session_id = ? AND b.file_version_id = ? AND b.worksheet IS ? AND s.sha256 = ?"
+            " AND NOT EXISTS (SELECT 1 FROM effective_source_revocations a WHERE a.source_id = s.source_id)"
+            " ORDER BY s.rowid LIMIT 1",
+            (session_id, original["file_version_id"], original["worksheet"], original["sha256"])).fetchone()
+    return _source(row) if row else None
 
 
 def _source(row: sqlite3.Row) -> dict:

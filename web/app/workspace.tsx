@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, ApiError, enter, type PersonalFile, type Project, type Session, type Settings, type Source, type Turn } from "./api";
+import { api, ApiError, enter, errorText, type PersonalFile, type Project, type Session, type Settings, type Source, type Turn } from "./api";
 import { ConversationView, isRunning, stageLabel, useConversation } from "./conversation";
 import { DataSpace, SettingsPanel, SourcesPanel, UploadPanel, type Language, type SendMode, type Theme } from "./panels";
 import { ProjectPanel, SessionList } from "./projects";
@@ -32,6 +32,7 @@ function remember(key: string, value: string) {
   }
 }
 const locator = (session: string) => `kratos.pending.${session}`;
+const readPrefix = "kratos.read.";
 
 export function Workspace() {
   const [page, setPage] = useState<"chat" | "data">("chat");
@@ -39,16 +40,19 @@ export function Workspace() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [session, setSession] = useState("");
   const [settings, setSettings] = useState<Settings>();
-  const [files, setFiles] = useState<PersonalFile[]>([]);
+  const [files, setFiles] = useState<PersonalFile[]>();
+  const [filesError, setFilesError] = useState<Error>();
   const [panel, setPanel] = useState<Panel>();
   const [connection, setConnection] = useState<"starting" | "connected" | "denied" | "offline">("starting");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<string | Error>("");
+  const [readAnswers, setReadAnswers] = useState<Record<string, string>>({});
   const [version, setVersion] = useState(0);
   const [draft, setDraft] = useState("");
   const [deleting, setDeleting] = useState<Session>();
   const [deleteBusy, setDeleteBusy] = useState(false);
   const forkPending = useRef(false);
   const forkCommands = useRef(new Map<string, string>());
+  const projectSessionCommands = useRef(new Map<string, string>());
   const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState("");
@@ -71,9 +75,10 @@ export function Workspace() {
       return;
     }
     if (error instanceof TypeError) { setConnection("offline"); return; }
-    setNotice((error as Error).message);
+    setNotice(error instanceof Error ? error : String(error));
   }, []);
-  const conversation = useConversation(connection === "connected" || connection === "offline" ? session : "", version, failure);
+  const { data: conversation, updateAnswer } = useConversation(
+    connection === "connected" || connection === "offline" ? session : "", version, failure);
   const activeTurn = conversation?.turns.find(turn => isRunning(turn) && turn.state !== "queued");
   const refresh = useCallback(() => setVersion(value => value + 1), []);
 
@@ -86,7 +91,7 @@ export function Workspace() {
       targetAnswer.current = params.get("answer_id") || "";
       setSession(current => list.some(item => item.session_id === current) ? current :
         list.find(item => item.session_id === saved)?.session_id || "");
-      if (saved && !list.some(item => item.session_id === saved)) setNotice("会话不可用 / Session unavailable");
+      if (saved && !list.some(item => item.session_id === saved)) setNotice(new ApiError(404, "session_unavailable", "", ""));
       setSessions(list);
       setProjects(projectList);
       setSettings(initialSettings);
@@ -132,7 +137,12 @@ export function Workspace() {
   useEffect(() => {
     if (page !== "data" || connection !== "connected") return;
     let active = true;
-    api.personal().then(list => { if (active) setFiles(list); }).catch(error => { if (active) failure(error); });
+    setFilesError(undefined);
+    api.personal().then(list => { if (active) setFiles(list); }).catch(error => {
+      if (!active) return;
+      setFilesError(error);
+      if (error instanceof ApiError && error.code === "access_denied") failure(error);
+    });
     return () => { active = false; };
   }, [page, connection, failure, version]);
   useEffect(() => {
@@ -141,11 +151,52 @@ export function Workspace() {
     if (wanted) {
       const element = document.getElementById(wanted);
       if (element) element.scrollIntoView({ block: "start" });
-      else setNotice("答复不可用 / Answer unavailable");
+      else setNotice(new ApiError(404, "answer_unavailable", "", ""));
       targetAnswer.current = "";
     } else thread.current.scrollTop = thread.current.scrollHeight;
     initializedThread.current = session;
   }, [session, conversation]);
+  useEffect(() => {
+    if (connection !== "connected") return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const current = await api.sessions();
+        if (active) setSessions(current);
+      } catch (error) { if (active) failure(error); }
+      if (active) timer = setTimeout(poll, 1800);
+    }
+    timer = setTimeout(poll, 1800);
+    return () => { active = false; clearTimeout(timer); };
+  }, [connection, failure]);
+  useEffect(() => {
+    function readInAnotherWindow(event: StorageEvent) {
+      if (!event.key?.startsWith(readPrefix)) return;
+      const identity = event.key.slice(readPrefix.length);
+      setReadAnswers(values => ({ ...values, [identity]: event.newValue ?? "" }));
+    }
+    window.addEventListener("storage", readInAnotherWindow);
+    return () => window.removeEventListener("storage", readInAnotherWindow);
+  }, []);
+  const latest = sessions.find(item => item.session_id === session)?.latest_answer_id;
+  const visibleAnswer = latest ? conversation?.answers.get(latest) : undefined;
+  useEffect(() => {
+    if (!latest || !visibleAnswer || page !== "chat" || panel || connection !== "connected") return;
+    const scroll = thread.current;
+    const answer = document.getElementById(latest);
+    if (!scroll || !answer) return;
+    const observer = new IntersectionObserver(entries => {
+      if (document.visibilityState !== "visible" || !entries.some(entry => entry.intersectionRatio > 0)) return;
+      remember(readPrefix + session, latest);
+      setReadAnswers(known => known[session] === latest ? known : { ...known, [session]: latest });
+      observer.disconnect();
+    }, { root: scroll });
+    const observe = () => { observer.unobserve(answer); observer.observe(answer); };
+    observe();
+    document.addEventListener("visibilitychange", observe);
+    return () => { observer.disconnect(); document.removeEventListener("visibilitychange", observe); };
+  }, [session, latest, visibleAnswer, page, panel, connection]);
   useEffect(() => {
     if (session && conversation) {
       const pending = sessionStorage.getItem(locator(session));
@@ -185,6 +236,22 @@ export function Workspace() {
       setProjects(updatedProjects);
       setSessions(updatedSessions);
     } catch (error) { failure(error); }
+  }
+
+  async function newProjectSession(project: string) {
+    if (opening.current || connection !== "connected") return;
+    const command = projectSessionCommands.current.get(project) || crypto.randomUUID();
+    projectSessionCommands.current.set(project, command);
+    const creation = api.newSession(project, command).then(result => result.session_id);
+    opening.current = creation;
+    try {
+      const id = await creation;
+      projectSessionCommands.current.delete(project);
+      setDraft("");
+      select(id);
+      await loadProjects();
+    } catch (error) { failure(error); }
+    finally { opening.current = null; }
   }
 
   async function branch(parent: string, turn: Turn, includeAnswer: boolean) {
@@ -315,6 +382,9 @@ export function Workspace() {
           aria-label={t("搜索会话", "Search sessions")} value={query} onChange={event => setQuery(event.target.value)} /></div>}
         <div className="sk-list__body">
           {!noConnection && <SessionList projects={projects} sessions={sessionRows} current={session} select={select}
+            create={project => void newProjectSession(project)}
+            unread={item => Boolean(item.latest_answer_id &&
+              item.latest_answer_id !== (readAnswers[item.session_id] ?? remembered(readPrefix + item.session_id)))}
             edit={session => setPanel({ kind: "project", editing: session.session_id })} remove={setDeleting} t={t} />}
           {!noConnection && !sessionRows.length && <p className="sk-list__empty">{query ? t("没有匹配会话", "No matching sessions") :
             t("尚无会话", "No conversations yet")}</p>}
@@ -329,10 +399,11 @@ export function Workspace() {
           {t("重新连接", "Reconnect")}</button>}
       </div> : <>
         {connection === "offline" && <div className="sk-notice sk-notice--warn" role="status">{t("连接已断开，正在重连", "Disconnected. Reconnecting.")}</div>}
-        {notice && <div className="sk-notice sk-notice--warn sk-notice--row" role="status"><Icon name="alert" />{notice}
+        {notice && <div className="sk-notice sk-notice--warn sk-notice--row" role="status"><Icon name="alert" />
+          {typeof notice === "string" ? notice : errorText(notice, t)}
           <span className="sk-spacer" /><button className="sk-btn sk-btn--ghost" onClick={() => setNotice("")}>{t("关闭", "Dismiss")}</button>
         </div>}
-        {page === "data" ? <DataSpace t={t} upload={() => void addFile()} files={files} sessions={sessions}
+        {page === "data" ? <DataSpace t={t} upload={() => void addFile()} files={files} loadError={filesError} sessions={sessions}
           projects={projects} current={session} changed={refresh} introduce={async selection => {
             let id = selection.target;
             if (!id) {
@@ -356,7 +427,7 @@ export function Workspace() {
               <Icon name="paperclip" />{t(`${sources.length} 个来源`, `${sources.length} sources`)}</button>}
           </header>
           <div className="sk-scroll" id="turns" ref={thread}><div className={`sk-col${conversation?.turns.length ? "" : " sk-empty"}`}>
-            {conversation?.turns.length ? <ConversationView data={conversation} t={t} refresh={refresh} failure={failure}
+            {conversation?.turns.length ? <ConversationView data={conversation} t={t} refresh={refresh} failure={failure} updateAnswer={updateAnswer}
               onBranch={(parent, turn, includeAnswer) => void branch(parent, turn, includeAnswer)}
               onRetrieve={text => setDraft(currentDraft => currentDraft ? `${currentDraft}\n${text}` : text)} /> :
               <><div className="sk-empty__mark"><Icon name="logo" /></div><h1 className="sk-empty__title">{t("今天想分析什么？", "What would you like to analyze?")}</h1>

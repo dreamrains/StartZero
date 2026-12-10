@@ -62,7 +62,7 @@ class Web:
                  lambda m, q, b: revoke_personal_version(app, m["file_id"], m["file_version_id"], json_body(b).get("command_id")))
         self._on("POST", "/api/settings/test-and-save", lambda m, q, b: _settings_save(app, b))
         self._on("GET", "/api/sessions", lambda m, q, b: sessions(app))
-        self._on("POST", "/api/sessions", lambda m, q, b: {"session_id": open_session(app)})
+        self._on("POST", "/api/sessions", lambda m, q, b: _new_session(app, json_body(b)))
         self._on("GET", "/api/projects", lambda m, q, b: projects(app))
         self._on("POST", "/api/projects", lambda m, q, b: _create_project(app, b))
         self._on("POST", "/api/sessions/{session_id}/project",
@@ -152,7 +152,7 @@ class Web:
                 result = fn(route, query, body)
             except KratosError as error:
                 detail = {"error": type(error).__name__, "detail": str(error)}
-                if isinstance(error, Denied):
+                if getattr(error, "reason", None):
                     detail["reason"] = error.reason
                 return _ERROR_STATUS.get(type(error), 400), detail, {}
             except (ValueError, KeyError) as error:
@@ -221,6 +221,10 @@ def _settings_save(app, body: bytes) -> dict:
 def _create_project(app, data: bytes) -> dict:
     body = json_body(data)
     return create_project(app, body.get("command_id"), body.get("name"))
+
+
+def _new_session(app, body: dict) -> dict:
+    return {"session_id": open_session(app, body.get("project_id"), body.get("command_id"))}
 
 
 def _assign_project(app, session_id: str, data: bytes) -> dict:

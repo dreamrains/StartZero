@@ -81,7 +81,8 @@ def build_model_view(app, session_id: str, attempt: dict) -> dict:
     """
     resume = attempt["facts"].get("resume")
     return {"system": system_prompt(),
-            "current": {"role": "user", "content": resume_text(resume) if resume else attempt["question"]}}
+            "current": {"role": "user", "content": resume_text(resume) if resume else attempt["question"],
+                        **({"confirmation_card_id": resume["card_id"]} if resume else {})}}
 
 
 def model_view(app, session_id: str, current_seq: int, converge: bool = False) -> list[dict]:
@@ -194,7 +195,7 @@ def history_segment(store, session_id: str, *, ref=None, query=None, limit=None,
 
 
 def _original_question(row: dict) -> bool:
-    return row["role"] == "user" and not row["message"]["content"].startswith(RESUME_PREFIX)
+    return row.get("user_message") in ("question", "supplement")
 
 
 def _saved_answer(row: dict) -> bool:

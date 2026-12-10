@@ -1,6 +1,8 @@
-import { Fragment, useEffect, useState } from "react";
-import { api, type Answer, type AnswerUsage, type Page, type Product } from "./api";
-import { DataTable, Icon, scalar, type Translate } from "./ui";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { api, errorText, type Answer, type AnswerUsage, type Page, type Product } from "./api";
+import { copyMaterial, CopyViewChanged } from "./answer-copy";
+import { answerLayout } from "./answer-layout";
+import { DataTable, Icon, IconButton, scalar, type Translate } from "./ui";
 
 function inline(text: string, citations: Answer["citations"]) {
   return text.split(/(\[\[[^\]]+\]\]|\*\*[^*]+\*\*|`[^`]+`)/).map((part, index) => {
@@ -45,7 +47,7 @@ function ResultPage({ session, reference, t }: { session: string; reference: str
     let current = true;
     setError("");
     api.result(session, reference, offset).then(page => { if (current) setData(page); }).catch(error => {
-      if (current) { setData(undefined); setError(error.message); }
+      if (current) { setData(undefined); setError(errorText(error, t)); }
     });
     return () => { current = false; };
   }, [session, reference, offset]);
@@ -89,7 +91,7 @@ function Result({ session, answerId, product, t, expanded = false }: {
     let current = true;
     api.file(session, answerId, ref, "html", true).then(response => response.text()).then(html => {
       if (current) setChart(html);
-    }).catch(error => { if (current) setError(error.message); });
+    }).catch(error => { if (current) setError(errorText(error, t)); });
     return () => { current = false; };
   }, [session, answerId, ref, chartOpen, chartAvailable]);
 
@@ -98,7 +100,7 @@ function Result({ session, answerId, product, t, expanded = false }: {
     try {
       const response = await api.file(session, answerId, ref, format);
       await saveDownload(response, filename || `${title}.${format}`);
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) { setError(errorText(error, t)); }
   }
 
   if (product.status !== "available") return <p role="status">{product.reason ||
@@ -120,7 +122,7 @@ function Result({ session, answerId, product, t, expanded = false }: {
       <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" onClick={() => {
         setError("");
         void api.reproduce(session, answerId, ref).then(response => saveDownload(response, "reproduction.zip"))
-          .catch(error => setError(error.message));
+          .catch(error => setError(errorText(error, t)));
       }}><Icon name="download" />{t("复现此结果", "Reproduce result")}</button>
     </div>
     {chartOpen && chartAvailable && chart && <iframe title={title} className="sz-chart"
@@ -130,22 +132,58 @@ function Result({ session, answerId, product, t, expanded = false }: {
   </section>;
 }
 
-export function FormalAnswer({ answer, session, t }: { answer: Answer; session: string; t: Translate }) {
-  const { answer_id, citations } = answer;
+export function FormalAnswer({ answer, session, t, update, branch }: {
+  answer?: Answer; session: string; t: Translate; update: (view: Answer) => void; branch: () => void;
+}) {
   const [usage, setUsage] = useState<AnswerUsage>();
   const [evidenceError, setEvidenceError] = useState("");
-  useEffect(() => setUsage(undefined), [session, answer_id, answer.redacted, answer.delivery]);
+  const [copyStatus, setCopyStatus] = useState("");
+  const [copying, setCopying] = useState(false);
+  const article = useRef<HTMLElement>(null);
+  useEffect(() => setUsage(undefined), [session, answer?.answer_id, answer?.redacted, answer?.delivery]);
+  if (!answer) return null;
+  const { answer_id, citations } = answer;
   const review = answer.review.state;
-  const placed = new Set<string>();
+  const { sections, trailing } = answerLayout(answer);
   const drawResult = (product: Product, expanded = false) =>
     <Result key={product.ref} session={session} answerId={answer_id} product={product} t={t} expanded={expanded} />;
-  const body = answer.blocks.map(block => {
-    const charts = answer.product_views.filter(product => product.kind === "chart" && block.refs.includes(product.ref)
-      && !placed.has(product.ref) && !answer.items.some(item => item.ref === product.ref && item.block && item.block !== block.id));
-    charts.forEach(chart => placed.add(chart.ref));
-    return <section key={block.id}><Text text={block.text} citations={citations} />{charts.map(chart => drawResult(chart, true))}</section>;
-  });
-  return <article className="sk-answer" data-answer={answer_id} id={answer_id}>
+  const body = sections.map(({ block, products }) =>
+    <section key={block.id}><div data-answer-text data-answer-block={block.id}>
+      <Text text={block.text} citations={citations} /></div>
+      {products.map(product => drawResult(product, product.kind === "chart"))}</section>);
+  const copyAnswer = async () => {
+    const container = article.current;
+    if (!container || copying) return;
+    setCopying(true);
+    setCopyStatus("");
+    try {
+      const material = copyMaterial(session, answer, container, t);
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        // Start the clipboard operation during activation. It writes only after both formats are ready.
+        const write = navigator.clipboard.write([new ClipboardItem({
+          "text/html": material.then(({ html }) => new Blob([html], { type: "text/html" })),
+          "text/plain": material.then(({ plain }) => new Blob([plain], { type: "text/plain" })),
+        })]);
+        const [contents, clipboard] = await Promise.allSettled([material, write]);
+        if (contents.status === "rejected") throw contents.reason;
+        if (clipboard.status === "rejected") throw clipboard.reason;
+      } else {
+        const { plain } = await material;
+        await navigator.clipboard.writeText(plain);
+      }
+      setCopyStatus(t("已复制", "Copied"));
+    } catch (error) {
+      if (error instanceof CopyViewChanged) {
+        update(error.view);
+        setCopyStatus(t("可见答复已更新，请再复制一次", "The visible answer changed. Copy it again."));
+      } else {
+        setCopyStatus(t("复制失败，请重试", "Could not copy the answer. Try again."));
+      }
+    } finally {
+      setCopying(false);
+    }
+  };
+  return <article ref={article} className="sk-answer" data-answer={answer_id} id={answer_id}>
     <div className="sk-answer__meta">
       {review === "passed" && <span className="sk-badge sk-badge--ok"><Icon name="check" />{t("已核实", "Verified")}</span>}
       {["failed", "unavailable", "not_dispatched"].includes(review) && <span className="sk-badge sk-badge--warn">
@@ -156,21 +194,21 @@ export function FormalAnswer({ answer, session, t }: { answer: Answer; session: 
     </div>
     {answer.sources.length > 0 && <p className="sk-source-line">{answer.sources.map(source => source.ref).join(" · ")}</p>}
     {body}
-    {!answer.blocks.length && !answer.notes.length && answer.body && <Text text={answer.body} citations={citations} />}
-    {answer.product_views.filter(view => !placed.has(view.ref)).map(view => drawResult(view))}
-    {answer.notes.map((note, index) => <div className="sk-notice sk-notice--warn" key={index}><Text text={note} citations={citations} /></div>)}
-    {(answer.sources.length > 0 || answer.items.length > 0) && <details className="sz-details"><summary>{t("依据与证据", "Sources and evidence")}</summary>
-      <div className="sk-table__foot">
-        <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" onClick={() => {
+    {!answer.blocks.length && !answer.notes.length && answer.body &&
+      <div data-answer-text data-answer-block=""><Text text={answer.body} citations={citations} /></div>}
+    {trailing.map(view => drawResult(view))}
+    {answer.notes.map((note, index) => <div data-answer-text data-answer-note className="sk-notice sk-notice--warn" key={index}><Text text={note} citations={citations} /></div>)}
+    <div className="sk-actions">
+      {(answer.blocks.length > 0 || answer.notes.length > 0 || answer.body || answer.product_views.length > 0) &&
+        <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" disabled={copying} onClick={() => void copyAnswer()}>
+          {copying ? t("正在复制", "Copying") : t("复制答复", "Copy answer")}</button>}
+      <IconButton icon="branch" label={t("从此处分支", "Branch from here")} action={branch} />
+      <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" onClick={() => {
           setEvidenceError("");
-          void api.answerUsage(session, answer_id).then(setUsage).catch(error => setEvidenceError(error.message));
-        }}>{t("实际用量", "Actual usage")}</button>
-        {answer.product_views.length > 0 && <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" onClick={() => {
-          setEvidenceError("");
-          void api.reproduce(session, answer_id).then(response => saveDownload(response, "reproduction.zip"))
-            .catch(error => setEvidenceError(error.message));
-        }}><Icon name="download" />{t("下载复现包", "Download reproduction ZIP")}</button>}
-      </div>
+          void api.answerUsage(session, answer_id).then(setUsage).catch(error => setEvidenceError(errorText(error, t)));
+      }}>{t("实际用量", "Actual usage")}</button>
+      {copyStatus && <span role="status">{copyStatus}</span>}
+    </div>
       {usage && (usage.status === "restricted" ? <p role="status">{t("本轮完整用量当前不可读", "Full request usage is unavailable")}</p>
         : <div role="status">
           <p>{t(`实际派发 ${usage.dispatches} 次`, `${usage.dispatches} actual dispatches`)}
@@ -185,6 +223,13 @@ export function FormalAnswer({ answer, session, t }: { answer: Answer; session: 
           })}
         </div>)}
       {evidenceError && <p role="alert">{evidenceError}</p>}
+    {(answer.sources.length > 0 || answer.items.length > 0 || answer.product_views.length > 0) &&
+      <details className="sz-details"><summary>{t("依据与证据", "Sources and evidence")}</summary>
+      {answer.product_views.length > 0 && <button type="button" className="sk-btn sk-btn--ghost sk-btn--sm" onClick={() => {
+        setEvidenceError("");
+        void api.reproduce(session, answer_id).then(response => saveDownload(response, "reproduction.zip"))
+          .catch(error => setEvidenceError(errorText(error, t)));
+      }}><Icon name="download" />{t("下载复现包", "Download reproduction ZIP")}</button>}
       {answer.sources.map(source => <section key={source.ref}>
         <strong>{source.ref}</strong>
         {source.description && <>

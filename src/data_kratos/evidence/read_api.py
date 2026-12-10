@@ -541,7 +541,9 @@ def chart_html(table: dict, chart: dict, title: str, scope: str, data_ref: str |
     plot = figure.to_html(full_html=False, include_plotlyjs=True, default_height="420px")
     page = ("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><title>" + escape(title)
             + "</title></head><body style='font-family: system-ui, \"Microsoft YaHei\", sans-serif; max-width: 960px; margin: 24px auto;'>"
-            + plot + "".join(f"<p>{escape(item)}</p>" for item in (scope, *notes, *explanation) if item) + "</body></html>")
+            + plot + "".join(f"<p>{escape(item)}</p>" for item in (scope, *notes) if item)
+            + "".join(f"<p data-answer-explanation>{escape(item)}</p>" for item in explanation if item)
+            + "</body></html>")
     return page.encode("utf-8")
 
 
@@ -1368,14 +1370,18 @@ def authorized_history(store, session_id: str, rows: list[dict]) -> list[dict]:
             redacted = _redacted(store, owner, row, lambda ref: available(ref, owner), exposed)
             if redacted is not None:
                 message = {**message, "content": redacted}
-        elif content.startswith(RESUME_PREFIX):  # 卡上的题目与选项是模型据数据写的
-            card = read_card(store, content[len(RESUME_PREFIX):].split(" ", 1)[0])
-            if card:
+        elif row.get("user_message") == "confirmation":
+            # Legacy replies already identified by their storage position used this fixed card locator.
+            card_id = message.get("confirmation_card_id") or content.removeprefix(RESUME_PREFIX).split(" ", 1)[0]
+            card = read_card(store, card_id)
+            if card and card["request_id"] == row["request_id"]:
                 attempt = read_attempt(store, row["attempt_id"])
                 resume = ((attempt or {}).get("facts") or {}).get("resume") or {}
                 adopted = resume.get("bindings", []) if resume.get("card_id") == card["card_id"] else []
                 if not all(available(binding["ref"], owner) for binding in (*card["bindings"], *adopted)):
                     message = {**message, "content": f"{RESUME_PREFIX}{card['card_id']} 的提问与答复所涉来源已撤销读取，未提供。"}
+            else:
+                message = {"role": "user", "content": WITHHELD}
         view.append({**row, "message": {key: value for key, value in message.items() if key in MESSAGE_KEYS}})
     return view
 

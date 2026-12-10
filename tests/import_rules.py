@@ -6,7 +6,7 @@
 
 ALL = None
 
-SOURCE_OPS = {"write_source_version", "read_pointer", "read_source_version", "read_source",
+SOURCE_OPS = {"write_source_version", "read_pointer", "read_source_version", "read_source", "exact_source_binding",
               "list_session_sources", "write_source_authorization", "read_source_authorization",
               "write_source_description", "read_source_description", "put_artifact", "get_artifact", "get_artifact_text",
               "migrate_source_files", "read_file_version", "list_personal_files",
@@ -28,8 +28,7 @@ STORAGE_OPS = {
                 "write_run_input", "retrieve_run_input", "run_inputs", "seal_draft",
                 "edit_queued_run", "prioritize_queued_run"},
     "read": {"read_attempt", "read_events", "read_answer", "read_request_answer", "read_history", "read_card",
-             "snapshot_session_files", "list_sessions", "list_projects", "list_requests", "request_attempts",
-             "run_inputs", "queued_run_ids", "require_live_session"},
+             "snapshot_session_files", "list_sessions", "list_projects", "session_turn_records", "require_live_session"},
     "context": {"read_history", "read_history_prefix", "save_history_prefix", "session_cards"},
     "sources": SOURCE_OPS,
     "evidence": {"put_artifact", "get_artifact", "get_artifact_text", "register_execution_result", "read_execution", "named_table_ref",

@@ -12,6 +12,23 @@ def list_projects(store) -> list[dict]:
         return [dict(row) for row in conn.execute("SELECT * FROM projects ORDER BY rowid")]
 
 
+def create_session(store, project_id: str | None = None, command_id: str | None = None) -> str:
+    digest = _engine.digest_of({"action": "session", "project_id": project_id})
+    with store._write() as conn:
+        if command_id is not None and (prior := _receipt(conn, command_id, digest)) is not None:
+            return prior["session_id"]
+        if project_id is not None and conn.execute(
+                "SELECT 1 FROM projects WHERE project_id = ?", (project_id,)).fetchone() is None:
+            raise Unavailable("没有这个项目")
+        session_id = new_id("session")
+        conn.execute("INSERT INTO sessions VALUES (?, ?)", (session_id, _engine.now()))
+        if project_id is not None:
+            conn.execute("INSERT INTO session_projects VALUES (?, ?)", (session_id, project_id))
+        if command_id is not None:
+            _save_receipt(conn, command_id, digest, {"session_id": session_id})
+    return session_id
+
+
 def create_project(store, command_id: str, name: str) -> dict:
     digest = _engine.digest_of({"action": "create", "name": name})
     with store._write() as conn:
@@ -40,7 +57,7 @@ def assign_project(store, command_id: str, session_id: str, project_id: str | No
         if session is None:
             raise Unavailable("没有这个会话")
         if session["project_id"] != expected_project_id:
-            raise Conflict("会话的项目归属已更新，请刷新后重试", "expected_project_id")
+            raise Conflict("会话的项目归属已更新，请刷新后重试", "expected_project_id", reason="project_changed")
         if project_id is None:
             conn.execute("DELETE FROM session_projects WHERE session_id = ?", (session_id,))
         else:

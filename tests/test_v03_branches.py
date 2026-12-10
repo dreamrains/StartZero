@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import sqlite3
 from threading import Event, Thread
+from unittest.mock import patch
 
 from conftest import admitted_client, final, handoff, last_packet, tool, verdict
 from data_kratos.app import create_app
@@ -14,6 +15,7 @@ from data_kratos.llm.api import sse
 from data_kratos.read.api import request_answer
 from data_kratos.runtime import _dispatch
 from data_kratos.runtime.api import answer_confirmation, revoke_personal_version, submit_request
+from data_kratos.storage import _engine
 from data_kratos.storage.api import list_model_calls, read_attempt, read_card, read_history, read_result
 
 
@@ -53,6 +55,25 @@ def text_answer(app, session, question, body):
     run = submit_request(app, session, question)
     assert run["state"] == "committed", run
     return run
+
+
+def test_turn_reads_batch_history_and_expose_the_current_authorization_revision(app):
+    web = Web(app)
+    sid = web.handle("POST", "/api/sessions", {}, b"")[1]["session_id"]
+    parent = f"/api/sessions/{sid}"
+    source = web.handle("POST", f"{parent}/sources", {"filename": ["scope.csv"]}, b"amount\n42\n")[1]
+    counts_by_size = []
+    for size in range(1, 11):
+        run = text_answer(app, sid, f"问题 {size}", "正式答复。")
+        if size in (1, 10):
+            with patch.object(_engine, "connect", wraps=_engine.connect) as connect:
+                turns = web.handle("GET", f"{parent}/turns", {}, b"")[1]
+                counts_by_size.append(connect.call_count)
+            assert len(turns) == size and turns[-1]["answer_id"] == run["answer_id"]
+    assert counts_by_size == [4, 4]
+    assert [turn["answer_revision"] for turn in turns] == [0] * 10
+    assert web.handle("POST", f"{parent}/sources/{source['ref']}/revoke", {}, b"")[0] == 200
+    assert [turn["answer_revision"] for turn in web.handle("GET", f"{parent}/turns", {}, b"")[1]] == [1] * 10
 
 
 def test_branch_prefix_delete_restart_and_selective_revocation(app):

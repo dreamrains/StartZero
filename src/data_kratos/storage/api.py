@@ -13,7 +13,7 @@ __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_
            "fork_session", "delete_session", "require_live_session", "branch_has_answer", "branch_has_result",
            "list_requests", "put_artifact", "get_artifact", "get_artifact_text",
            "write_source_version", "read_pointer", "read_source_version", "read_source",
-           "list_session_sources", "write_source_authorization", "read_source_authorization", "sources_are_readable",
+           "list_session_sources", "exact_source_binding", "write_source_authorization", "read_source_authorization", "sources_are_readable",
            "write_source_description", "read_source_description",
            "migrate_source_files", "read_file_version", "list_personal_files", "snapshot_session_files",
            "write_source_import", "read_source_import", "finish_source_import",
@@ -23,7 +23,7 @@ __all__ = ["Store", "count_sessions", "create_session", "list_sessions", "write_
            "write_attempt", "open_attempt", "read_attempt", "read_attempt_state", "update_attempt", "request_attempts",
            "session_run_lock", "unfinished_run_sessions", "settle_interrupted_runs", "claim_queued_run",
            "write_run_input", "retrieve_run_input", "run_inputs", "seal_draft",
-           "queued_run_ids", "edit_queued_run", "prioritize_queued_run",
+           "queued_run_ids", "session_turn_records", "edit_queued_run", "prioritize_queued_run",
            "append_history", "read_history", "read_history_prefix", "save_history_prefix", "append_event", "read_events",
            "model_dispatch", "finish_model_call", "session_revocation_count",
            "list_model_calls", "count_model_calls", "read_model_request_sha",
@@ -65,6 +65,7 @@ read_pointer = _sources.read_pointer
 read_source_version = _sources.read_source_version
 read_source = _sources.read_source
 list_session_sources = _sources.list_session_sources
+exact_source_binding = _sources.exact_source_binding
 write_source_authorization = _sources.write_source_authorization
 read_source_authorization = _sources.read_source_authorization
 sources_are_readable = _sources.sources_are_readable
@@ -91,6 +92,7 @@ retrieve_run_input = _inputs.retrieve_run_input
 run_inputs = _inputs.run_inputs
 seal_draft = _run.seal_draft
 queued_run_ids = _run.queued_run_ids
+session_turn_records = _run.session_turn_records
 edit_queued_run = _run.edit_queued_run
 prioritize_queued_run = _run.prioritize_queued_run
 append_history = _run.append_history
@@ -126,14 +128,7 @@ def count_sessions(store: Store) -> int:
         return conn.execute("SELECT COUNT(*) FROM sessions WHERE session_id NOT IN (SELECT session_id FROM deleted_sessions)").fetchone()[0]
 
 
-def create_session(store: Store) -> str:
-    from data_kratos.contracts.ids import new_id
-
-    session_id = new_id("session")
-    with store._write() as conn:
-        conn.execute("INSERT INTO sessions(session_id, created_at) VALUES (?, ?)",
-                     [session_id, _engine.now()])
-    return session_id
+create_session = _projects.create_session
 
 
 def list_sessions(store: Store) -> list[dict]:
@@ -146,7 +141,9 @@ def list_sessions(store: Store) -> list[dict]:
                           (SELECT json_extract(r.payload, '$.question') FROM branch_answers ba
                            JOIN answers a USING(answer_id) JOIN requests r USING(request_id)
                            WHERE ba.session_id = s.session_id ORDER BY a.rowid LIMIT 1)
-                      ) AS title
+                      ) AS title,
+                      (SELECT a.answer_id FROM answers a WHERE a.session_id = s.session_id
+                       ORDER BY a.rowid DESC LIMIT 1) AS latest_answer_id
                FROM sessions s LEFT JOIN session_projects p USING(session_id) LEFT JOIN session_branches b USING(session_id)
                WHERE s.session_id NOT IN (SELECT session_id FROM deleted_sessions) ORDER BY s.rowid DESC"""
         ).fetchall()

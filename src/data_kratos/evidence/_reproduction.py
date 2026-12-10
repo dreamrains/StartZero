@@ -8,7 +8,7 @@ from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Corrupt, Denied, ExportFailed, Invalid, KratosError, Missing, Unavailable
 from data_kratos.contracts.ids import source_ref
 from data_kratos.evidence.read_api import AUDIT_BASIS_LOST, _render_download, answer_view, load_artifact, read_ref
-from data_kratos.sources.read_api import reproduction_source
+from data_kratos.sources.read_api import check_read_access, reproduction_source
 from data_kratos.storage.api import (get_artifact, list_model_calls, read_answer, read_attempt, read_execution,
                                      read_result, read_source_description)
 
@@ -106,18 +106,21 @@ def materials(store, session_id, answer_id, selected, include_files):
                 for identity in result["depends"]:
                     sources.setdefault(identity, [])
         pending.extend(reversed(result["parents"]))
+    granted = set()
     for identity, bindings in sources.items():
-        _source(store, session_id, identity, bindings, manifest, entries, check_shas)
+        binding = _source(store, session_id, identity, bindings, manifest, entries, check_shas)
+        if binding:
+            granted.add(binding)
     for execution in executions.values():
         _execution(store, execution, manifest, entries, check_shas)
     _files(store, session_id, record, view, visible, chosen, include_files, manifest, entries)
     manifest["status"] = "partial" if manifest["missing"] or (view["redacted"] and not scoped) else "available"
-    return manifest, entries, (view, check_shas)
+    return manifest, entries, (view, check_shas, granted)
 
 
 def _source(store, session_id, identity, bindings, manifest, entries, check_shas):
     try:
-        record, data, representation = reproduction_source(store, session_id, identity)
+        record, data, representation, binding = reproduction_source(store, session_id, identity)
     except KratosError as error:
         manifest["missing"].append({"source_id": identity, "reason": _reason(error)})
         return
@@ -134,6 +137,7 @@ def _source(store, session_id, identity, bindings, manifest, entries, check_shas
     if record["format"] == "sqlite-snapshot":
         metadata["query"] = record["table_info"]
     manifest["sources"].append(metadata)
+    return binding
 
 
 def _execution(store, execution, manifest, entries, check_shas):
@@ -198,10 +202,12 @@ def _files(store, session_id, record, answer, visible, chosen, include, manifest
 
 
 def still_current(store, session_id, answer_id, scope):
-    view, checks = scope
+    view, checks, granted = scope
     if answer_view(store, session_id, answer_id) != view:
         return False
     try:
+        for source_id in granted:
+            check_read_access(store, session_id, source_id)
         for digest in checks:
             get_artifact(store, digest)
     except KratosError:

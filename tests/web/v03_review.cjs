@@ -1,0 +1,408 @@
+// Run from the repository root with the Playwright module path, followed by --word for desktop Word.
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const fs = require("node:fs");
+const path = require("node:path");
+const { createInterface } = require("node:readline");
+const { DatabaseSync } = require("node:sqlite");
+const { chromium } = require(process.argv[2] || "playwright");
+const word = process.argv.includes("--word");
+
+const children = [];
+const report = {};
+const root = fs.mkdtempSync(path.resolve(".runtime/v03-review-verified-"));
+
+async function checkWord(reopen = false) {
+  const child = spawn("pwsh.exe", ["-NoProfile", "-NonInteractive", "-File", path.resolve("tests/web/v03_review_word.ps1"),
+    "-Directory", root, ...(reopen ? ["-Reopen"] : [])], { windowsHide: true, timeout: 90000, stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  child.stdout.setEncoding("utf8").on("data", chunk => { output += chunk; });
+  child.stderr.pipe(process.stderr);
+  const [status] = await once(child, "close");
+  assert.equal(status, 0, "Word validation stopped");
+  return JSON.parse(output);
+}
+
+function workCounts() {
+  const db = new DatabaseSync(path.join(root, "data/kratos.db"), { readOnly: true, timeout: 5000 });
+  try {
+    return db.prepare("SELECT count(*) AS calls, sum(purpose='review') AS reviews, " +
+      "(SELECT count(*) FROM executions) AS executions, (SELECT count(*) FROM source_queries) AS queries FROM model_calls").get();
+  } finally { db.close(); }
+}
+
+async function serve(here, empty = false) {
+  fs.mkdirSync(here, { recursive: true });
+  const args = ["tests/web/v03_review_host.py", here, ...(empty ? ["empty"] : [])];
+  const child = spawn(path.resolve(".venv/Scripts/python.exe"), args,
+    { windowsHide: true, env: { ...process.env, PYTHONUTF8: "1" } });
+  children.push(child);
+  child.stderr.pipe(process.stderr);
+  const output = createInterface({ input: child.stdout });
+  return JSON.parse(await Promise.race([once(output, "line").then(([line]) => line),
+    once(child, "exit").then(() => { throw new Error("Review host stopped before startup"); })]));
+}
+
+async function post(page, route, data) {
+  return page.evaluate(async ({ route, data }) => {
+    const response = await fetch(route, { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Kratos-Access": sessionStorage.getItem("kratos.access") },
+      body: JSON.stringify(data) });
+    return { status: response.status, body: await response.json() };
+  }, { route, data });
+}
+
+async function main() {
+  const browser = await chromium.launch({ channel: "msedge", headless: !word });
+  try {
+    const setup = await serve(root);
+    const context = await browser.newContext({ locale: "en-US", permissions: ["clipboard-read", "clipboard-write"] });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    const base = new URL(setup.entry);
+    const jump = (sid, entry = base.origin) => {
+      const target = new URL(entry);
+      target.searchParams.set("session_id", sid);
+      return page.goto(target.href);
+    };
+    const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
+    const answer = id => page.locator(`[data-answer="${id}"]`);
+    const pendingPath = `/api/sessions/${setup.waiting}`;
+    const mainPath = `/api/sessions/${setup.main}`;
+    const draft = page.locator("#question");
+    async function send(question) {
+      await draft.fill(question);
+      await button("Send").click();
+      await page.getByText("已办理独立咨询。", { exact: true }).last().waitFor();
+    }
+    async function copy(scope, keyboard = false) {
+      if (keyboard) {
+        await button("Copy answer", scope).focus();
+        await page.keyboard.press("Enter");
+      } else {
+        await button("Copy answer", scope).click();
+      }
+      const status = scope.locator(".sk-actions [role=status]");
+      await status.waitFor();
+      assert.equal(await status.textContent(), "Copied");
+      return page.evaluate(() => navigator.clipboard.readText());
+    }
+    async function clipboardHtml() {
+      return page.evaluate(async () => {
+        const [item] = await navigator.clipboard.read();
+        const markup = await (await item.getType("text/html")).text();
+        const doc = new DOMParser().parseFromString(markup, "text/html");
+        return {
+          text: doc.body.textContent,
+          heading: doc.querySelector("h3")?.textContent,
+          bold: doc.querySelector("strong")?.textContent,
+          contents: [...doc.querySelectorAll("img,table")].map(element => element.tagName),
+          images: [...doc.images].map(image => image.src),
+          rows: [...doc.querySelectorAll("tr")].map(row => [...row.cells].map(cell => cell.textContent)),
+        };
+      });
+    }
+    await jump(setup.main, setup.entry);
+    const pure = answer(setup.pure);
+    await pure.waitFor();
+    const idle = [];
+    const watch = request => {
+      if (new URL(request.url()).pathname.endsWith(`/answers/${setup.pure}`)) idle.push(request);
+    };
+    page.on("request", watch);
+    await page.waitForTimeout(11500);
+    page.off("request", watch);
+    assert.equal(idle.length, 0);
+    report.F16 = { idleMs: 11500, repeatedAnswerReads: idle.length };
+    assert.equal(await copy(pure, true), "A group is a collection.");
+    await button("Actual usage", pure).click();
+    await pure.getByText(/1 actual dispatches/).waitFor();
+    assert((await pure.innerText()).includes("1 unknown"));
+    report.F14 = { directDispatches: 1, missingUsageVisible: true };
+
+    const newResult = await post(page, `/api/sessions/${setup.background}/requests`, { question: "Background result" });
+    assert.equal(newResult.status, 200);
+    const row = page.locator(".sz-session-row").filter({ has: button("Background result") });
+    const unread = row.getByRole("img", { name: "Unread result" });
+    await unread.waitFor();
+    await button("Settings").click();
+    await page.getByLabel("Appearance", { exact: true }).selectOption("dark");
+    await button("Close", page.locator("#settings")).click();
+    await unread.waitFor();
+    await page.reload();
+    await unread.waitFor();
+    await button("Background result", row).click();
+    await page.getByText("已办理独立咨询。", { exact: true }).waitFor();
+    await unread.waitFor({ state: "hidden" });
+    report.F08 = { appearedInOtherSession: true, survivedThemeAndReload: true, clearedOnReading: true };
+
+    for (const project of ["Review project", "Second project"]) {
+      await button(`New session in ${project}`).click();
+      await page.locator(".sk-head").getByText(project, { exact: true }).waitFor();
+      await send("Same named session");
+    }
+    await button("New session", page.locator(".sz-list-actions")).click();
+    await send("Same named session");
+    await page.reload();
+    await page.getByText("已办理独立咨询。", { exact: true }).waitFor();
+    assert.equal(await page.locator(".sz-project-sessions").getByRole("button", { name: "Same named session" }).count(), 2);
+    assert.equal(await page.getByRole("button", { name: "Same named session" }).count(), 3);
+    report.F07 = { projectSessions: 2, globalSessions: 1 };
+
+    await jump(setup.waiting);
+    await page.getByRole("region", { name: "Confirmation card" }).waitFor();
+    await send("Independent while waiting");
+    await page.getByRole("region", { name: "Confirmation card" }).waitFor();
+    await button("Cancel confirmation").click();
+    await page.getByRole("region", { name: "Confirmation card" }).waitFor({ state: "hidden" });
+    await page.reload();
+    await page.locator(`[data-request="${setup.pending_request}"]`).getByText("Cancelled", { exact: true }).waitFor();
+    const db = new DatabaseSync(path.join(root, "data/kratos.db"), { readOnly: true, timeout: 5000 });
+    try {
+      const count = () => db.prepare("SELECT COUNT(*) AS n FROM model_calls WHERE request_id=?").get(setup.pending_request).n;
+      const before = count();
+      const late = await post(page, `${pendingPath}/cards/${setup.pending}/answer`, { answers: [{ id: "cost", option_id: "both" }] });
+      assert.equal(late.body.state, "cancelled");
+      assert.equal(count() - before, 0);
+      report.F04 = { afterReload: late.body.state, lateDispatches: 0 };
+
+      await jump(setup.main);
+      let unblock;
+      const wait = new Promise(resolve => { unblock = resolve; });
+      await page.route("**/api/personal-files", async route => { await wait; await route.continue(); }, { times: 1 });
+      await button("Data space").click();
+      await page.getByText("Loading files", { exact: true }).waitFor();
+      assert.equal(await page.getByText("No files yet", { exact: true }).count(), 0);
+      unblock();
+      await button("rows.csv").click();
+      await page.getByLabel("Preview rows").selectOption("1");
+      await page.getByText("Showing 1 of 3 rows", { exact: true }).waitFor();
+      assert.deepEqual(await page.locator(".sz-asset-list tbody td").allTextContents(), ["1"]);
+      await button("Conversations").click();
+      await page.route("**/api/personal-files", route => route.abort(), { times: 1 });
+      await button("Data space").click();
+      await page.getByText(/Could not load files/).waitFor();
+      await button("Retry").click();
+      await button("rows.csv").waitFor();
+      report.F12 = { delayedList: "loading", failedList: "retryable", preview: [1, 3] };
+      await button("Conversations").click();
+
+      await button("Upload file", page.locator(".sk-composer")).click();
+      await page.locator("#upload").setInputFiles(setup.sqlite);
+      await button("Import and allow queries in this session").click();
+      const dialog = page.locator("#source-details");
+      const version = dialog.getByLabel("Source version");
+      async function fillQuery(name, sqlLabel, nameLabel = "Snapshot name") {
+        await dialog.getByLabel(nameLabel).fill(name);
+        await dialog.getByLabel(sqlLabel).fill("SELECT id,label FROM orders WHERE label='odd'");
+      }
+      const queryResponse = () => page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+      await fillQuery("retry_case", "Read-only SQL");
+      let firstId;
+      await page.route("**/query", async route => {
+        firstId = JSON.parse(route.request().postData()).command_id;
+        assert.equal((await route.fetch()).status(), 200);
+        await route.abort();
+      }, { times: 1 });
+      await button("Run and save", dialog).click();
+      await dialog.getByRole("alert").waitFor();
+      const accepted = queryResponse();
+      await button("Run and save", dialog).click();
+      const response = await accepted;
+      assert.equal(response.status(), 200);
+      assert.equal(JSON.parse(response.request().postData()).command_id, firstId);
+      await dialog.getByRole("cell", { name: "9007199254740993" }).waitFor();
+      assert.equal(db.prepare("SELECT executed FROM source_queries WHERE command_id=?").get(firstId).executed, 1);
+      report.F10 = { sameCommand: true, actualQueries: 1, exactSnapshot: "9007199254740993 / odd" };
+
+      await version.selectOption("source:lookup:v1");
+      await fillQuery("retry_case", "Read-only SQL");
+      const conflict = queryResponse();
+      await button("Run and save", dialog).click();
+      assert.equal((await (await conflict).json()).reason, "snapshot_changed");
+      await dialog.getByText(/The snapshot already exists/).waitFor();
+      await button("Close", dialog).click();
+      async function language(control, value, open, close) {
+        await button(open).click();
+        await page.getByLabel(control).selectOption(value);
+        await button(close, page.locator("#settings")).click();
+      }
+      await language("Display language", "zh", "Settings", "关闭");
+      await button("lookup v1", page.locator(".sk-composer")).click();
+      await fillQuery("retry_case", "只读 SQL", "快照名称");
+      await button("执行并保存", dialog).click();
+      await dialog.getByText(/快照目标已存在/).waitFor();
+      await button("关闭", dialog).click();
+      await language("界面语言", "en", "设置", "Close");
+      report.F11 = { sameConflict: ["en", "zh"] };
+
+      await button("rows v1", page.locator(".sk-composer")).click();
+      await dialog.getByText("Edit source description").click();
+      await dialog.getByLabel("Row grain").fill("local draft");
+      const description = `${mainPath}/sources/source:rows:v1/description`;
+      assert.equal((await post(page, description, { expected_revision: 0, grain: "other grain",
+        columns: { id: { meaning: "other meaning" } } })).status, 200);
+      await button("Save description", dialog).click();
+      await dialog.getByText(/Current saved revision v1/).waitFor();
+      assert.equal(await dialog.getByLabel("Row grain").inputValue(), "local draft");
+      assert.equal(await dialog.getByLabel("Meaning", { exact: true }).inputValue(), "other meaning");
+      const stored = page.waitForResponse(r => r.url().endsWith("/description") && r.request().method() === "POST");
+      await button("Save description", dialog).click();
+      const save = await stored;
+      assert.equal(save.status(), 200);
+      assert.deepEqual(JSON.parse(save.request().postData()), { expected_revision: 1,
+        grain: "local draft", columns: { id: { meaning: "other meaning", unit: "" } } });
+      report.F13 = { retryRevision: 1, draftRetained: true, concurrentFieldRetained: true };
+    } finally { db.close(); }
+
+    await jump(setup.mixed);
+    const mixed = answer(setup.mixed_answer);
+    await mixed.locator("[data-result]").first().waitFor();
+    assert.equal(await mixed.locator(":scope > section:not([data-result]) [data-result]").count(), 3);
+    await mixed.getByRole("button", { name: "View chart" }).nth(0).click();
+    await mixed.getByRole("button", { name: "View chart" }).nth(1).click();
+    assert.equal(await mixed.locator("iframe,table").count(), 0);
+    const beforeCopy = workCounts();
+    const mixedPlain = await copy(mixed);
+    const rich = await clipboardHtml();
+    const rows = Array.from({ length: 72 }, (_, index) => {
+      const day = index + 1;
+      const count = 12 + 7 * day % 19;
+      return [`D${String(day).padStart(3, "0")}`, String(count), String(count * (20 + day % 6))];
+    });
+    assert.deepEqual(rich.rows, [["day", "count", "revenue"], ...rows]);
+    assert.deepEqual(rich.contents, ["IMG", "TABLE", "IMG"]);
+    assert(rich.images.every(image => image.startsWith("data:image/png;base64,")));
+    assert.notEqual(rich.images[0], rich.images[1]);
+    assert.equal(rich.heading, "每日订单和收入");
+    assert.equal(rich.bold, "72 天");
+    assert(mixedPlain.includes(rows[71].join("\t")) && mixedPlain.includes("单位为元"));
+    assert(mixedPlain.includes("count · 笔") && mixedPlain.includes("revenue · 元"));
+    assert.equal(mixedPlain.split("每日订单量按").length, 2);
+    assert(rich.text.includes("series.csv"));
+    assert(!rich.text.includes("OUTSIDE-F09") && !mixedPlain.includes("OUTSIDE-F09"));
+    const table = mixed.locator("[data-result]").nth(1);
+    await button("View data", table).click();
+    await button("Next", table).click();
+    await table.getByRole("cell", { name: "D051", exact: true }).waitFor();
+    assert.equal(await copy(mixed), mixedPlain);
+    assert.deepEqual((await clipboardHtml()).rows, rich.rows);
+    await button("View data", table).click();
+
+    const incompletePage = "**/results/*?after=50&limit=50";
+    await page.route(incompletePage, route => route.abort(), { times: 1 });
+    await button("Copy answer", mixed).click();
+    await mixed.getByText("Could not copy the answer. Try again.", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), mixedPlain);
+    const failedChart = "**/files/html?*";
+    await page.route(failedChart, route => route.fulfill({
+      contentType: "text/html", body: "<!doctype html><html><body><p>Chart unavailable</p></body></html>",
+    }), { times: 1 });
+    await button("Copy answer", mixed).click();
+    await mixed.getByText("Could not copy the answer. Try again.", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), mixedPlain);
+    const preview = answer(setup.preview);
+    const previewPlain = await copy(preview);
+    assert.deepEqual((await clipboardHtml()).rows, [["day", "count", "revenue"], ...rows.slice(0, 3)]);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, "write", {
+        configurable: true, value: () => Promise.reject(new DOMException("Clipboard denied", "NotAllowedError")),
+      });
+    });
+    await button("Copy answer", preview).click();
+    await preview.getByText("Could not copy the answer. Try again.", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), previewPlain);
+    await page.evaluate(() => { delete navigator.clipboard.write; });
+    const file = answer(setup.only_file);
+    await button("CSV", file).waitFor();
+    assert.equal(await file.locator("[data-answer-text]").count(), 0);
+    assert((await copy(file)).includes(".csv"));
+    await jump(setup.tables);
+    const joined = answer(setup.joined);
+    await joined.locator("[data-result]").first().waitFor();
+    assert.equal(await joined.locator(":scope > section:not([data-result]) [data-result]").count(), 2);
+    assert.equal(await joined.locator(":scope > section[data-result]").count(), 0);
+    await button("Actual usage", joined).click();
+    await joined.getByText(/4 actual dispatches/).waitFor();
+    await page.route("**/events?*", route => route.fulfill({ json: [] }));
+    const other = await context.newPage();
+    const token = await page.evaluate(() => sessionStorage.getItem("kratos.access"));
+    await other.addInitScript(value => sessionStorage.setItem("kratos.access", value), token);
+    await other.goto(base.origin);
+    await page.route("**/results/*?after=0&limit=50", async route => {
+      const saved = await route.fetch();
+      const revoked = await post(other, `/api/sessions/${setup.tables}/sources/${setup.joined_origin}/revoke`, {});
+      assert.equal(revoked.status, 200);
+      await joined.getByText("Some content is unavailable", { exact: true }).waitFor();
+      await route.fulfill({ response: saved });
+    }, { times: 1 });
+    await page.bringToFront();
+    const previousClip = await page.evaluate(() => navigator.clipboard.readText());
+    await button("Copy answer", joined).click();
+    await joined.getByText(/The visible answer changed|Could not copy the answer/).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), previousClip);
+    await other.close();
+    await page.bringToFront();
+    await joined.getByText("Some content is unavailable", { exact: true }).waitFor();
+    const remaining = joined.locator("[data-result]");
+    await remaining.first().waitFor();
+    assert.equal(await remaining.count(), 1);
+    await page.reload();
+    await remaining.first().waitFor();
+    const plain = await copy(joined);
+    assert(plain.includes("单源变换结果") && !plain.includes("连接表") && !plain.includes("A group"));
+    assert.deepEqual((await clipboardHtml()).rows, [["k", "note"], ["2", "match"], ["3", "right"]]);
+    await button("Actual usage", joined).click();
+    await joined.getByText("Full request usage is unavailable", { exact: true }).waitFor();
+    assert.deepEqual(workCounts(), beforeCopy);
+    report.F09 = { normal: true, fullTableRows: 72, fromSecondPage: true, chartsInOrder: 2, formalTopRows: 3,
+      failureKeptClipboard: ["table page", "chart conversion", "browser write"], midCopyRevocationKeptClipboard: true,
+      removedTextExcluded: true,
+      newCalls: 0, newReviews: 0, newExecutions: 0, newQueries: 0 };
+    report.F14.restricted = true;
+    report.F15 = { inlineTables: 2, mixedProducts: 3, fileOnly: true, remainingAfterRevocation: 1 };
+    const external = await context.newPage();
+    await external.addInitScript(value => sessionStorage.setItem("kratos.access", value), token);
+    await external.goto(base.origin);
+    const affectedAnswer = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith(`/answers/${setup.joined}`));
+    const further = await post(external, `/api/sessions/${setup.tables}/sources/${setup.joined_independent}/revoke`, {});
+    assert.equal(further.status, 200);
+    await external.close();
+    await page.bringToFront();
+    assert.equal((await affectedAnswer).status(), 200);
+    await remaining.first().waitFor({ state: "hidden" });
+    await joined.getByText("Some content is unavailable", { exact: true }).waitFor();
+    assert.equal(await joined.locator("[data-result]").count(), 0);
+    report.F16.crossWindowRevocationWithEventsLost = true;
+    const empty = await serve(path.join(root, "empty"), true);
+    await page.goto(empty.entry);
+    await button("Data space").click();
+    await page.getByText("No files yet", { exact: true }).waitFor();
+    report.F12.empty = true;
+    report.browser = browser.version();
+    if (word) {
+      await jump(setup.mixed);
+      await page.bringToFront();
+      await copy(mixed);
+      report.wordPaste = await checkWord();
+    }
+  } finally {
+    try {
+      await browser.close();
+      await Promise.all(children.map(async child => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        const stopped = once(child, "exit");
+        child.kill();
+        await stopped;
+      }));
+      if (report.wordPaste) report.wordReopen = await checkWord(true);
+    } finally {
+      fs.writeFileSync(path.join(root, "observed.json"), JSON.stringify(report, null, 2));
+      console.log(root, JSON.stringify(report));
+    }
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

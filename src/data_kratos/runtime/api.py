@@ -43,8 +43,12 @@ def test_and_save_settings(app, draft: dict) -> tuple[bool, str, dict]:
     return ok, message, get_settings_status(app)
 
 
-def open_session(app) -> str:
-    return create_session(app.store)
+def open_session(app, project_id: str | None = None, command_id: str | None = None) -> str:
+    if project_id is not None:
+        _nonblank(project_id, "project_id", "项目身份须为非空文本")
+    if project_id is not None or command_id is not None:
+        _project_command_id(command_id)
+    return create_session(app.store, project_id, command_id)
 
 
 def fork_session(app, session_id: str, command_id: str, answer_id: str, include_answer: bool) -> dict:

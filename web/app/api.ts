@@ -1,4 +1,5 @@
-export type Session = { session_id: string; created_at: string; title: string | null; project_id: string | null; parent_id: string | null };
+export type Session = { session_id: string; created_at: string; title: string | null; project_id: string | null;
+  parent_id: string | null; latest_answer_id: string | null };
 export type Project = { project_id: string; name: string; created_at: string };
 
 export type Settings = {
@@ -37,13 +38,13 @@ export type RunInput = {
 };
 export type Turn = RequestState & {
   question: string; asked_at: string; stage: string; card: Card | null;
-  queue_position: number | null; queue_editable: boolean; inputs: RunInput[];
+  queue_position: number | null; queue_editable: boolean; inputs: RunInput[]; answer_revision: number;
 };
 export type Event = {
   seq: number; attempt_id: string; kind: string; payload: { stage?: string }; created_at: string;
 };
 
-export type Page = { columns: string[]; rows: unknown[][]; row_count: number; note?: string };
+export type Page = { columns: string[]; rows: unknown[][]; row_count: number; note?: string; next_offset?: number | null };
 export type Description = {
   revision: number; grain: string; columns: Record<string, { meaning?: string; unit?: string }>;
 };
@@ -70,7 +71,7 @@ export type Product = {
   reason?: string;
   meta: {
     title?: string; label?: string; value?: unknown; unit?: string; scope?: string;
-    row_count?: number; data_ref?: string;
+    row_count?: number; data_ref?: string; chart?: { y: string; unit?: string };
   };
   files: { format: string; status: string; reason?: string; filename?: string }[];
 };
@@ -94,6 +95,25 @@ export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, readonly reason: string, detail: string) {
     super(detail || code);
   }
+}
+
+export function errorText(error: unknown, t: (zh: string, en: string) => string): string {
+  if (error instanceof ApiError) {
+    switch (error.reason || error.code) {
+      case "snapshot_changed": return t("快照目标已存在或换版，请核对当前版本", "The snapshot already exists or its version changed. Check the current version.");
+      case "snapshot_name_taken": return t("该名称属于其他来源，请另选快照名称", "Another source uses this name. Choose a different snapshot name.");
+      case "description_changed": return t("说明已被并发修改，请核对最新版本", "The description changed. Check the latest revision.");
+      case "project_changed": return t("会话归属已更新，请核对当前项目", "The session moved. Check its current project.");
+      case "source_version_changed": return t("来源已换版，请确认使用哪个版本", "The source version changed. Confirm which version to use.");
+      case "attempt_not_awaiting": return t("该轮已不再等待确认", "This request is no longer awaiting confirmation.");
+      case "revoked": return t("读取权限已撤销", "Read access was revoked.");
+      case "other_session": return t("当前会话无权读取此内容", "This content is outside the current session.");
+      case "session_unavailable": return t("会话不可用", "Session unavailable");
+      case "answer_unavailable": return t("答复不可用", "Answer unavailable");
+      case "data_root_moved": return t("数据位置已迁移，请从新位置重启", "The data location moved. Restart from the new location.");
+    }
+  }
+  return error instanceof Error ? error.message : t("操作失败", "The operation failed");
 }
 
 const accessKey = "kratos.access";
@@ -191,7 +211,8 @@ export const api = {
   saveSettings: (draft: Record<string, string>) =>
     object<{ settings: Settings }>("/api/settings/test-and-save", { settings: "object" }, post(draft)),
   sessions: () => list<Session>("/api/sessions", { session_id: "string", created_at: "string" }),
-  newSession: () => object<{ session_id: string }>("/api/sessions", { session_id: "string" }, post()),
+  newSession: (project_id?: string, command_id?: string) =>
+    object<{ session_id: string }>("/api/sessions", { session_id: "string" }, post({ project_id, command_id })),
   forkSession: (id: string, command_id: string, answer_id: string, include_answer: boolean) =>
     object<{ session_id: string }>(`${session(id)}/branches`, { session_id: "string" }, post({ command_id, answer_id, include_answer })),
   deleteSession: (id: string) => send(`${session(id)}/delete`, post()),

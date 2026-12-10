@@ -10,6 +10,10 @@ class KratosError(Exception):
 class Conflict(KratosError):
     """同键异输入，或提交前置条件已变。"""
 
+    def __init__(self, message: str, *details, reason: str = ""):
+        super().__init__(message, *details)
+        self.reason = reason
+
 
 class Denied(KratosError):
     """无权读取或操作。"""
