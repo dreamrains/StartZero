@@ -10,14 +10,14 @@ Data Kratos 是 Windows 先行的本地数据分析 Agent，采用可移植的�
 
 Windows 首链已于 12 月 7 日按 `80289f4` 完成 T15 签收。版本目标、各 PRD 的功能归属、首链后真实模型专项和 V0.3 验收顺序均维护在路线图。 [T15 签收记录](../design/first-runnable-chain-verification.md#t15-签收2026-12-07) · [版本路线图](roadmap.md) · [V0.2 开发计划](../design/v0.2-development-plan.md)
 
-V0.2.x 于 12 月 9 日完成 Windows 正式签收。V0.3 从 V03-00 接入基线，V03-WEB 依照最新交互稿迁移原有功能。[V0.3 开发计划](../design/v0.3-development-plan.md) · [Web 界面定稿](../design/prototypes/v0.3-web-v2/README.md) · [V02-17 签收记录](../design/evidence/v0.2-preflight/release-2026-12-09.md)
+V0.3 Windows 已完成整版签收，后续独立复评的 18 项修复均已关闭。V0.4 已接收上版性能记录及试验夹具，按任务计划从数据概况的正常上传与提问路径开工。[V03-17 签收](../design/evidence/v0.3-preflight/V03-17-signoff-2026-12-10.md) · [独立复评](../design/v0.3-review-analysis-and-fix-checklist.md#修复清单与下一版衔接) · [V0.4 开工入口](../design/v0.4-development-plan.md#什么时候开始)
 
 | 要开发的功能 | 需求文档 | 配套设计 |
 | --- | --- | --- |
 | 咨询、混合目标、必要澄清及一次恢复 | [请求理解与必要确认](requests-and-confirmation.md) | [请求与会话流程](../design/functional-design.md#31-请求工具与会话) |
 | 上传、个人数据区、跨会话引入、SQL、清洗、变换及数据导出 | [数据接入、读取与处理](data-sources-and-operations.md) | [数据操作路径](../design/functional-design.md#32-数据操作方法证据与建议) |
 | 描述分布、漏斗、Cohort、比较、贡献分解及多来源 | [探索、趋势与多源分析](exploratory-analysis.md) | [通用计算](../design/module-design.md#21-通用计算) |
-| 相关、A/B、DID、因素与因果边界 | [统计检验、关联与因果](statistical-inference.md) | [标准方法](../design/module-design.md#22-标准方法) |
+| 相关、A/B、DID、因素与因果边界 | [统计检验、关联与因果](statistical-inference.md) | [V0.5 模块与算例](../design/v0.5-development-design.md) · [任务与试验](../design/v0.5-development-plan.md) |
 | 回归、分类、SHAP、分群、预测、拟合与模拟 | [建模、预测、拟合与情景模拟](modeling-and-forecasting.md) | [方法扩展](../design/module-design.md#6-模块扩展的承接位置) |
 | 原件、证据、竞争假设及两类建议 | [证据、竞争假设与分析建议](evidence-and-insights.md) | [证据生成与流转](../design/module-design.md#3-证据的生成与流转) |
 | 工具调用、通用计算、预算、排队、停止和恢复 | [工具执行与运行控制](execution-and-control.md) | [模型工具面](../design/module-design.md#2-模型工具面) |
