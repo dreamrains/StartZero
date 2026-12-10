@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>单条答复复制样件</title>
+<style>
+  body { max-width: 760px; margin: 32px auto; padding: 0 20px; font: 16px/1.5 system-ui, sans-serif; }
+  article { margin-bottom: 24px; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #98a5b2; padding: 3px 10px; }
+  button { font: inherit; }
+</style>
+<script src="/plotly.js"></script>
+<article id="reply">
+  <h1>每日订单与收入</h1>
+  <p>本答复汇总 <strong>72 天</strong>的合成订单。统计单位为笔和元。</p>
+  <div id="orders"></div><p>图一　每日订单量（笔）</p>
+  <h2>每日明细</h2>
+  <details><summary>查看表格预览（前 50 行，共 72 行）</summary><div id="preview"></div></details>
+  <div id="revenue"></div><p>图二　每十二天收入合计（元）</p>
+  <p>口径说明：金额按合成订单逐日汇总。</p>
+</article>
+<button type="button" id="copy" disabled>复制答复</button> <output id="status" role="status"></output>
+<hr><article><h2>另一条答复</h2><p>相邻答复标记 OUTSIDE-F09</p></article>
+<script>
+  const rows = Array.from({length: 72}, (_, i) => {
+    const day = i + 1;
+    const count = 12 + (7 * day) % 19;
+    return [String(day).padStart(3, "0"), count, count * (20 + day % 6)];
+  });
+  const columns = ["日序", "订单量（笔）", "收入（元）"];
+  const title = document.querySelector("#reply h1").textContent;
+  const captions = [...document.querySelectorAll("#reply div + p")].map(p => p.textContent);
+  const notes = document.querySelector("#reply p:last-child").textContent;
+
+  function tableFor(values) {
+    const table = document.createElement("table");
+    table.style.borderCollapse = "collapse";
+    const header = table.createTHead().insertRow();
+    for (const name of columns) {
+      const th = document.createElement("th");
+      th.textContent = name;
+      header.append(th);
+    }
+    const body = table.createTBody();
+    for (const row of values) {
+      const tr = body.insertRow();
+      for (const cell of row) tr.insertCell().textContent = cell;
+    }
+    for (const cell of table.querySelectorAll("th, td")) {
+      cell.style.cssText = "border:1px solid #98a5b2;padding:2pt 8pt;text-align:right";
+    }
+    return table;
+  }
+  document.querySelector("#preview").append(tableFor(rows.slice(0, 50)));
+
+  const chartIds = ["orders", "revenue"];
+  const series = [
+    {type:"scatter", mode:"lines", x:rows.map((_, i) => i + 1), y:rows.map(r => r[1]), line:{color:"#126683"}},
+    {type:"bar", x:["1–12","13–24","25–36","37–48","49–60","61–72"],
+      y:Array.from({length:6}, (_, i) => rows.slice(i*12, i*12+12).reduce((sum, r) => sum+r[2], 0)),
+      marker:{color:"#8f4e24"}}
+  ];
+  const copy = document.querySelector("#copy");
+  const status = document.querySelector("#status");
+  Promise.all(chartIds.map((id, i) => Plotly.newPlot(id, [series[i]], {
+    width:560, height:220, margin:{l:60, r:16, t:16, b:45},
+    xaxis:{title:{text:"日序"}}, yaxis:{title:{text:i ? "收入（元）" : "订单量（笔）"}},
+    font:{family:"Microsoft YaHei, sans-serif"}
+  }, {staticPlot:true}))).then(() => { copy.disabled = false; }).catch(error => { status.textContent = error.message; });
+
+  async function htmlBlob() {
+    const images = await Promise.all(chartIds.map(id => Plotly.toImage(id, {format:"png", width:560, height:220, scale:2})));
+    const fragment = document.createElement("section");
+    for (const node of document.querySelector("#reply").children) {
+      if (chartIds.includes(node.id)) {
+        const index = chartIds.indexOf(node.id);
+        const image = document.createElement("img");
+        image.src = images[index];
+        image.alt = captions[index];
+        image.width = 480;
+        image.height = 189;
+        const paragraph = document.createElement("p");
+        paragraph.append(image);
+        fragment.append(paragraph);
+      } else if (node.tagName === "DETAILS") {
+        fragment.append(tableFor(rows));
+      } else {
+        fragment.append(node.cloneNode(true));
+      }
+    }
+    return new Blob([fragment.outerHTML], {type:"text/html"});
+  }
+  copy.addEventListener("click", async () => {
+    copy.disabled = true;
+    status.textContent = "正在准备";
+    try {
+      const plain = [title, document.querySelector("#reply p").textContent, captions[0], "每日明细",
+        columns.join("\t"), ...rows.map(row => row.join("\t")), captions[1], notes].join("\n");
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/html":htmlBlob(), "text/plain":new Blob([plain], {type:"text/plain"})
+      })]);
+      status.textContent = "已复制";
+    } catch (error) { status.textContent = "复制失败：" + error.message; }
+    finally { copy.disabled = false; }
+  });
+</script>
+</html>
