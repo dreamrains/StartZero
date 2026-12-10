@@ -396,16 +396,28 @@ FORMATS = {("table", "csv"): "text/csv; charset=utf-8", ("chart", "html"): "text
 
 def download(store, session_id: str, ref: str, fmt: str, answer_id: str | None = None) -> dict:
     """从登记的表与结构化图声明产出实际文件。图的数据表只按图记录里的 data_ref 解析，不接受改绑。"""
-    if not answer_id and branch_has_result(store, session_id, ref):
-        raise Invalid("下载继承文件需要原答复身份", ["answer_id"])
     view = read_ref(store, session_id, ref)
     ref = view["ref"]
+    if not answer_id and branch_has_result(store, session_id, ref):
+        raise Invalid("下载继承文件需要原答复身份", ["answer_id"])
     if view["status"] != "available":
         if view["kind"] == "chart" and view["status"] in ("missing", "corrupt"):
             error = Missing if view["status"] == "missing" else Corrupt
             raise error(view["reason"])
         raise Denied(view["status"], view["reason"] or f"结果当前不可用（{view['status']}）")
     answer = _download_answer(store, session_id, ref, answer_id) if answer_id else None
+    file = _render_download(store, session_id, view, fmt, answer)
+    _require_result_access(store, session_id, read_result(store, ref))
+    if answer_id:
+        current = _download_answer(store, session_id, ref, answer_id, fmt)
+        if view["kind"] == "chart" and _chart_explanation(answer, ref) != _chart_explanation(current, ref):
+            raise Denied("revoked", "图的正式说明当前不可读")
+    return file
+
+
+def _render_download(store, session_id, view, fmt, answer):
+    """Read or render an already authorized file. The caller rechecks before sending bytes."""
+    ref = view["ref"]
     registered = view["meta"].get("formats")
     if registered is not None:
         file = registered.get(fmt)
@@ -416,18 +428,14 @@ def download(store, session_id: str, ref: str, fmt: str, answer_id: str | None =
         if file["status"] == "failed":
             raise ExportFailed(file["error"])
         data = get_artifact(store, file["sha256"])
-        _require_result_access(store, session_id, read_result(store, ref))
-        if answer_id:
-            _download_answer(store, session_id, ref, answer_id, fmt)
         return {**file, "data": data}
     if (view["kind"], fmt) not in FORMATS:
         raise Invalid(f"{view['kind']} 结果不提供 {fmt} 文件", ["fmt"])
+    if answer:
+        _require_answer_format(answer, ref, fmt)
     title = view["meta"].get("title") or ref.rsplit(":", 1)[-1]
     if fmt == "csv":
         data = _table_exports.csv_bytes(view["data"])
-        _require_result_access(store, session_id, read_result(store, ref))
-        if answer_id:
-            _download_answer(store, session_id, ref, answer_id, fmt)
         return _file(data, "csv", title, FORMATS[view["kind"], fmt])
     chart = view["meta"]["chart"]
     table = read_ref(store, session_id, view["meta"]["data_ref"])
@@ -435,9 +443,6 @@ def download(store, session_id: str, ref: str, fmt: str, answer_id: str | None =
         raise Denied(table["status"], "图依赖的数据表当前不可读，未渲染")
     explanation = _chart_explanation(answer, ref) if answer else []
     data = chart_html(table["data"], chart, title, table.get("scope") or "", table["ref"], explanation)
-    _require_result_access(store, session_id, read_result(store, ref))
-    if answer_id and explanation != _chart_explanation(_download_answer(store, session_id, ref, answer_id, fmt), ref):
-        raise Denied("revoked", "图的正式说明当前不可读")
     return _file(data, "html", title, FORMATS[view["kind"], fmt])
 
 

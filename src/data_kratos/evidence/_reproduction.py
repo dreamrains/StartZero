@@ -7,7 +7,7 @@ from platform import platform, python_version
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Corrupt, Denied, ExportFailed, Invalid, KratosError, Missing, Unavailable
 from data_kratos.contracts.ids import source_ref
-from data_kratos.evidence.read_api import AUDIT_BASIS_LOST, answer_view, download, load_artifact, read_ref
+from data_kratos.evidence.read_api import AUDIT_BASIS_LOST, _render_download, answer_view, load_artifact, read_ref
 from data_kratos.sources.read_api import reproduction_source
 from data_kratos.storage.api import (get_artifact, list_model_calls, read_answer, read_attempt, read_execution,
                                      read_result, read_source_description)
@@ -110,7 +110,7 @@ def materials(store, session_id, answer_id, selected, include_files):
         _source(store, session_id, identity, bindings, manifest, entries, check_shas)
     for execution in executions.values():
         _execution(store, execution, manifest, entries, check_shas)
-    _files(store, session_id, record, visible, chosen, include_files, manifest, entries)
+    _files(store, session_id, record, view, visible, chosen, include_files, manifest, entries)
     manifest["status"] = "partial" if manifest["missing"] or (view["redacted"] and not scoped) else "available"
     return manifest, entries, (view, check_shas)
 
@@ -158,7 +158,7 @@ def _execution(store, execution, manifest, entries, check_shas):
     manifest["executions"].append(item)
 
 
-def _files(store, session_id, record, visible, chosen, include, manifest, entries):
+def _files(store, session_id, record, answer, visible, chosen, include, manifest, entries):
     allowed = {(ref, file["format"]): file for ref in chosen if ref in visible for file in visible[ref]["files"]}
     attempt = read_attempt(store, record["attempt_id"])
     facts = (attempt or {}).get("facts", {})
@@ -173,12 +173,19 @@ def _files(store, session_id, record, visible, chosen, include, manifest, entrie
         if ref in chosen and ref in visible and (ref, item.get("format")) not in allowed:
             manifest["missing"].append({"result": ref, "format": item.get("format"),
                                         "item": item["id"], "reason": "not_delivered"})
+    result_cache = {}
     for (ref, fmt), file in allowed.items():
         if file["status"] != "available":
             manifest["missing"].append({"result": ref, "format": fmt, "reason": file["status"]})
         elif include:
             try:
-                original = download(store, session_id, ref, fmt, record["answer_id"])
+                if ref not in result_cache:
+                    result_cache[ref] = read_ref(store, session_id, ref)
+                view = result_cache[ref]
+                if view["status"] != "available":
+                    manifest["missing"].append({"result": ref, "format": fmt, "reason": view["status"]})
+                    continue
+                original = _render_download(store, session_id, view, fmt, answer)
             except KratosError as error:
                 manifest["missing"].append({"result": ref, "format": fmt, "reason": _reason(error)})
             else:
