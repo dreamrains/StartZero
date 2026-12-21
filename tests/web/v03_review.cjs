@@ -8,6 +8,8 @@ const { createInterface } = require("node:readline");
 const { DatabaseSync } = require("node:sqlite");
 const { chromium } = require(process.argv[2] || "playwright");
 const word = process.argv.includes("--word");
+// V0.4 retains already delivered results after withdrawal. Keep the original V0.3 branch for historical checks.
+const retained = process.argv.includes("--retained");
 
 const children = [];
 const report = {};
@@ -81,14 +83,18 @@ async function checkImports(page, jump, locale) {
     if (!response.ok) throw new Error(`Source list: ${response.status}`);
     return response.json();
   }, route);
-  const open = () => page.locator(".sk-composer").getByRole("button",
-    { name: zh ? "上传文件" : "Upload file", exact: true }).click();
+  // The composer's add button opens a menu; uploading is its first entry.
+  const open = async () => {
+    await page.locator(".sk-composer").getByRole("button",
+      { name: zh ? "添加附件或来源" : "Add attachment or source", exact: true }).click();
+    await page.getByRole("menuitem", { name: zh ? "上传文件" : "Upload file", exact: true }).click();
+  };
   const file = (name, content) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(content) });
   async function submit(input, { encoding, separator } = {}) {
     if (input) await upload.setInputFiles(input);
     if (encoding) await form.locator('select[name="encoding"]').selectOption(encoding);
     if (separator !== undefined) await delimiter.selectOption(separator);
-    await form.locator("button").click();
+    await form.locator('button[type="submit"]').click();
     await page.waitForFunction(() => window.importReceipts.length > 0);
     return page.evaluate(() => window.importReceipts.shift());
   }
@@ -105,6 +111,10 @@ async function checkImports(page, jump, locale) {
   async function save(result, values, columns = ["item", "quantity"]) {
     assert.equal(result.status, 200, JSON.stringify(result.body));
     assert.equal(result.body.version, 1);
+    if (result.body.overview) {
+      await page.locator(".sk-head").getByRole("button", { name: /个来源| sources?$/ }).click();
+      await detail.getByLabel(zh ? "来源版本" : "Source version").selectOption(result.body.ref);
+    }
     await detail.waitFor();
     const sources = await list();
     assert.equal(sources.length, ++expectedCount);
@@ -112,7 +122,7 @@ async function checkImports(page, jump, locale) {
     if (values) {
       await page.waitForFunction(({ ref, rows }) => {
         const panel = document.querySelector("#source-details");
-        const actual = Array.from(panel?.querySelectorAll("table tr") ?? [], row =>
+        const actual = Array.from(panel?.querySelectorAll(".sz-source-preview tr") ?? [], row =>
           Array.from(row.cells, cell => cell.innerText));
         return panel?.querySelector("select")?.value === ref && JSON.stringify(actual) === JSON.stringify(rows);
       }, { ref: result.body.ref, rows: [columns, ...values] });
@@ -236,6 +246,15 @@ async function main() {
       assert.equal(await status.textContent(), "Copied");
       return page.evaluate(() => navigator.clipboard.readText());
     }
+    // Usage details sit in the answer's "More" menu and open a dialog; close it so the page can be used again.
+    async function openUsage(scope) {
+      await button("More", scope).scrollIntoViewIfNeeded();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await button("More", scope).click();
+      await page.getByRole("menuitem", { name: "Actual usage", exact: true }).click();
+      await page.locator("#usage-dialog").waitFor();
+    }
+    const closeUsage = () => button("Close", page.locator("#usage-dialog")).click();
     async function clipboardHtml() {
       return page.evaluate(async () => {
         const [item] = await navigator.clipboard.read();
@@ -264,9 +283,10 @@ async function main() {
     assert.equal(idle.length, 0);
     report.F16 = { idleMs: 11500, repeatedAnswerReads: idle.length };
     assert.equal(await copy(pure, true), "A group is a collection.");
-    await button("Actual usage", pure).click();
+    await openUsage(pure);
     await pure.getByText(/1 actual dispatches/).waitFor();
     assert((await pure.innerText()).includes("1 unknown"));
+    await closeUsage();
     report.F14 = { directDispatches: 1, missingUsageVisible: true };
 
     const newResult = await post(page, `/api/sessions/${setup.background}/requests`, { question: "Background result" });
@@ -275,7 +295,7 @@ async function main() {
     const unread = row.getByRole("img", { name: "Unread result" });
     await unread.waitFor();
     await button("Settings").click();
-    await page.getByLabel("Appearance", { exact: true }).selectOption("dark");
+    await page.locator("#settings").getByText("Dark", { exact: true }).click();
     await button("Close", page.locator("#settings")).click();
     await unread.waitFor();
     await page.reload();
@@ -291,6 +311,9 @@ async function main() {
       await send("Same named session");
     }
     await button("New session", page.locator(".sz-list-actions")).click();
+    // The click hands over to the composer: nothing on the button keeps focus that a keystroke would ring, and typing
+    // can start at once.
+    await page.waitForFunction(() => document.activeElement?.id === "question");
     await send("Same named session");
     await page.reload();
     await page.getByText("已办理独立咨询。", { exact: true }).waitFor();
@@ -298,14 +321,195 @@ async function main() {
     assert.equal(await page.getByRole("button", { name: "Same named session" }).count(), 3);
     report.F07 = { projectSessions: 2, globalSessions: 1 };
 
+    // The list has a heading for projects and one for chats outside them. A heading folds its whole group, a project
+    // row folds only that project, and each heading carries a "+" that appears while the pointer is on the heading.
+    const list = page.locator(".sk-list");
+    const headings = list.locator(".sk-row--group");
+    const projectRows = list.locator(".sk-row--project");
+    const projectChats = list.locator(".sz-project-sessions .sz-session-row");
+    const states = locator => locator.evaluateAll(nodes => nodes.map(node => node.querySelector("[aria-expanded]").getAttribute("aria-expanded")).join(""));
+    const titleLeft = selector => list.locator(selector).evaluateAll(nodes =>
+      [...new Set(nodes.map(node => Math.round(node.querySelector(".sk-row__title").getBoundingClientRect().left)))]);
+    assert.deepEqual(await headings.evaluateAll(nodes => nodes.map(node => node.textContent.trim())), ["Projects", "No project"]);
+    // Every chat title sits in the same column as the project names, whatever stands in the icon slot before it.
+    const nameColumn = await titleLeft(".sk-row--project");
+    assert.equal(nameColumn.length, 1);
+    assert.deepEqual(await titleLeft(".sz-session-row"), nameColumn);
+    // The arrow of a heading follows its title closely, as in Codex.
+    const arrowGap = await headings.first().evaluate(row => Math.round(row.querySelector(".sk-row__chev").getBoundingClientRect().left
+      - row.querySelector(".sk-row__title").getBoundingClientRect().right));
+    assert.ok(arrowGap >= 4 && arrowGap <= 12, `arrow sits ${arrowGap}px after the title`);
+    // Rail, list and canvas each have a background of their own.
+    assert.equal(new Set(await page.evaluate(() => [".sk-rail", ".sk-list", ".sk-canvas"]
+      .map(selector => getComputedStyle(document.querySelector(selector)).backgroundColor))).size, 3);
+    const chatsInProjects = await projectChats.count();
+    const chatsOutside = await list.locator(".sk-list__body > .sz-session-row").count();
+    // A project row folds that project alone; the folder icon tells an open one from a closed one.
+    for (const row of await projectRows.all()) await row.locator("button[aria-expanded]").click();
+    assert.equal(await states(projectRows), "false".repeat(await projectRows.count()));
+    assert.equal(await projectChats.count(), 0);
+    assert.equal(await list.locator(".sk-list__body > .sz-session-row").count(), chatsOutside);
+    for (const row of await projectRows.all()) await row.locator("button[aria-expanded]").click();
+    assert.equal(await projectChats.count(), chatsInProjects);
+    // A heading folds its whole group, and the fold outlives a reload.
+    const projectsHeading = headings.first().locator("button[aria-expanded]");
+    const chevron = headings.first().locator(".sk-row__chev");
+    await projectsHeading.click();
+    assert.equal(await projectRows.count(), 0);
+    // The arrow of a folded heading stays without the pointer on it (after its fade-in).
+    await page.mouse.move(760, 520);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".sk-row--group .sk-row__chev")).opacity === "1");
+    await page.reload();
+    await page.getByText("已办理独立咨询。", { exact: true }).last().waitFor();
+    assert.equal(await projectsHeading.getAttribute("aria-expanded"), "false");
+    assert.equal(await projectRows.count(), 0);
+    assert.equal(await chevron.evaluate(node => getComputedStyle(node).opacity), "1");
+    // The "+" shows while the heading is pointed at; a project created from it is shown, so the group unfolds.
+    const addProject = headings.first().getByRole("button", { name: "New project", exact: true });
+    assert.equal(await addProject.evaluate(node => getComputedStyle(node).opacity), "0");
+    await headings.first().hover();
+    await page.waitForFunction(() => [...document.querySelectorAll(".sk-row--group")].some(node => node.matches(":hover")));
+    await page.waitForTimeout(250);
+    assert.equal(await addProject.evaluate(node => getComputedStyle(node).opacity), "1");
+    // The "+" sits at the end of the heading, far from the title and its arrow.
+    const [headingBox, addBox] = await Promise.all([headings.first().boundingBox(), addProject.boundingBox()]);
+    assert.ok(headingBox.x + headingBox.width - (addBox.x + addBox.width) <= 12, "the + sits at the end of the heading");
+    await addProject.click();
+    await page.locator("#project-dialog").waitFor();
+    await page.locator("#project-dialog input").fill("Third project");
+    await button("Create", page.locator("#project-dialog")).click();
+    await page.locator("#project-dialog").waitFor({ state: "hidden" });
+    await projectRows.filter({ hasText: "Third project" }).waitFor();
+    // Opening a chat shows it in the list: its group and its project unfold.
+    await projectsHeading.click();
+    const projectId = await page.evaluate(async () => {
+      const response = await fetch("/api/projects", { headers: { "X-Kratos-Access": sessionStorage.getItem("kratos.access") } });
+      return (await response.json()).find(item => item.name === "Review project").project_id;
+    });
+    const inside = await post(page, "/api/sessions", { project_id: projectId, command_id: "chat-inside-a-project" });
+    assert.equal(inside.status, 200, JSON.stringify(inside.body));
+    await jump(inside.body.session_id);
+    await page.locator(".sk-row--project").filter({ hasText: "Review project" }).waitFor();
+    assert.equal(await projectRows.filter({ hasText: "Review project" }).locator("button[aria-expanded]").getAttribute("aria-expanded"), "true");
+    // The "+" on the other heading starts a chat outside projects and hands over to the composer, as does the "+"
+    // on a project row for a chat inside it.
+    await headings.nth(1).getByRole("button", { name: "New chat without a project", exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.id === "question");
+    assert.equal(await page.locator(".sk-turn").count(), 0);
+    await button("New session in Third project").click();
+    await page.waitForFunction(() => document.activeElement?.id === "question");
+    assert.equal(await page.locator(".sk-turn").count(), 0);
+    report.F18 = { headings: 2, chatTitlesInOneColumn: true, projectFolds: "alone", headingFold: "whole group, kept across reload", created: "project and chats" };
+
+    // F19. A project is dragged into another order by the grip that takes the place of its folder icon. The order is
+    // this browser's own and outlives a reload; the keyboard does the same on the grip.
+    const blocks = page.locator(".sk-list__body > .sk-project");
+    const namesOf = () => blocks.evaluateAll(nodes => nodes.map(node => node.querySelector(".sk-row__title").textContent));
+    const rowOf = name => projectRows.filter({ hasText: name });
+    const gripOf = name => page.getByRole("button", { name: `Reorder “${name}”`, exact: true });
+    const grips = page.locator(".sk-list__body .sk-grip");
+    const still = async () => {
+      assert.equal(await page.locator(".is-sorting, .is-dragging").count(), 0, "nothing is left in its sorting state");
+      assert.deepEqual(await blocks.evaluateAll(nodes => nodes.map(node => node.style.transform)), ["", "", ""], "no block keeps a transform");
+    };
+    const start = await namesOf();
+    assert.equal(start.length, 3);
+    assert.equal(await grips.count(), 3, "every project has a grip");
+    const last = start[start.length - 1];
+    const others = start.filter(name => name !== last);
+    // The grip is not there to see until the row is pointed at, and then it replaces the folder icon. The pointer
+    // still rests on a project row from the step before, so it is moved away before the resting state is read.
+    await page.mouse.move(760, 520);
+    await page.waitForFunction(() => [...document.querySelectorAll(".sk-list__body .sk-grip")]
+      .every(node => getComputedStyle(node).opacity === "0"));
+    assert.equal(await gripOf(last).evaluate(node => getComputedStyle(node).opacity), "0");
+    await rowOf(last).hover();
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".sk-row--project:hover > .sk-grip")).opacity === "1");
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".sk-row--project:hover .sk-row__folder")).opacity === "0");
+    assert.equal(await rowOf(last).locator(".sk-row__folder").evaluate(node => getComputedStyle(node).opacity), "0");
+    const folder = await rowOf(last).locator("button[aria-expanded]").getAttribute("aria-expanded");
+    const hadChats = await blocks.filter({ hasText: last }).locator(".sz-session-row").count() > 0;
+    const from = await gripOf(last).boundingBox();
+    const first = await rowOf(others[0]).boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    // A press that has not moved yet is only a press
+    await page.mouse.move(from.x + from.width / 2 + 1, from.y + from.height / 2 + 1);
+    assert.equal(await page.locator(".is-sorting").count(), 0);
+    await page.mouse.move(from.x + from.width / 2 + 30, from.y + from.height / 2 - 12, { steps: 5 });
+    // In the air: the dragged project is lifted, its chats are folded for the time and the list stops reacting to the pointer.
+    assert.deepEqual(await page.locator(".sk-project.is-dragging > .sk-row .sk-row__title").allTextContents(), [last]);
+    assert.equal(await page.locator(".sk-list__body.is-sorting").count(), 1);
+    if (hadChats) assert.equal(await blocks.filter({ hasText: last }).locator(".sz-project-sessions").isVisible(), false);
+    await page.mouse.move(from.x + from.width / 2 + 30, first.y + 4, { steps: 14 });
+    await page.mouse.up();
+    const moved = [last, ...others];
+    assert.deepEqual(await namesOf(), moved, "the dragged project comes first");
+    await still();
+    assert.equal(await rowOf(last).locator("button[aria-expanded]").getAttribute("aria-expanded"), folder, "the drag was not a click");
+    assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem("kratos.project-order"))).length, 3);
+    await page.reload();
+    await blocks.first().waitFor();
+    assert.deepEqual(await namesOf(), moved, "the order outlives a reload");
+    // The keyboard on the grip: Enter picks the project up, an arrow moves it, Enter drops it, and the focus stays on the grip.
+    const grip = gripOf(last);
+    await grip.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("status").filter({ hasText: "Position 1 of 3" }).waitFor();
+    await page.keyboard.press("ArrowDown");
+    await page.getByRole("status").filter({ hasText: "Position 2 of 3" }).waitFor();
+    assert.equal(await page.locator(".sk-project.is-dragging").count(), 1);
+    await page.keyboard.press("Enter");
+    await still();
+    assert.deepEqual(await namesOf(), [others[0], last, others[1]], "dropped one place lower");
+    assert.equal(await grip.evaluate(node => node === document.activeElement), true, "focus stays on the grip");
+    // Escape puts it back where it was.
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Escape");
+    await still();
+    assert.deepEqual(await namesOf(), [others[0], last, others[1]]);
+    // A click on the grip without dragging is a click on the row: the folder folds or unfolds.
+    const expanded = await rowOf(last).locator("button[aria-expanded]").getAttribute("aria-expanded");
+    await grip.click();
+    assert.equal(await rowOf(last).locator("button[aria-expanded]").getAttribute("aria-expanded"), expanded === "true" ? "false" : "true");
+    // The menu that moves a chat lists the projects in the same order, and a project that is new comes last.
+    await page.locator(".sk-list__body > .sz-session-row .sk-row__more").first().click();
+    await page.getByRole("menuitem", { name: "Move to project", exact: true }).click();
+    const offered = (await page.getByRole("menuitem").allTextContents()).map(text => text.trim());
+    assert.deepEqual(offered.slice(0, 3), [others[0], last, others[1]]);
+    await page.keyboard.press("Escape");
+    await headings.first().getByRole("button", { name: "New project", exact: true }).click();
+    await page.locator("#project-dialog input").fill("Fourth project");
+    await button("Create", page.locator("#project-dialog")).click();
+    await page.locator("#project-dialog").waitFor({ state: "hidden" });
+    await projectRows.filter({ hasText: "Fourth project" }).waitFor();
+    assert.equal((await namesOf()).slice(-1)[0], "Fourth project", "a new project comes last");
+    // An arrangement that names a project which is gone is ignored for that one.
+    await page.evaluate(() => {
+      const order = JSON.parse(localStorage.getItem("kratos.project-order"));
+      order.unshift("project:gone");
+      localStorage.setItem("kratos.project-order", JSON.stringify(order));
+    });
+    await page.reload();
+    await projectRows.filter({ hasText: "Fourth project" }).waitFor();
+    assert.deepEqual(await namesOf(), [others[0], last, others[1], "Fourth project"]);
+    report.F19 = { grip: "on hover, replaces the folder icon", drag: "pointer and keyboard", kept: "across a reload", newProject: "last" };
+
     await jump(setup.waiting);
     await page.getByRole("region", { name: "Confirmation card" }).waitFor();
+    // The state of the latest round sits above the composer, with what can still be done about it.
+    const strip = page.locator(".sk-compose-inner > .sk-notice");
+    await strip.getByText("This round continues after you confirm the approach.").waitFor();
+    await button("Go to confirmation", strip).click();
     await send("Independent while waiting");
     await page.getByRole("region", { name: "Confirmation card" }).waitFor();
     await button("Cancel confirmation").click();
     await page.getByRole("region", { name: "Confirmation card" }).waitFor({ state: "hidden" });
     await page.reload();
     await page.locator(`[data-request="${setup.pending_request}"]`).getByText("Cancelled", { exact: true }).waitFor();
+    // The supplement went out as its own round and was answered, so the notice follows that later round.
+    await strip.waitFor({ state: "hidden" });
     const db = new DatabaseSync(path.join(root, "data/kratos.db"), { readOnly: true, timeout: 5000 });
     try {
       const count = () => db.prepare("SELECT COUNT(*) AS n FROM model_calls WHERE request_id=?").get(setup.pending_request).n;
@@ -314,6 +518,32 @@ async function main() {
       assert.equal(late.body.state, "cancelled");
       assert.equal(count() - before, 0);
       report.F04 = { afterReload: late.body.state, lateDispatches: 0 };
+
+      // A cancelled round with nothing after it: the notice says so, and 「知道了」 hides the notice, not the round.
+      await jump(setup.plain);
+      await page.getByRole("region", { name: "Confirmation card" }).waitFor();
+      await button("Cancel confirmation").click();
+      await strip.getByText("This round was cancelled. No formal answer this round").waitFor();
+      await button("Got it", strip).click();
+      await strip.waitFor({ state: "hidden" });
+      await page.locator(`[data-request="${setup.plain_request}"]`).getByText("Cancelled", { exact: true }).waitFor();
+
+      // A failed round offers 「重新分析」: the same question goes out as a new round and the failed one is kept.
+      await jump(setup.failed);
+      await strip.getByText("This round failed: The model returned no answer body. No formal answer this round").waitFor();
+      await button("Run again", strip).click();
+      await page.getByText("已办理独立咨询。", { exact: true }).last().waitFor();
+      await strip.waitFor({ state: "hidden" });
+      assert.deepEqual(await page.locator(".sk-user > .sk-bubble").allTextContents(), ["A round that fails", "A round that fails"]);
+      assert.equal(await page.locator(`[data-request="${setup.failed_request}"] .sk-run.is-failed`).count(), 1);
+      // Other reasons are named as well. A code with no wording of its own is reported as unknown, and the code is kept.
+      for (const [sid, reason] of [[setup.timed_out, "The model service did not answer in time"],
+        [setup.crashed, "Internal error"], [setup.unexplained, "Unknown reason (not_a_known_code)"]]) {
+        await jump(sid);
+        await strip.getByText(`This round failed: ${reason}. No formal answer this round`).waitFor();
+      }
+      report.F17 = { waiting: "notice with go-to-confirmation", cancelled: "notice, dismiss keeps the round",
+        failed: "run again as a new round", reasons: ["named per code", "unknown keeps the code"] };
 
       await jump(setup.main);
       let unblock;
@@ -324,9 +554,41 @@ async function main() {
       assert.equal(await page.getByText("No files yet", { exact: true }).count(), 0);
       unblock();
       await button("rows.csv").click();
-      await page.getByLabel("Preview rows").selectOption("1");
+      // The dropdown panel is drawn inside the shell of the native select, and the shell is a label. A click anywhere in
+      // the panel must be cancelled there: otherwise the browser clicks the labelled select as well, and that opens
+      // the native picker over the value just chosen. The click that reaches the select is what can be counted here.
+      const rows = page.getByLabel("Preview rows");
+      await rows.scrollIntoViewIfNeeded();
+      await page.evaluate(() => {
+        window.__selectClicks = 0;
+        document.addEventListener("click", (event) => { if (event.target instanceof HTMLSelectElement) window.__selectClicks++; }, true);
+      });
+      const selectClicks = () => page.evaluate(() => window.__selectClicks);
+      const panel = page.locator(".sk-select__pop");
+      await rows.click();
+      await panel.waitFor();
+      const opened = await selectClicks();
+      assert.equal(opened, 1, "one click opens the panel");
+      assert.equal(await page.locator(".sk-select.is-open").count(), 1);
+      // The margin the panel keeps around its options belongs to the same shell.
+      const pad = await panel.boundingBox();
+      await page.mouse.click(pad.x + 2, pad.y + pad.height / 2);
+      assert.equal(await panel.count(), 1, "a click beside the options keeps the panel open");
+      await panel.getByRole("option", { name: "1", exact: true }).click();
       await page.getByText("Showing 1 of 3 rows", { exact: true }).waitFor();
+      assert.equal(await panel.count(), 0, "the panel closes on a pick");
+      assert.equal(await selectClicks(), opened, "picking with the pointer must not click the native select");
+      assert.equal(await rows.evaluate(node => document.activeElement === node), true, "focus returns to the select");
+      // From the keyboard: Enter opens the panel, the arrows move, Enter picks.
+      for (const [keys, shown] of [[["Enter", "ArrowDown", "Enter"], 2], [["Enter", "ArrowUp", "Enter"], 1]]) {
+        for (const key of keys) await page.keyboard.press(key);
+        await page.getByText(`Showing ${shown} of 3 rows`, { exact: true }).waitFor();
+        assert.equal(await panel.count(), 0, "the panel closes on a keyboard pick");
+      }
+      assert.equal(await selectClicks(), opened, "picking from the keyboard must not click the native select");
       assert.deepEqual(await page.locator(".sz-asset-list tbody td").allTextContents(), ["1"]);
+      report.F20 = { open: "pointer", pick: ["pointer", "keyboard", "beside the options"], nativeSelectClicks: "none after opening",
+        focus: "back on the select" };
       await button("Conversations").click();
       await page.route("**/api/personal-files", route => route.abort(), { times: 1 });
       await button("Data space").click();
@@ -336,7 +598,8 @@ async function main() {
       report.F12 = { delayedList: "loading", failedList: "retryable", preview: [1, 3] };
       await button("Conversations").click();
 
-      await button("Upload file", page.locator(".sk-composer")).click();
+      await button("Add attachment or source", page.locator(".sk-composer")).click();
+      await page.getByRole("menuitem", { name: "Upload file", exact: true }).click();
       await page.locator("#upload").setInputFiles(setup.sqlite);
       await button("Import and allow queries in this session").click();
       const dialog = page.locator("#source-details");
@@ -444,7 +707,7 @@ async function main() {
         validArray: ["en", "zh"], sqliteDiagnostic: { locales: ["en", "zh"], detail: "no such column: quantity" },
         rowLimit: { locales: ["en", "zh"], rejectedRows: 10001, limitedRows: [[1]] } };
 
-      await page.locator(".sk-head").getByRole("button", { name: /^\d+ sources$/ }).click();
+      await page.locator(".sk-head").getByRole("button", { name: /^\d+ sources?$/ }).click();
       await version.selectOption("source:rows:v1");
       await dialog.getByText("Edit source description").click();
       await dialog.getByLabel("Row grain").fill("local draft");
@@ -468,9 +731,10 @@ async function main() {
     const mixed = answer(setup.mixed_answer);
     await mixed.locator("[data-result]").first().waitFor();
     assert.equal(await mixed.locator(":scope > section:not([data-result]) [data-result]").count(), 3);
-    await mixed.getByRole("button", { name: "View chart" }).nth(0).click();
-    await mixed.getByRole("button", { name: "View chart" }).nth(1).click();
-    assert.equal(await mixed.locator("iframe,table").count(), 0);
+    await mixed.locator("iframe").nth(1).waitFor();
+    const previewTable = mixed.locator("[data-result]").nth(1);
+    await previewTable.locator("tbody tr").nth(9).waitFor();
+    assert.equal(await previewTable.locator("tbody tr").count(), 10);
     const beforeCopy = workCounts();
     const mixedPlain = await copy(mixed);
     const rich = await clipboardHtml();
@@ -491,12 +755,12 @@ async function main() {
     assert(rich.text.includes("series.csv"));
     assert(!rich.text.includes("OUTSIDE-F09") && !mixedPlain.includes("OUTSIDE-F09"));
     const table = mixed.locator("[data-result]").nth(1);
-    await button("View data", table).click();
+    await button("Show all 72 rows", table).click();
     await button("Next", table).click();
     await table.getByRole("cell", { name: "D051", exact: true }).waitFor();
     assert.equal(await copy(mixed), mixedPlain);
     assert.deepEqual((await clipboardHtml()).rows, rich.rows);
-    await button("View data", table).click();
+    await button("Hide data", table).click();
 
     const incompletePage = "**/results/*?after=50&limit=50";
     await page.route(incompletePage, route => route.abort(), { times: 1 });
@@ -531,14 +795,15 @@ async function main() {
     await joined.locator("[data-result]").first().waitFor();
     assert.equal(await joined.locator(":scope > section:not([data-result]) [data-result]").count(), 2);
     assert.equal(await joined.locator(":scope > section[data-result]").count(), 0);
-    const original = joined.locator("[data-answer-block]");
+    const original = joined.locator("[data-answer-block] > p:not(.sk-source-line)");
     const originalBlocks = await original.allTextContents();
     assert.deepEqual(originalBlocks, ["连接表 p1", "独立右表 p3"]);
     await language("Display language", "zh", "Settings", "关闭");
     assert.deepEqual(await original.allTextContents(), originalBlocks);
     await language("界面语言", "en", "设置", "Close");
-    await button("Actual usage", joined).click();
+    await openUsage(joined);
     await joined.getByText(/4 actual dispatches/).waitFor();
+    await closeUsage();
     await page.route("**/events?*", route => route.fulfill({ json: [] }));
     const other = await context.newPage();
     const token = await page.evaluate(() => sessionStorage.getItem("kratos.access"));
@@ -548,7 +813,8 @@ async function main() {
       const saved = await route.fetch();
       const revoked = await post(other, `/api/sessions/${setup.tables}/sources/${setup.joined_origin}/revoke`, {});
       assert.equal(revoked.status, 200);
-      await joined.getByText("Some content is unavailable", { exact: true }).waitFor();
+      await (retained ? joined.locator(".sk-source-line").getByText(/source unavailable/).first() :
+        joined.getByText("Some content is unavailable", { exact: true })).waitFor();
       await route.fulfill({ response: saved });
     }, { times: 1 });
     await page.bringToFront();
@@ -558,60 +824,82 @@ async function main() {
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), previousClip);
     await other.close();
     await page.bringToFront();
-    await joined.getByText("Some content is unavailable", { exact: true }).waitFor();
+    await (retained ? joined.locator(".sk-source-line").getByText(/source unavailable/).first() :
+        joined.getByText("Some content is unavailable", { exact: true })).waitFor();
     const remaining = joined.locator("[data-result]");
-    async function checkUnavailableNotice(count, en, zh) {
-      await joined.getByText(en, { exact: true }).waitFor();
-      assert.equal(await joined.getByText(zh, { exact: true }).count(), 0);
-      assert.equal(await remaining.count(), count);
-      await language("Display language", "zh", "Settings", "关闭");
-      await joined.getByText(zh, { exact: true }).waitFor();
-      assert.equal(await remaining.count(), count);
-      await language("界面语言", "en", "设置", "Close");
-      await joined.getByText(en, { exact: true }).waitFor();
-      assert.equal(await remaining.count(), count);
+    if (retained) {
+      await page.reload();
+      await remaining.nth(1).waitFor();
+      const kept = await copy(joined);
+      assert(kept.includes("连接表") && kept.includes("独立右表") && !kept.includes("A group"));
+      const external = await context.newPage();
+      await external.addInitScript(value => sessionStorage.setItem("kratos.access", value), token);
+      await external.goto(base.origin);
+      const revoke = await post(external, `/api/sessions/${setup.tables}/sources/${setup.joined_independent}/revoke`, {});
+      assert.equal(revoke.status, 200);
+      await external.close();
+      await page.bringToFront();
+      await joined.locator(".sk-source-line span").filter({ hasText: "source unavailable" }).nth(1).waitFor();
+      assert.equal(await remaining.count(), 2);
+      assert.equal(await copy(joined), kept);
+      assert.deepEqual(workCounts(), beforeCopy);
+      report.retention = { protectedClipboard: true, afterWithdrawal: 2, newWork: 0 };
+    } else {
+      async function checkUnavailableNotice(count, en, zh) {
+        await joined.getByText(en, { exact: true }).waitFor();
+        assert.equal(await joined.getByText(zh, { exact: true }).count(), 0);
+        assert.equal(await remaining.count(), count);
+        await language("Display language", "zh", "Settings", "关闭");
+        await joined.getByText(zh, { exact: true }).waitFor();
+        assert.equal(await remaining.count(), count);
+        await language("界面语言", "en", "设置", "Close");
+        await joined.getByText(en, { exact: true }).waitFor();
+        assert.equal(await remaining.count(), count);
+      }
+      const partialRead = await page.request.get(new URL(`/api/sessions/${setup.tables}/answers/${setup.joined}`, base).href,
+        { headers: { "X-Kratos-Access": token } });
+      assert.equal(partialRead.status(), 200);
+      const partialView = await partialRead.json();
+      assert.equal(partialView.product_views.length, 1);
+      assert(Object.values(partialView.note_codes).includes("answer_basis_unavailable"));
+      await checkUnavailableNotice(1, "Some material used in this answer or its review can no longer be verified. The affected content has been hidden.",
+        "答复正文或审核说明所依据的部分材料当前不可核对，相应内容未提供。");
+      await page.reload();
+      await remaining.first().waitFor();
+      const plain = await copy(joined);
+      assert(plain.includes("单源变换结果") && !plain.includes("连接表") && !plain.includes("A group"));
+      assert.deepEqual((await clipboardHtml()).rows, [["k", "note"], ["2", "match"], ["3", "right"]]);
+      await openUsage(joined);
+      await joined.getByText("Full request usage is unavailable", { exact: true }).waitFor();
+      await closeUsage();
+      assert.deepEqual(workCounts(), beforeCopy);
+      report.F09 = { normal: true, fullTableRows: 72, fromSecondPage: true, chartsInOrder: 2, formalTopRows: 3,
+        failureKeptClipboard: ["table page", "chart conversion", "browser write"], midCopyRevocationKeptClipboard: true,
+        removedTextExcluded: true,
+        newCalls: 0, newReviews: 0, newExecutions: 0, newQueries: 0 };
+      report.F14.restricted = true;
+      report.F15 = { inlineTables: 2, mixedProducts: 3, fileOnly: true, remainingAfterRevocation: 1 };
+      const external = await context.newPage();
+      await external.addInitScript(value => sessionStorage.setItem("kratos.access", value), token);
+      await external.goto(base.origin);
+      const affectedAnswer = page.waitForResponse(response =>
+        new URL(response.url()).pathname.endsWith(`/answers/${setup.joined}`));
+      const further = await post(external, `/api/sessions/${setup.tables}/sources/${setup.joined_independent}/revoke`, {});
+      assert.equal(further.status, 200);
+      await external.close();
+      await page.bringToFront();
+      const redactedRead = await affectedAnswer;
+      assert.equal(redactedRead.status(), 200);
+      const redactedView = await redactedRead.json();
+      assert.deepEqual(redactedView.product_views, []);
+      assert.equal(redactedView.body_code, "answer_content_unavailable");
+      await checkUnavailableNotice(0, "The content relies on data that is no longer accessible and has been hidden.",
+        "（部分内容依赖的数据已撤销读取或不可读，未提供。）");
+      assert.deepEqual(workCounts(), beforeCopy);
+      report.F11.revokedReadback = { locales: ["en", "zh"], visibleProducts: [2, 1, 0], newWork: 0 };
+      report.F16.crossWindowRevocationWithEventsLost = true;
+
     }
-    const partialRead = await page.request.get(new URL(`/api/sessions/${setup.tables}/answers/${setup.joined}`, base).href,
-      { headers: { "X-Kratos-Access": token } });
-    assert.equal(partialRead.status(), 200);
-    const partialView = await partialRead.json();
-    assert.equal(partialView.product_views.length, 1);
-    assert(Object.values(partialView.note_codes).includes("answer_basis_unavailable"));
-    await checkUnavailableNotice(1, "Some material used in this answer or its review can no longer be verified. The affected content has been hidden.",
-      "答复正文或审核说明所依据的部分材料当前不可核对，相应内容未提供。");
-    await page.reload();
-    await remaining.first().waitFor();
-    const plain = await copy(joined);
-    assert(plain.includes("单源变换结果") && !plain.includes("连接表") && !plain.includes("A group"));
-    assert.deepEqual((await clipboardHtml()).rows, [["k", "note"], ["2", "match"], ["3", "right"]]);
-    await button("Actual usage", joined).click();
-    await joined.getByText("Full request usage is unavailable", { exact: true }).waitFor();
-    assert.deepEqual(workCounts(), beforeCopy);
-    report.F09 = { normal: true, fullTableRows: 72, fromSecondPage: true, chartsInOrder: 2, formalTopRows: 3,
-      failureKeptClipboard: ["table page", "chart conversion", "browser write"], midCopyRevocationKeptClipboard: true,
-      removedTextExcluded: true,
-      newCalls: 0, newReviews: 0, newExecutions: 0, newQueries: 0 };
-    report.F14.restricted = true;
-    report.F15 = { inlineTables: 2, mixedProducts: 3, fileOnly: true, remainingAfterRevocation: 1 };
-    const external = await context.newPage();
-    await external.addInitScript(value => sessionStorage.setItem("kratos.access", value), token);
-    await external.goto(base.origin);
-    const affectedAnswer = page.waitForResponse(response =>
-      new URL(response.url()).pathname.endsWith(`/answers/${setup.joined}`));
-    const further = await post(external, `/api/sessions/${setup.tables}/sources/${setup.joined_independent}/revoke`, {});
-    assert.equal(further.status, 200);
-    await external.close();
-    await page.bringToFront();
-    const redactedRead = await affectedAnswer;
-    assert.equal(redactedRead.status(), 200);
-    const redactedView = await redactedRead.json();
-    assert.deepEqual(redactedView.product_views, []);
-    assert.equal(redactedView.body_code, "answer_content_unavailable");
-    await checkUnavailableNotice(0, "The content relies on data that is no longer accessible and has been hidden.",
-      "（部分内容依赖的数据已撤销读取或不可读，未提供。）");
-    assert.deepEqual(workCounts(), beforeCopy);
-    report.F11.revokedReadback = { locales: ["en", "zh"], visibleProducts: [2, 1, 0], newWork: 0 };
-    report.F16.crossWindowRevocationWithEventsLost = true;
 
     await jump(setup.mixed);
     await preview.locator("[data-result]").waitFor();
@@ -709,12 +997,12 @@ async function main() {
       assert.equal(view.product_views[0].files[0].status, "missing");
       assert(Object.values(view.note_codes).some(note => note.code === "result_file_unavailable" && note.label === label));
       await file.getByText(`${label} · ${missingCsvEn}`, { exact: true }).waitFor();
-      assert.equal(await csv.getAttribute("title"), missingCsvEn);
+      assert.equal(await csv.getAttribute("data-tip"), missingCsvEn);
       assert(await csv.isDisabled());
 
       await language("Display language", "zh", "Settings", "关闭");
       await file.getByText(`${label} · ${missingCsvZh}`, { exact: true }).waitFor();
-      assert.equal(await csv.getAttribute("title"), missingCsvZh);
+      assert.equal(await csv.getAttribute("data-tip"), missingCsvZh);
       assert(await csv.isDisabled());
       await language("界面语言", "en", "设置", "Close");
       await file.getByText(`${label} · ${missingCsvEn}`, { exact: true }).waitFor();

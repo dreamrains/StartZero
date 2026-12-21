@@ -1,5 +1,6 @@
 """T03：CSV 上传、精确源版、当前指针、授权预览与来源说明确认。"""
 
+from contextlib import closing
 import sqlite3
 import threading
 
@@ -72,7 +73,7 @@ def test_failed_replace_keeps_pointer_and_success_switches_once(app):
     with pytest.raises(Invalid):
         replace_source_version(app, session, "orders", "orders.csv", b"")
     assert current_version(app.store, session, "orders") == 1
-    with sqlite3.connect(app.store.root / "kratos.db") as conn:
+    with closing(sqlite3.connect(app.store.root / "kratos.db")) as conn:
         assert [row[0] for row in conn.execute("SELECT version FROM sources WHERE name = 'orders'")] == [1]
 
     switched = replace_source_version(app, session, "orders", "orders.csv", THREE_ROWS)
@@ -86,12 +87,16 @@ def test_failed_replace_keeps_pointer_and_success_switches_once(app):
 
 
 def test_description_is_bound_to_exact_version(app):
+    from data_kratos.context.api import context_notes
+
     session = open_session(app)
     ticket = upload(app, session)
     assert confirm_source_description(app, session, "source:orders:v1", 0, FORM)["revision"] == 1
     detail = source_detail(app, session, "source:orders", 10)
     assert detail["description"]["grain"] == "每行一笔订单"
     assert detail["description"]["columns"] == FORM["columns"]
+    notes = context_notes(app, session)
+    assert "修订 1" in notes and "每行一笔订单" not in notes
 
     with pytest.raises(Invalid) as caught:
         confirm_source_description(app, session, "source:orders:v1", 1, {"columns": {"nope": {"meaning": "x"}}})
@@ -103,7 +108,9 @@ def test_description_is_bound_to_exact_version(app):
     assert source_detail(app, session, "source:orders")["description"]["revision"] == 1, "失败零生效写入"
 
     assert confirm_source_description(app, session, "source:orders:v1", 1, {"grain": "每行一笔退款单"})["revision"] == 2
+    assert "修订 2" in context_notes(app, session)
     replace_source_version(app, session, "orders", "orders.csv", THREE_ROWS)
+    assert "有已确认说明" not in context_notes(app, session)
     assert source_detail(app, session, "source:orders")["description"] is None, "v2 未确认前不沿用 v1 说明"
     with pytest.raises(Conflict):
         confirm_source_description(app, session, "source:orders:v1", 2, {"grain": "迟到表单"})
@@ -113,6 +120,9 @@ def test_description_is_bound_to_exact_version(app):
     confirm_source_description(app, session, "source:orders:v2", 0, {"grain": "三行"})
     assert source_detail(app, session, "source:orders:v2")["description"]["grain"] == "三行"
     assert source_detail(app, session, "source:orders:v1")["description"]["grain"] == "每行一笔退款单"
+    assert "修订 1" in context_notes(app, session)
+    revoke_source(app, session, "source:orders:v2")
+    assert "有已确认说明" not in context_notes(app, session)
 
 
 def test_revoke_denies_only_that_version(app):

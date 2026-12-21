@@ -177,6 +177,31 @@ def edit_queued_run(store: Store, session_id: str, attempt_id: str, expected: st
         return {"attempt_id": attempt_id, "question": question, "state": row["state"]}
 
 
+def reorder_queued_run(store: Store, session_id: str, attempt_id: str, command_id: str,
+                       expected: list[str], position: int) -> dict:
+    digest = _engine.digest_of({"session_id": session_id, "attempt_id": attempt_id,
+                                "expected": expected, "position": position})
+    with store._write() as conn:
+        _branches.require_live(conn, session_id)
+        saved = conn.execute("SELECT digest,response FROM run_queue_commands WHERE command_id=?", (command_id,)).fetchone()
+        if saved:
+            if saved["digest"] != digest:
+                raise Conflict("队列操作内容已变更", "command_id")
+            return json.loads(saved["response"])
+        order = [row["attempt_id"] for row in _queued(conn, session_id)]
+        if order != expected:
+            raise Conflict("排队顺序已变化，请刷新后重试", "expected", reason="queue_changed")
+        order.remove(attempt_id)
+        order.insert(position - 1, attempt_id)
+        # Claim reads the same ordered rows under the same write lock.
+        conn.executemany("DELETE FROM run_queue WHERE attempt_id=?", [(item,) for item in order])
+        conn.executemany("INSERT INTO run_queue(attempt_id) VALUES (?)", [(item,) for item in order])
+        receipt = {"attempt_id": attempt_id, "order": order}
+        conn.execute("INSERT INTO run_queue_commands(command_id,digest,response) VALUES (?,?,?)",
+                     (command_id, digest, _engine.canonical(receipt)))
+        return receipt
+
+
 def prioritize_queued_run(store: Store, session_id: str, attempt_id: str, command_id: str) -> dict:
     digest = _engine.digest_of({"session_id": session_id, "attempt_id": attempt_id})
     with store._write() as conn:
@@ -280,7 +305,9 @@ def session_turn_records(store: Store, session_id: str, inherited: list[dict]) -
             """SELECT a.*, json_extract(r.payload, '$.question') AS asked, r.created_at AS asked_at
                FROM requests r JOIN attempts a ON a.rowid = (
                    SELECT t.rowid FROM attempts t WHERE t.request_id = r.request_id ORDER BY t.number DESC LIMIT 1
-               ) WHERE r.session_id = ? ORDER BY r.rowid""", (session_id,)).fetchall()
+               ) WHERE r.session_id = ? AND NOT EXISTS (
+                   SELECT 1 FROM answers x JOIN answer_deliveries d USING(answer_id)
+                   WHERE x.request_id=r.request_id AND d.deleted_at IS NOT NULL) ORDER BY r.rowid""", (session_id,)).fetchall()
         positions = {row["attempt_id"]: index for index, row in enumerate(_queued(conn, session_id), 1)}
         identities = [row["attempt_id"] for row in rows] + [item["attempt_id"] for item in inherited]
         inputs = _inputs.for_attempts(conn, identities)
@@ -346,7 +373,10 @@ def read_history(store: Store, session_id: str, after_seq: int = 0, *, limit: in
                    SELECT 1 FROM answers a WHERE a.request_id = v.request_id AND a.attempt_id = v.attempt_id
                      AND a.created_at = v.created_at AND v.role = 'assistant'
                      AND json_extract(v.payload, '$.draft') IS NULL AND json_extract(v.payload, '$.tool_calls') IS NULL
-               ) AS formal FROM visible v ORDER BY seq LIMIT :limit""",
+               ) AS formal FROM visible v WHERE NOT EXISTS (
+                    SELECT 1 FROM answers x JOIN answer_deliveries d USING(answer_id)
+                    WHERE x.request_id=v.request_id AND d.deleted_at IS NOT NULL)
+               ORDER BY seq LIMIT :limit""",
             {"sid": session_id, "after": after_seq, "limit": limit}).fetchall()
     result = []
     for row in rows:
@@ -404,7 +434,10 @@ def session_revocation_count(store: Store, session_id: str) -> int:
 
 def _revocation_count(conn, session_id):
     return conn.execute(
-        """SELECT count(DISTINCT r.source_id) FROM effective_source_revocations r JOIN sources s USING(source_id)
+        """SELECT (SELECT count(*) FROM answer_deliveries d JOIN answers x USING(answer_id)
+                   WHERE d.deleted_at IS NOT NULL AND (x.session_id=:sid OR x.answer_id IN
+                     (SELECT answer_id FROM branch_answers WHERE session_id=:sid)))
+                  + count(DISTINCT r.source_id) FROM effective_source_revocations r JOIN sources s USING(source_id)
            WHERE s.session_id = :sid OR s.session_id IN (
                SELECT a.session_id FROM branch_answers b JOIN answers a USING(answer_id) WHERE b.session_id = :sid
            )""", {"sid": session_id}).fetchone()[0]

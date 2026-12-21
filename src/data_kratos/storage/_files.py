@@ -50,12 +50,13 @@ def migrate_source_files(store) -> None:
 
 
 _VERSION = (
-    "SELECT v.*, EXISTS(SELECT 1 FROM effective_file_revocations a"
+    "SELECT v.*, EXISTS(SELECT 1 FROM deleted_versions d WHERE d.file_version_id=v.file_version_id) AS deleted,"
+    " EXISTS(SELECT 1 FROM effective_file_revocations a"
     " WHERE a.file_version_id = v.file_version_id) AS revoked FROM file_versions v")
 
 
 def _version(row) -> dict:
-    return {**dict(row), "worksheets": json.loads(row["worksheets"]), "revoked": bool(row["revoked"])}
+    return {**{k:v for k,v in dict(row).items() if k != "deleted" or v}, "worksheets": json.loads(row["worksheets"]), "revoked": bool(row["revoked"])}
 
 
 def read_file_version(store, file_id: str, file_version_id: str) -> dict | None:

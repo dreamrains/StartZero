@@ -41,12 +41,15 @@ def test_test_and_save_then_reopen_uses_saved_connection(config_dir):
     assert json.loads((config_dir / "credentials.json").read_text("utf-8"))[config.credential_version] == KEY
 
 
-def test_failed_first_test_leaves_nothing_saved(config_dir):
-    ok, message, config, _ = save(config_dir, step=lambda body: HttpStatusError(401, "auth_rejected", "bad key"))
-    assert not ok and config is None and "auth_rejected" in message
-    assert not (config_dir / "settings.json").exists() and not (config_dir / "credentials.json").exists()
-    ok, message, _, _ = save(config_dir, step=lambda body: TransportError("timeout"))
-    assert not ok and "timeout" in message
+@pytest.mark.parametrize(("failure", "reason"), [
+    pytest.param(HttpStatusError(401, "auth_rejected", "bad key"), "auth_rejected", id="authentication"),
+    pytest.param(TransportError("timeout"), "timeout", id="timeout"),
+])
+def test_failed_first_test_leaves_nothing_saved(config_dir, failure, reason):
+    ok, message, config, transport = save(config_dir, step=lambda body: failure)
+    assert len(transport.sent) == 1 and not ok and config is None and reason in message
+    assert not (config_dir / "settings.json").exists()
+    assert not (config_dir / "credentials.json").exists()
 
 
 def test_invalid_drafts_are_rejected_before_any_dispatch(config_dir):

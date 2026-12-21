@@ -74,6 +74,20 @@ def assert_denied(response):
         403, {"error": "access_denied", "detail": "请从当前本机启动入口进入。"})
 
 
+def test_web_export_reads_the_current_manifest_and_still_checks_the_asset(tmp_path, monkeypatch):
+    from hashlib import sha256
+    from data_kratos.clients import _web_export
+
+    monkeypatch.setattr(_web_export, "_ROOT", tmp_path)
+    for page in (b"first page", b"replacement page"):
+        (tmp_path / "index.html").write_bytes(page)
+        manifest = {"index.html": sha256(page).hexdigest()}
+        (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf8")
+        assert _web_export.resource("/")[:2] == (200, page)
+    (tmp_path / "index.html").write_bytes(b"different content")
+    assert _web_export.resource("/")[0] == 500
+
+
 def test_actual_loopback_exchange_is_one_time_and_process_bound(app, monkeypatch):
     monkeypatch.setattr(_access, "monotonic", lambda: 1000.0)
     with listening(app) as server:
@@ -214,7 +228,10 @@ def test_chart_data_uses_registered_points_buckets_and_isolates_failures(app):
                                    "\n\n独立口径：按组保留实际值与真零。[[p6]] [[p7]] [[p8]]",
                                    {"kind": "chart", "ref": "p2", "block": "b1", "chart_kind": "line"},
                                    {"kind": "chart", "ref": "p5", "block": "b1", "chart_kind": "histogram"},
-                                   {"kind": "chart", "ref": "p7", "block": "b2", "chart_kind": "bar"})),
+                                   {"kind": "chart", "ref": "p7", "block": "b2", "chart_kind": "bar"},
+                                   dict(kind="chart", ref="p3", chart_kind="scatter", required=False),
+                                   dict(kind="chart", ref="p8", chart_kind="pie", required=False),
+                                   *(dict(kind="table", ref=ref, required=False) for ref in ("p1", "p4", "p6")))),
         lambda body: verdict("b1", "b2"),
     ]
     turn = submit_request(app, session, QUESTION)
@@ -246,16 +263,16 @@ def test_chart_data_uses_registered_points_buckets_and_isolates_failures(app):
         assert '"type":"pie"' in html(client, "pie").text
         chart_text = html(client, "line", answer["answer_id"]).text
         assert "订单口径：每天按行计数" in chart_text and "独立口径" not in chart_text
+        assert "订单口径：每天按行计数" in line and "独立口径" not in line
         assert html(client, "line", "ans_missing").status_code == 404
         client.post(f"/api/sessions/{session}/sources/source:orders:v1/revoke").raise_for_status()
-        assert [html(client, item).status_code for item in ("line", "hist", "bar", "pie")] == [403, 403, 200, 200]
+        assert [html(client, item).status_code for item in ("line", "hist", "bar", "pie")] == [200, 200, 200, 200]
         after = request_answer(app, session, turn["request_id"])
-        assert after["answer_id"] == answer["answer_id"] and after["redacted"]
-        assert after["blocks"] == [] and after["citations"] == {}
-        assert set(after["products"]) == {views[name]["ref"] for name in ("other_values", "bar", "pie")}
+        assert all(after[k] == answer[k] for k in ("answer_id", "products", "blocks", "citations"))
+        assert html(client, "line").text == line and html(client, "hist").text == hist
         independent = html(client, "bar", answer["answer_id"])
         assert independent.status_code == 200 and '"y":[0,2]' in independent.text
-        assert "独立口径" not in independent.text
+        assert "独立口径" in independent.text
     assert len(personal_file_list(app)) == 2
 
 
@@ -269,13 +286,13 @@ def test_raw_chart_locator_does_not_decide_coverage(app, requested):
         items = [{"kind": "table", "block": "b1", "ref": "p1"}]
         if requested:
             items.append({"kind": "chart", "block": "b1", "ref": "p2", "chart_kind": "line"})
-        return final(handoff(f"实际订单笔数见表。[[p1]] 图：{chart['ref']}", *items))
+        return final(handoff(f"实际订单笔数见表 [[p1]]。 图：{chart['ref']}", *items))
 
     app.transport.steps[:] = [
         lambda body: tool("compute", "run_analysis", mode="python", code=DAILY,
                           inputs=[{"name": "orders", "ref": "source:orders:v1"}]),
         raw_reference,
-        lambda body: verdict("b1", action="limit", text="实际订单笔数见表。[E1]",
+        lambda body: verdict("b1", action="limit", text="实际订单笔数见表 [E1]。",
                              missing=["折线图尚未正式交付。"] if requested else []),
     ]
     turn = submit_request(app, session, "给表和折线图。" if requested else "只给表，折线图不要了。")

@@ -3,6 +3,7 @@
 import csv
 from contextlib import closing
 import io
+import json
 import sqlite3
 
 from openpyxl import load_workbook
@@ -12,7 +13,8 @@ from data_kratos.contracts.errors import Conflict, Invalid
 from data_kratos.evidence import _table_exports
 from data_kratos.runtime._tools import run_analysis
 from data_kratos.runtime.api import upload_source
-from data_kratos.storage.api import read_execution
+from data_kratos.storage.api import get_artifact, read_execution, read_result
+from test_v02_table_export import export
 from test_v03_multi import table, web_app
 
 
@@ -66,20 +68,27 @@ def test_sqlite_file_join_modes_and_actual_formats(app, tmp_path):
         assert joined["preview"] == [[1, "left", None], [2, "first", "match"],
                                       [2, "second", "match"], [3, None, "right"]]
         assert web.get(f"{route}/results/{joined['saved_ref']}").json()["ref"] == joined["ref"]
-        downloads = {fmt: web.get(f"{route}/results/{joined['ref']}/files/{fmt}") for fmt in FORMATS}
-        assert all(response.is_success for response in downloads.values())
-        assert list(csv.reader(io.StringIO(downloads["csv"].content.decode("utf-8-sig"))))[-1] == ["3", "", "right"]
-        workbook = load_workbook(io.BytesIO(downloads["xlsx"].content), read_only=True)
+        # 直接调用工具只登记原件。按摘要核实际字节，不能借公开下载取得未交付的连接表。
+        formats = read_result(app.store, joined["ref"])["meta"]["formats"]
+        originals = {fmt: get_artifact(app.store, formats[fmt]["sha256"]) for fmt in FORMATS}
+        csv_rows = list(csv.reader(io.StringIO(originals["csv"].decode("utf-8-sig"))))
+        assert csv_rows == [joined["columns"], *[["" if value is None else str(value) for value in row]
+                                                for row in joined["preview"]]]
+        workbook = load_workbook(io.BytesIO(originals["xlsx"]), read_only=True)
         try:
             assert list(workbook.active.values)[1:] == [tuple(row) for row in joined["preview"]]
         finally:
             workbook.close()
-        assert downloads["json"].json()["rows"] == joined["preview"]
-        independent = run_analysis(app, context, {"mode": "export", "inputs": [{"name": "R", "ref": right}],
-                                                   "formats": FORMATS}, "right-only")["results"][0]
+        assert json.loads(originals["json"])["rows"] == joined["preview"]
+        for ref in (joined["ref"], joined["saved_ref"]):
+            assert web.get(f"{route}/results/{ref}/files/csv").status_code == 404
+        independent = export(app, context["session_id"], right)["product"]
         assert web.post(f"{route}/sources/{database}/revoke").is_success
         assert [web.get(f"{route}/results/{joined['ref']}/files/{fmt}").status_code for fmt in FORMATS] == [403] * 3
-        assert [web.get(f"{route}/results/{independent['ref']}/files/{fmt}").status_code for fmt in FORMATS] == [200] * 3
+        assert {file["format"] for file in independent["files"]} == set(FORMATS)
+        for file in independent["files"]:
+            retained = web.get(f"{route}/results/{independent['ref']}/files/{file['format']}")
+            assert retained.status_code == 200 and retained.content == get_artifact(app.store, file["sha256"])
 
 
 def test_null_and_typed_keys_named_replacement_and_failed_format(app, monkeypatch):
@@ -110,8 +119,14 @@ def test_null_and_typed_keys_named_replacement_and_failed_format(app, monkeypatc
             degraded = run_analysis(app, context, replacement, "failed-xlsx")
             assert degraded["status"] == "partial" and table(degraded)["downloads"] == ["csv", "json"]
             assert web.get(f"{route}/results/result:saved:named").json()["ref"] == original["ref"]
-            assert web.get(f"{route}/results/{table(degraded)['ref']}/files/xlsx").status_code == 500
-            assert web.get(f"{route}/results/{original['ref']}/files/xlsx").is_success
+            failed = read_result(app.store, table(degraded)["ref"])["meta"]["formats"]["xlsx"]
+            assert failed["status"] == "failed" and "sha256" not in failed and "OSError" in failed["error"]
+            saved = read_result(app.store, original["ref"])["meta"]["formats"]["xlsx"]
+            workbook = load_workbook(io.BytesIO(get_artifact(app.store, saved["sha256"])), read_only=True)
+            try:
+                assert list(workbook.active.values)[1:] == [tuple(row) for row in original["preview"]]
+            finally:
+                workbook.close()
         replaced = table(run_analysis(app, context, replacement, "new-version"))
         assert replaced["ref"] != original["ref"]
         assert web.get(f"{route}/results/result:saved:named").json()["ref"] == replaced["ref"]

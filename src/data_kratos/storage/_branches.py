@@ -5,7 +5,8 @@ from data_kratos.contracts.ids import new_id
 from data_kratos.storage import _engine
 
 
-ANSWER_SCOPE = """(a.session_id = ? OR EXISTS (
+ANSWER_SCOPE = """a.answer_id NOT IN (SELECT answer_id FROM answer_deliveries WHERE deleted_at IS NOT NULL)
+    AND (a.session_id = ? OR EXISTS (
     SELECT 1 FROM branch_answers b WHERE b.session_id = ? AND b.answer_id = a.answer_id))"""
 
 

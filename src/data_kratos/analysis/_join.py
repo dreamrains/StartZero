@@ -6,7 +6,7 @@ from itertools import count
 import pandas as pd
 
 from data_kratos.analysis import _transform, _types
-from data_kratos.analysis._table_args import column_id
+from data_kratos.analysis._table_args import SAVE_PARAMS, column_id, save_options
 from data_kratos.contracts.errors import Invalid
 
 ID = "join.tables@1"
@@ -23,22 +23,32 @@ PARAMS = {
              "description": "共同列 ID 字符串，或逐对 {left,right}。同一侧的键列各用一次。",
              "items": {"anyOf": [{"type": "string"}, {"type": "object", "required": list(SIDES),
                         "properties": {side: {"type": "string"} for side in SIDES}}]}},
-    "save_as": {"type": "string", "description": "用户明确另存时提供目标名称"},
-    "replace_ref": {"type": "string", "description": "仅明确替换时提供同名对象的当前确切结果引用"},
-    "formats": {"type": "array", "items": {"enum": ["csv", "xlsx", "json"]}, "description": "需要的实际导出格式"},
+    **SAVE_PARAMS,
 }
 
 
+def validate_roles(args, frames):
+    if len(frames) != 2:
+        raise Invalid("须指定两份可读表", ["inputs"])
+    for side in SIDES:
+        name = args.get(side)
+        if not isinstance(name, str) or name not in frames or (side == "right" and name == args["left"]):
+            raise Invalid("left、right 须指定两个不同的输入别名", ["args", side])
+
+
 def validate(args, frames):
-    if set(args) - PARAMS.keys():
-        raise Invalid("连接参数须按方法签名填写", ["args"])
-    roles = [args.get(side) for side in SIDES]
-    if len(frames) != 2 or any(not isinstance(role, str) or role not in frames for role in roles) or roles[0] == roles[1]:
-        raise Invalid("连接须明确指定两个不同的输入别名", ["inputs"])
+    if extra := sorted(set(args) - PARAMS.keys()):
+        raise Invalid(f"连接不接收 {extra}。必填 left、right、how 和 keys 数组。列间计算在连接结果上另做。", ["args"])
+    validate_roles(args, frames)
     if args.get("how") not in HOW:
         raise Invalid("how 须为 inner、left、right 或 outer", ["args", "how"])
     if not isinstance(args.get("keys"), list) or not args["keys"]:
-        raise Invalid("请至少指定一组连接键", ["args", "keys"])
+        raise Invalid('keys 须为非空数组，如 ["共同列"] 或 [{"left":"左列","right":"右列"}]。'
+                      "须使用真实对应键，不得按行序猜配。", ["args", "keys"])
+    return {**args, "keys": validated_keys(args, frames), **save_options(args)}
+
+
+def validated_keys(args, frames):
     keys = []
     for index, key in enumerate(args["keys"]):
         key = dict.fromkeys(SIDES, key) if isinstance(key, str) else key
@@ -48,17 +58,7 @@ def validate(args, frames):
                      for side in SIDES})
     if any(len({key[side] for key in keys}) != len(keys) for side in SIDES):
         raise Invalid("同一侧的键列不得重复", ["args", "keys"])
-    name = args.get("save_as")
-    if "save_as" in args and (not isinstance(name, str) or not name.strip() or len(name) > 128
-                               or any(ord(char) < 32 or char in ':\\/?*"<>|' for char in name)):
-        raise Invalid("另存名称须为 1—128 个合法字符", ["args", "save_as"])
-    replacement = args.get("replace_ref")
-    if "replace_ref" in args and (not name or not isinstance(replacement, str) or not replacement.startswith("result:")):
-        raise Invalid("替换须给名称和当前确切结果引用", ["args", "replace_ref"])
-    formats = args.get("formats", ["csv"])
-    if not isinstance(formats, list) or not formats or any(fmt not in ("csv", "xlsx", "json") for fmt in formats):
-        raise Invalid("formats 须选择 csv、xlsx、json", ["args", "formats"])
-    return {**args, "keys": keys, "formats": list(dict.fromkeys(formats)), **({"save_as": name.strip()} if name else {})}
+    return keys
 
 
 def _keys(frame, names, side):
@@ -132,9 +132,30 @@ def join(args, frames, inputs):
                      else copied["right"][col["right"]][ri or 0] for col in lineage.values()])
     table = pd.DataFrame(rows, columns=list(lineage), dtype=object)
     units = dict(zip(SIDES, (_transform.units_for(frame, ref) for frame, ref in zip((left, right), actual, strict=True)), strict=True))
-    table.attrs["column_units"] = {label: known.pop() for label, columns in lineage.items()
-                                  if len(known := {units[side].get(col) for side, col in columns.items()}) == 1
-                                  and None not in known}
+    scales = {side: frame.attrs.get("rate_scales", {}) for side, frame in zip(SIDES, (left, right), strict=True)}
+    for key, metadata in (("column_units", units), ("rate_scales", scales)):
+        table.attrs[key] = {label: known.pop() for label, columns in lineage.items()
+                            if len(known := {metadata[side].get(col) for side, col in columns.items()}) == 1
+                            and None not in known}
+    exclusions = {}
+    for side, frame in zip(SIDES, (left, right), strict=True):
+        for original, positions in frame.attrs.get("rate_exclusions", {}).items():
+            blocked = set(positions)
+            for label, columns in lineage.items():
+                if columns.get(side) == original:
+                    rows = [n for n, (li, ri) in enumerate(pairs, 1)
+                            if (li if side == "left" else ri) in blocked
+                            and (side == "left" or "left" not in columns or li is None)]
+                    if rows:
+                        exclusions.setdefault(label, []).extend(rows)
+    if exclusions:
+        table.attrs["rate_exclusions"] = exclusions
+    # Track only metric columns with a known grouping input. Keys can come from either side.
+    inputs = {side: _transform.measure_sources(item) for side, item in zip(SIDES, actual, strict=True)}
+    mapped = {label: inputs[side][col] for label, columns in lineage.items() if len(columns) == 1
+              for side, col in columns.items() if col in inputs[side]}
+    if mapped:
+        table.attrs["metric_basis"] = {"column_sources": mapped}
     matched = [(li, ri) for li, ri in pairs if li is not None and ri is not None]
     coverage = {}
     for index, (side, item, keys) in enumerate(zip(SIDES, actual, (left_keys, right_keys), strict=True)):

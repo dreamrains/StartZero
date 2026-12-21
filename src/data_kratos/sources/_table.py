@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from copy import deepcopy
+from hashlib import sha256
+from threading import Lock
+
 import csv
 import io
 import re
@@ -10,8 +15,8 @@ from pathlib import Path
 import pandas as pd
 
 from data_kratos.contracts.errors import Invalid
-from data_kratos.contracts.numbers import MAX_SAFE_INTEGER, ambiguous_number
-from data_kratos.sources import _json, _sqlite, _xlsx
+from data_kratos.contracts.numbers import INVALID, MAX_SAFE_INTEGER, ambiguous_number, number
+from data_kratos.sources import _json, _layout, _sqlite, _xlsx
 
 PREVIEW_MIN, PREVIEW_MAX, PREVIEW_DEFAULT = 1, 50, 10
 PARSERS = {"csv": "delimited@5", "tsv": "delimited@5", "xlsx": "xlsx@1", "json": "json@1", "jsonl": "jsonl@1",
@@ -55,6 +60,37 @@ def worksheets(data: bytes, filename: str) -> list[str]:
 
 def parse_table(data: bytes, filename: str, worksheet: str | None = None,
                 parser: str | None = None) -> tuple[pd.DataFrame, dict]:
+    """导入、分页和计算共用解析结果。原件读取、核权和摘要校验仍由调用方逐次完成。"""
+    key = (sha256(data).digest(), Path(filename).suffix.lower(), worksheet, parser)
+    with _parse_locks[hash(key) % len(_parse_locks)]:
+        with _cache_lock:
+            hit = _cache.get(key)
+            if hit is not None:
+                _cache.move_to_end(key)
+        if hit is None:
+            frame, info = _parse(data, filename, worksheet, parser)
+            # Nested JSON containers do not have a reliable deep footprint, nor does
+            # DataFrame.copy isolate their mutation. Never retain those frames.
+            if frame.memory_usage(deep=True).sum() + frame.columns.memory_usage(deep=True) > 8 * 1024 * 1024:
+                return frame, info
+            if any(isinstance(v, (dict, list)) for _, column in frame.items() if column.dtype == object
+                   for v in column):
+                return frame, info
+            with _cache_lock:
+                _cache[key] = frame, info
+                if len(_cache) > 4:
+                    _cache.popitem(last=False)
+        else:
+            frame, info = hit
+        return frame.copy(), deepcopy(info)
+
+
+_cache: OrderedDict[tuple, tuple[pd.DataFrame, dict]] = OrderedDict()
+_cache_lock = Lock()
+_parse_locks = [Lock() for _ in range(16)]
+
+
+def _parse(data: bytes, filename: str, worksheet: str | None, parser: str | None):
     if parser == _sqlite.SNAPSHOT_PARSER:
         return _sqlite.parse_snapshot(data)
     fmt = file_format(filename)
@@ -88,12 +124,7 @@ def parse_table(data: bytes, filename: str, worksheet: str | None = None,
             _check_alternate_layouts(text, delimiter, frame.shape[1])
         elif frame.shape[1] == 1:
             _check_single_column(text, delimiter)
-    return frame, {"encoding": encoding, "delimiter": delimiter}
-
-
-def load_table(data: bytes, filename: str, worksheet: str | None = None,
-               parser: str | None = None) -> pd.DataFrame:
-    return parse_table(data, filename, worksheet, parser)[0]
+    return frame, {"encoding": encoding, "delimiter": delimiter, **_layout.hints(frame)}
 
 
 def _legacy_text(data: bytes) -> str:
@@ -143,6 +174,15 @@ def _load_text(text: str, delimiter: str, *, preserve_codes: bool, preserve_lite
                       message_args={"diagnostic": diagnostic}) from error
     if frame.shape[1] == 0:
         raise Invalid("文件没有可识别的列", reason="import_no_columns")
+    # pandas disambiguates duplicate/empty headings. Keep the lexical
+    # labels separately for projections, without changing execution names.
+    try:
+        header = next(row for row in csv.reader(io.StringIO(text), delimiter=separator)
+                      if row and (len(row) > 1 or row[0].strip()))
+    except (StopIteration, csv.Error):
+        header = []
+    if len(header) == frame.shape[1] and header != list(frame.columns):
+        frame.attrs["original_header"] = header
     return frame
 
 
@@ -253,7 +293,12 @@ def column_summary(frame: pd.DataFrame, infer_values: bool = False) -> list[dict
     columns = []
     for name, values in frame.items():
         dtype = pd.api.types.infer_dtype(values, skipna=True) if infer_values else str(values.dtype)
-        columns.append({"name": str(name), "dtype": dtype, "non_null": int(values.notna().sum())})
+        item = {"name": str(name), "dtype": dtype, "non_null": int(values.notna().sum())}
+        # Only report a choice when both conventions parse the same literal differently.
+        if any(ambiguous_number(v) and number(v, "decimal_point") is not INVALID
+               for v in values.iloc[:PREVIEW_DEFAULT]):
+            item["number_format_choice"] = True
+        columns.append(item)
     return columns
 
 

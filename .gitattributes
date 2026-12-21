@@ -1,1 +1,3 @@
 /src/data_kratos/clients/web_export/** binary
+/src/data_kratos/llm/assets/*/chat_template.jinja -text
+/src/data_kratos/llm/assets/*/tokenizer.json -text

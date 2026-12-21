@@ -7,10 +7,10 @@ import re
 import threading
 
 import pytest
-from conftest import admitted_client, ORDERS, final, packet, tool, verdict
+from conftest import admitted_client, ORDERS, final, handoff, packet, tool, verdict
 from data_kratos.clients.web import Web
 from data_kratos.contracts.errors import Denied, Invalid, Unavailable
-from data_kratos.read.api import read_run, result_file, result_view, session_events
+from data_kratos.read.api import read_run, request_answer, result_file, result_view, session_events
 from data_kratos.runtime.api import open_session, revoke_source, submit_request, upload_source
 from data_kratos.storage.api import read_attempt
 
@@ -22,18 +22,50 @@ emit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_c
 """
 
 
+DAILY_QUESTION = "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
+DAILY_COUNTS = [["2026-01-05", 2], ["2026-01-06", 1], ["2026-01-07", 2], ["2026-01-08", 1]]
+
+
+def assert_daily_csv(data):
+    rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+    assert rows == [["order_date", "order_count"], *[[day, str(count)] for day, count in DAILY_COUNTS]]
+
+
+def daily_call(_):
+    return tool("c1", "run_analysis", mode="python",
+                inputs=[{"name": "orders", "ref": "source:orders:v1"}], code=DAILY)
+
+
+def registered_daily(app):
+    """只登记订单表和折线图，保留真实计算、审核及授权。"""
+    session = open_session(app)
+    upload_source(app, session, "orders.csv", ORDERS.read_bytes())
+    app.transport.steps[:] = [daily_call, lambda _: final(handoff("四天为 2、1、2、1。[[p1]] [[p2]]", dict(kind="table", ref="p1"), dict(kind="chart", ref="p2"))),
+                              lambda _: verdict("b1")]
+    result = submit_request(app, session, DAILY_QUESTION)
+    answer = request_answer(app, session, result["request_id"])
+    assert (result["executions"], result["review"]) == (1, "passed")
+    table, chart = answer["product_views"]
+    assert (table["kind"], chart["kind"]) == ("table", "chart")
+    return {"session": session, "result": result, "answer": answer, "table": table["ref"], "chart": chart["ref"]}
+
+
 @pytest.fixture
 def run(app):
+    return registered_daily(app)
+
+
+@pytest.fixture
+def independent_run(app):
     """一次真实本地执行后的表与图引用，以及一个不依赖同一来源的独立结果。"""
     session = open_session(app)
     upload_source(app, session, "orders.csv", ORDERS.read_bytes())
     upload_source(app, session, "other.csv", b"x\n1\n2\n3\n")
     app.transport.steps[:] = [
-        lambda body: tool("c1", "run_analysis", mode="python",
-                          inputs=[{"name": "orders", "ref": "source:orders:v1"}], code=DAILY),
+        daily_call,
         lambda body: tool("c2", "run_analysis", mode="method", method="describe.numeric@1",
                           inputs=[{"name": "other", "ref": "source:other"}], args={"input": "other", "column": "x"}),
-        lambda body: final("四天为 2、1、2、1。[[p1]] [[p2]]\n<!--claims:new-->"),
+        lambda body: final(handoff("四天为 2、1、2、1。[[p1]] [[p2]]", dict(kind="table", ref="p1"), dict(kind="chart", ref="p2"))),
         lambda body: verdict("b1")]
     result = submit_request(app, session, "给我每日订单笔数的表和折线图，另算另一表的分布。")
     tables = packet(app.transport.sent, 1, "c1")["results"]
@@ -44,12 +76,9 @@ def run(app):
 
 def test_csv_and_html_come_from_the_same_registered_table(app, run):
     table = result_file(app, run["session"], run["table"], "csv")
-    rows = list(csv.reader(io.StringIO(table["data"].decode("utf-8-sig"))))
     assert (table["media_type"], table["filename"]) == ("text/csv; charset=utf-8", "daily.csv")
-    assert rows == [["order_date", "order_count"], ["2026-01-05", "2"], ["2026-01-06", "1"],
-                    ["2026-01-07", "2"], ["2026-01-08", "1"]], "真实 CSV 四行"
-    registered = result_view(app, run["session"], run["table"])["rows"]
-    assert [[str(a), str(b)] for a, b in registered] == rows[1:], "CSV 与登记原件同一张表"
+    assert_daily_csv(table["data"])
+    assert result_view(app, run["session"], run["table"])["rows"] == DAILY_COUNTS
 
     chart = result_file(app, run["session"], run["chart"], "html")
     html = chart["data"].decode("utf-8")
@@ -59,7 +88,8 @@ def test_csv_and_html_come_from_the_same_registered_table(app, run):
     assert "6 笔订单" in html, "独立文件附理解内容所需的口径"
 
 
-def test_progress_projects_fixed_stages(app, run):
+def test_progress_projects_fixed_stages(app, independent_run):
+    run = independent_run
     stages = [event["payload"].get("stage") or event["payload"].get("state")
               for event in session_events(app, run["session"])]
     assert stages == ["queued", "processing", "computing", "computed", "computing", "computed", "reviewing",
@@ -70,18 +100,19 @@ def test_progress_projects_fixed_stages(app, run):
     assert facts["last_execution"] == "completed" and facts["computing"] is False
 
 
-def test_revoked_source_withdraws_only_dependent_files(app, run):
+def test_revoked_source_retains_delivered_files(app, independent_run):
+    run = independent_run
+    formats = [(run["table"], "csv"), (run["chart"], "html")]
+    before = [result_file(app, run["session"], ref, fmt)["data"] for ref, fmt in formats]
     revoke_source(app, run["session"], "source:orders:v1")
-    for ref, fmt in ((run["table"], "csv"), (run["chart"], "html")):
-        with pytest.raises(Denied) as caught:
-            result_file(app, run["session"], ref, fmt)
-        assert caught.value.reason == "revoked"
+    assert [result_file(app, run["session"], ref, fmt)["data"] for ref, fmt in formats] == before
     assert result_view(app, run["session"], run["independent"])["kind"] == "summary", "独立结果仍可读"
 
 
 def test_chart_whose_table_is_unreadable_is_not_rendered(app, run, monkeypatch):
     from data_kratos.evidence import read_api
 
+    assert _points(result_file(app, run["session"], run["chart"], "html")["data"].decode())[1] == [2, 1, 2, 1]
     real = read_api.read_ref
 
     def without_table(store, session_id, ref, **kwargs):
@@ -95,6 +126,7 @@ def test_chart_whose_table_is_unreadable_is_not_rendered(app, run, monkeypatch):
 
 
 def test_wrong_formats_missing_and_other_sessions_are_refused(app, run):
+    assert_daily_csv(result_file(app, run["session"], run["table"], "csv")["data"])
     for ref, fmt in ((run["table"], "html"), (run["chart"], "csv"), (run["chart"], "exe")):
         with pytest.raises(Invalid):
             result_file(app, run["session"], ref, fmt)
@@ -114,12 +146,13 @@ def test_web_download_returns_the_real_file(app, run):
         base = f"/api/sessions/{run['session']}/results"
         table = client.get(f"{base}/{run['table']}/files/csv")
         assert table.status_code == 200 and table.headers["content-type"].startswith("text/csv")
-        assert "attachment" in table.headers["content-disposition"] and len(table.content) > 40
+        assert "attachment" in table.headers["content-disposition"]
+        assert_daily_csv(table.content)
         chart = client.get(f"{base}/{run['chart']}/files/html")
         assert chart.status_code == 200 and _points(chart.text)[1] == [2, 1, 2, 1]
         assert client.get(f"{base}/{run['table']}/files/html").status_code == 400
         revoke_source(app, run["session"], "source:orders:v1")
-        assert client.get(f"{base}/{run['table']}/files/csv").status_code == 403, "旧链接每次重新校验授权"
+        assert client.get(f"{base}/{run['table']}/files/csv").content == table.content
     finally:
         client.close()
         server.shutdown()

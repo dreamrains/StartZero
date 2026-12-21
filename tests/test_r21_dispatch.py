@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpcore
 import pytest
-from conftest import KEY, final, handoff, tool, verdict
+from conftest import is_review_packet, KEY, final, handoff, tool, verdict
 from httpcore._backends.sync import SyncStream
 from test_fix_checklist import clock, wait_until
 from test_v02_review import call, compute, review, upload
@@ -43,7 +43,7 @@ def test_r21_production_http_dispatch(app, monkeypatch, purpose, timing):
     b_missing = "来源 B 已撤权，无法报告首笔金额。"
     analysis_revoke_before_write = purpose == "analysis" and timing in ("client_revoke", "connected_revoke")
     entered, release, respond = threading.Event(), threading.Event(), threading.Event()
-    times = clock(monkeypatch)
+    times = clock(app, monkeypatch)
     timeline, posts = [], []
     script = app.transport
     script.steps[:] = [
@@ -106,7 +106,7 @@ def test_r21_production_http_dispatch(app, monkeypatch, purpose, timing):
             self.sent += 1
             # 重建请求仍是同一次目标阶段。分析成功后，交给脚本做一次审核。
             request = json.loads(body)
-            is_review = request["messages"][0]["content"].startswith("你是数据分析答复的审核模型")
+            is_review = is_review_packet(request)
             transport = script if self.sent < 3 or is_review != (purpose == "review") else http
             return transport.send(url, body, headers, cancelled, **boundary)
 

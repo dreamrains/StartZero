@@ -73,6 +73,31 @@ def named_table_ref(store, session_id: str, name: str) -> str | None:
         return _named_table(conn, session_id, name)
 
 
+def find_preparation(store: Store, session_id: str, key: str, *, columns=False) -> list[dict]:
+    """Only complete, deterministic operations explicitly marked by analysis are reusable."""
+    with store._read() as conn:
+        if columns:
+            return [_result(r) for r in conn.execute(
+                "SELECT r.* FROM executions e JOIN results r ON e.execution_id=r.execution_id "
+                "WHERE e.session_id=? AND e.request_id NOT IN (SELECT request_id FROM answers JOIN answer_deliveries USING(answer_id) WHERE deleted_at IS NOT NULL) AND e.status='completed' AND r.kind='summary' "
+                "AND json_extract(e.receipt,'$.column_key')=? ORDER BY e.rowid DESC", [session_id, key])]
+        row = conn.execute(
+            "SELECT execution_id FROM executions WHERE session_id=? AND request_id NOT IN (SELECT request_id FROM answers JOIN answer_deliveries USING(answer_id) WHERE deleted_at IS NOT NULL) AND status='completed' AND mode='method' "
+            "AND json_extract(receipt,'$.preparation_key')=? ORDER BY rowid DESC LIMIT 1",
+            [session_id, key]).fetchone()
+        if not row:
+            return []
+        return [_result(r) for r in conn.execute(
+            "SELECT * FROM results WHERE execution_id=? ORDER BY rowid", [row["execution_id"]])]
+
+
+def failed_method_ids(store: Store, session_id: str, attempt_id: str) -> list[str]:
+    with store._read() as conn:
+        return [row[0] for row in conn.execute(
+            "SELECT execution_id FROM executions WHERE session_id=? AND attempt_id=? "
+            "AND mode='method' AND status='failed' ORDER BY rowid", [session_id, attempt_id])]
+
+
 def read_execution(store: Store, execution_id: str) -> dict | None:
     with store._read() as conn:
         row = conn.execute("SELECT * FROM executions WHERE execution_id = ?", [execution_id]).fetchone()
@@ -88,7 +113,9 @@ def read_execution(store: Store, execution_id: str) -> dict | None:
 
 def read_result(store: Store, result_id: str) -> dict | None:
     with store._read() as conn:
-        row = conn.execute("SELECT * FROM results WHERE result_id = ?", [result_id]).fetchone()
+        row = conn.execute(
+            "SELECT r.*, d.deleted_at FROM results r LEFT JOIN answers a USING(attempt_id)"
+            " LEFT JOIN answer_deliveries d USING(answer_id) WHERE r.result_id = ?", [result_id]).fetchone()
     return _result(row) if row else None
 
 
@@ -102,7 +129,8 @@ def list_attempt_results(store: Store, session_id: str, attempt_id: str) -> list
 
 
 def _result(row) -> dict:
-    return {"result_id": row["result_id"], "execution_id": row["execution_id"],
+    return {**({"deleted": True} if "deleted_at" in row.keys() and row["deleted_at"] else {}),
+            "result_id": row["result_id"], "execution_id": row["execution_id"],
             "session_id": row["session_id"], "attempt_id": row["attempt_id"], "name": row["name"],
             "kind": row["kind"], "artifact_sha": row["artifact_sha"], "depends": json.loads(row["depends"]),
             "parents": json.loads(row["parents"]), "meta": json.loads(row["meta"]),

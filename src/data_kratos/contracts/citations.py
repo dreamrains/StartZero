@@ -11,21 +11,29 @@ RESULT_FILE_REFERENCE = re.compile(r"(?<!\[)\[(file:result:[^\[\]\s]+)\](?!\])")
 INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)[^\r\n]*?(?<!`)\1(?!`)")
 
 
-def replace_markers(text: str, pattern: re.Pattern, substitute) -> str:
+def replace_markers(text: str, pattern: re.Pattern, substitute, *, positioned=False) -> str:
     """Apply a fixed reference protocol only to prose outside Markdown code."""
+    def replace(segment, offset):
+        if positioned:
+            return pattern.sub(lambda m: substitute(m, offset + m.start()), segment)
+        return pattern.sub(substitute, segment)
+
     fenced = False
+    offset = 0
     lines = []
     for line in text.splitlines(keepends=True):
+        size = len(line)
         if line.lstrip().startswith("```"):
             fenced = not fenced
         elif not fenced:
             start = 0
             for code in INLINE_CODE.finditer(line):
-                lines.append(pattern.sub(substitute, line[start:code.start()]))
+                lines.append(replace(line[start:code.start()], offset + start))
                 lines.append(code.group())
                 start = code.end()
-            line = pattern.sub(substitute, line[start:])
+            line = replace(line[start:], offset + start)
         lines.append(line)
+        offset += size
     return "".join(lines)
 
 

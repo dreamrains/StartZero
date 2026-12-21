@@ -83,11 +83,13 @@ async function main() {
     const composer = page.locator(".sk-composer");
     const dialog = page.locator("#source-details");
     const version = dialog.getByLabel("Source version");
+    // Only the preview table: the dialog also holds the column types, folded up under the preview.
     const previewIs = cells => page.waitForFunction(expected => {
-      const actual = [...document.querySelectorAll("#source-details tbody td")].map(cell => cell.textContent);
+      const actual = [...document.querySelectorAll("#source-details .sz-source-preview tbody td")].map(cell => cell.textContent);
       return actual.length === expected.length && actual.every((cell, index) => cell === expected[index]);
     }, cells);
-    await composer.getByRole("button", { name: "Upload file" }).click();
+    await composer.getByRole("button", { name: "Add attachment or source" }).click();
+    await page.getByRole("menuitem", { name: "Upload file", exact: true }).click();
     await page.locator("#upload").setInputFiles(boot.database);
     await page.getByRole("button", { name: "Import and allow queries in this session" }).click();
 
@@ -114,7 +116,8 @@ async function main() {
       getSelection().addRange(range);
     });
     await page.keyboard.press("Control+C");
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "9007199254740993");
+    // The system clipboard takes the text shortly after the key press returns, so read it until the copy has landed.
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()) === "9007199254740993", null, { polling: 100 });
     await query("negative", "SELECT id,label FROM orders WHERE id = :id", '{"id":-9007199254740993}',
       ["-9007199254740993", "negative"]);
     await query("typed", "SELECT typeof(?) AS integer_type, typeof(?) AS text_type, ? AS text_value",
@@ -131,7 +134,7 @@ async function main() {
     assert.equal((await preview).status(), 200);
     await previewIs(["9007199254740993", "odd"]);
     await dialog.getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "View data" }).click();
+    await page.getByRole("button", { name: /^Show all \d+ rows$/ }).click();
     await page.getByRole("button", { name: "Next" }).click();
     const finalCell = page.getByRole("cell", { name: "9007199254740993", exact: true });
     await finalCell.waitFor();

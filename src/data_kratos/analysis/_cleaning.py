@@ -13,6 +13,7 @@ from data_kratos.analysis._table_args import column_ids, single_table
 from data_kratos.contracts.errors import Invalid
 
 STRATEGIES = ("keep", "drop", "fill_mean", "fill_median", "fill_mode", "fill_constant")
+NUMBER_FORMAT_HINT = "数字、百分数和后缀数的 format 取字符串 " + " 或 ".join(_types.NUMBER_FORMATS)
 
 
 def validate_diagnose(args, frames) -> dict:
@@ -26,21 +27,30 @@ def validate_convert(args, frames) -> dict:
         columns = column_ids(args.get("columns", list(frame.columns)), frame, ["args", "columns"])
         return {"input": name, "auto": True, "columns": columns}
     specs = args.get("conversions")
-    if "auto" in args or "columns" in args or not isinstance(specs, list) or not specs:
+    if "conversions" in args and ("auto" in args or "columns" in args):
+        raise Invalid("显式 conversions 已逐项选列，请移除 auto 和 columns",
+                      ["args", "auto" if "auto" in args else "columns"])
+    if not isinstance(specs, list) or not specs:
         raise Invalid("须显式提供 conversions，或选择 auto=true 自动转换", ["args"])
     for index, spec in enumerate(specs):
         path = ["args", "conversions", index]
-        if not isinstance(spec, dict) or set(spec) - {"column", "target_type", "on_error", "format"}:
-            raise Invalid("转换须声明列、目标类型和坏值策略；datetime 另需格式", path)
+        if not isinstance(spec, dict):
+            raise Invalid("转换规则须为包含 column、target_type 和 on_error 的对象", path)
+        for key in spec:
+            if key not in {"column", "target_type", "on_error", "format", "sum_divisor"}:
+                raise Invalid(f"转换规则不支持字段 {key}。{NUMBER_FORMAT_HINT}", path + [key])
         if spec.get("target_type") not in _types.TARGETS:
             raise Invalid("未知的转换目标类型", path + ["target_type"])
         if spec.get("on_error") not in _types.BAD_VALUES:
             raise Invalid("on_error 须为 keep（保留原值）或 null（记为缺失）", path + ["on_error"])
         target = spec["target_type"]
+        if "sum_divisor" in spec and (target not in _types.NUMERIC_TARGETS
+                                      or not _types.finite_number(spec["sum_divisor"]) or spec["sum_divisor"] <= 0):
+            raise Invalid("数值合计换算除数须为有限正数", path + ["sum_divisor"])
         if target == "datetime":
             _types.validate_format(spec.get("format"), path + ["format"])
         elif "format" in spec and (target not in _types.NUMERIC_TARGETS or spec["format"] not in _types.NUMBER_FORMATS):
-            raise Invalid("数字、百分数和后缀数的 format 须为 decimal_point 或 decimal_comma", path + ["format"])
+            raise Invalid(NUMBER_FORMAT_HINT, path + ["format"])
     column_ids([spec.get("column") for spec in specs], frame, ["args", "conversions"])
     return {"input": name, "conversions": specs}
 
@@ -63,7 +73,10 @@ def validate_missing(args, frames) -> dict:
 def diagnose(args, frame) -> dict:
     declared = frame.attrs.get("column_types", {})
     return {"input_rows": len(frame), "output_rows": len(frame),
-            "columns": [_types.diagnose(col, frame[col], declared.get(col)) for col in args["columns"]], "limits": []}
+            "columns": [_types.diagnose(col, frame[col], declared.get(col),
+                                        rate_scale=frame.attrs.get("rate_scales", {}).get(col),
+                                        excluded=frame.attrs.get("rate_exclusions", {}).get(col, ()))
+                        for col in args["columns"]], "limits": []}
 
 
 def convert(args, frame) -> tuple[pd.DataFrame, dict, dict]:
@@ -81,12 +94,23 @@ def convert(args, frame) -> tuple[pd.DataFrame, dict, dict]:
         col, target, policy = spec["column"], spec["target_type"], spec["on_error"]
         output, converted_rows, failed_rows, missing_rows = [], [], [], []
         ambiguous_rows = []
+        format_choices = 0
+        scale = frame.attrs.get("rate_scales", {}).get(col) if target == "percentage_to_float" else None
+        excluded = set(frame.attrs.get("rate_exclusions", {}).get(col, ()))
+        reused = []
         for index, value in enumerate(_types.normalized_values(frame[col]), 1):
             if value is None:
                 missing_rows.append(index)
                 output.append(None)
                 continue
-            converted = _types.convert_value(value, target, spec.get("format"))
+            if scale and index not in excluded and _types.finite_number(value):
+                converted = value if scale == 1 else _types.numeric_total([value], scale)
+                reused.append(index)
+            else:
+                converted = _types.convert_value(value, target, spec.get("format"))
+                if ("format" in spec and converted is not _types.INVALID and _types.needs_number_format(value, target)
+                        and _types.convert_value(value, target, "decimal_point") is not _types.INVALID):
+                    format_choices += 1
             if converted is _types.INVALID:
                 failed_rows.append(index)
                 if "format" not in spec and _types.needs_number_format(value, target):
@@ -106,19 +130,32 @@ def convert(args, frame) -> tuple[pd.DataFrame, dict, dict]:
                   "failed": len(failed_rows), "new_missing": len(new_missing_rows),
                   "remaining_missing": len(missing_rows) + len(new_missing_rows),
                   "status": status}
+        if reused:
+            report.update(input_scale=scale, known_scale_rows=len(reused))
         if failed_rows:
             report["reason"] = ("含未声明数字格式的原值，已保留" if ambiguous_rows else "存在无法转换为目标类型的原值")
         if ambiguous_rows:
             report["format_required"] = len(ambiguous_rows)
+        if format_choices:
+            report["format_choices"] = format_choices
         if not converted_rows and not failed_rows:
             report["reason"] = "没有非缺失值"
         if converted_rows or new_missing_rows or not failed_rows:
             declared[col] = "mixed" if len(failed_rows) > len(new_missing_rows) else _logical_type(target)
+        if target in _types.NUMERIC_TARGETS:
+            # Only successfully converted cells contribute, even when bad input is retained.
+            sample = [output[i - 1] for i in converted_rows]
+            total = _types.numeric_total(sample)
+            report["numeric"] = {"valid": len(sample), "zeros": sample.count(0), "sum": total,
+                                 "min": min(sample, default=None), "max": max(sample, default=None)}
+            if "sum_divisor" in spec:
+                report["numeric"]["scaled_sum"] = _types.numeric_total([total], spec["sum_divisor"]) if total is not None else None
         if target == "category" and converted_rows:
             labels = dict.fromkeys(_types.scalar_key(output[index - 1]) for index in converted_rows)
             report["categories"] = [_types.preview_value(value) for _, value in labels]
         columns.append(report)
         rows[col] = {"original_missing_rows": missing_rows, "converted_rows": converted_rows,
+                     **({"known_scale_rows": reused} if reused else {}),
                      "failed_rows": failed_rows, "new_missing_rows": new_missing_rows}
     limits = [f"{col['column']} 未全部转换，{col['reason']}" for col in columns if col["failed"]]
     stats = {"input_rows": len(frame), "output_rows": len(result), "auto": args.get("auto", False),
@@ -165,6 +202,7 @@ def missing(args, frame) -> tuple[pd.DataFrame, dict, dict]:
         details[col] = {"original_missing_rows": missing_rows, "filled_rows": filled_rows}
     if removed_rows:
         result = result.iloc[[index for index in range(len(frame)) if index + 1 not in removed_rows]].copy()
+        _types.project_cell_rows(result, frame, {col: col for col in result.columns})
     for report in columns:
         col = report["column"]
         removed_missing = sum(index in removed_rows for index in details[col]["original_missing_rows"])

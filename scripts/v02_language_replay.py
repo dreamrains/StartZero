@@ -273,7 +273,10 @@ def offline(local):
         assert turn["request"]["question"] == original and turn["calls"][0]["payload"]["messages"][-1]["content"].startswith(original)
         assert turn["state"]["executions"] == 1
         if name != "explicit":
-            assert turn["card"]["frozen"]["remaining_calls"] == 11 and turn["card"]["frozen"]["remaining_seconds"] > 0
+            assert turn["card"]["frozen"]["remaining_calls"] == 11
+            remaining = turn["card"]["frozen"]["remaining_seconds"]
+            limit = local.app.budget.timeout_s
+            assert (remaining is None) if limit is None else (0 < remaining <= limit)
             assert turn["card"]["reply"] == reply and turn["review_inputs"][0]["confirmation"]["card_id"] == turn["card"]["card_id"]
             assert len(turn["calls"]) == 4 and all(call["attempt_id"] == pending["attempt_id"] for call in turn["calls"])
         results[name] = {"passed": True, "first_deviation": None, "turns": turns}

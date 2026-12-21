@@ -34,7 +34,7 @@ from data_kratos.llm._replay import ScriptedTransport, sse  # noqa: E402
 from data_kratos.llm._wire import TransportError  # noqa: E402
 from data_kratos.publication.api import REVIEW_SYSTEM  # noqa: E402
 from data_kratos.runtime.api import get_settings_status, read_request_state  # noqa: E402
-from freeze_record import work_version  # noqa: E402
+from freeze_record import chart_data, work_version  # noqa: E402
 
 TEST_TEXT = "连接测试，请只回复 OK"
 ORDERS = "source:orders:v1"
@@ -332,7 +332,7 @@ def receipt(root: Path, session_id: str, out: Path) -> dict:
                                  csv_sha256=sha256(data).hexdigest(), csv_bytes=len(data))
                 if view["kind"] == "chart":
                     html = result_file(app, session_id, view["ref"], "html")["data"].decode("utf-8")
-                    entry.update(data_ref=view["meta"].get("data_ref"), points=_points(html))
+                    entry.update(data_ref=view["meta"].get("data_ref"), **chart_data(html))
                 item["products"].append(entry)
         report["requests"].append(item)
     report["answers_read_back"] = {item["answer_id"]: read_answer(app, session_id, item["answer_id"]) == request_answer(
@@ -378,9 +378,8 @@ def review_basis(app, calls: list) -> str | None:
 
 
 def _points(html: str):
-    data = html.split("Plotly.newPlot", 1)[1]
-    xs, ys = (re.search(rf'"{axis}":\s*(\[[^\]]*\])', data) for axis in ("x", "y"))
-    return [json.loads(xs.group(1)), json.loads(ys.group(1))] if xs and ys else None
+    """Existing single-series replay assertions must not match part of a multi-series chart."""
+    return chart_data(html)["points"]
 
 
 def main(argv: list[str] | None = None) -> int:

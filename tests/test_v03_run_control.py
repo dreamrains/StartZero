@@ -106,6 +106,71 @@ def test_inflight_supplement_applies_in_order_and_review_keeps_its_frozen_input(
     assert all(row["attempt_id"] == first["attempt_id"] for row in calls)
 
 
+def test_reorder_preserves_current_request_and_rejects_stale_or_claimed_items(app):
+    session = runtime.open_session(app)
+    entered, release = Event(), Event()
+
+    def active(_):
+        entered.set()
+        assert release.wait(20)
+        return final("A<!--claims:none-->")
+
+    app.transport.steps[:] = [active, *(lambda _, q=q: final(q + "<!--claims:none-->") for q in "DBC")]
+    with web_at(app) as web:
+        base = f"/api/sessions/{session}"
+        first = post(web, base + "/requests", question="A")
+        try:
+            assert entered.wait(10)
+            queue = [post(web, base + "/requests", question=q) for q in "BCD"]
+            b, c, d = order = [item["attempt_id"] for item in queue]
+            route = base + "/runs/" + d + "/reorder"
+            args = {"command_id": "move-d", "expected": order, "position": 1}
+            for bad in [True, 0, 4, 1.5]:
+                assert web.post(route, json=dict(args, position=bad)).status_code == 400
+            moved = post(web, route, **args)
+            assert moved["order"] == [d, b, c]
+            assert post(web, route, **args) == moved
+            assert web.post(route, json=dict(args, position=2)).status_code == 409
+            assert web.post(route, json=dict(args, command_id="late")).status_code == 409
+            assert [t["queue_position"] for t in web.get(base + "/turns").json()] == [None, 2, 3, 1]
+            assert len(list_model_calls(app.store, session)) == 1
+        finally:
+            release.set()
+        for item in [first, queue[2], queue[0], queue[1]]:
+            wait_for(web, item["request_id"], "committed")
+        assert post(web, route, **args) == moved
+        assert web.post(route, json=dict(args, expected=[d, b, c], command_id="claimed")).status_code == 409
+    assert [row["attempt_id"] for row in list_model_calls(app.store, session)] == [first["attempt_id"], d, b, c]
+
+
+def test_reorder_is_durable_and_claim_wins_against_late_move(app, monkeypatch):
+    session = runtime.open_session(app)
+    with monkeypatch.context() as offline:
+        offline.setattr(runtime, "_wake", lambda *_: None)
+        queued = [runtime.start_request(app, session, q) for q in "BCD"]
+    b, c, d = order = [r["attempt_id"] for r in queued]
+    runtime.reorder_request(app, session, d, "move", order, 1)
+    cold = create_app(app.store.root, app.config_dir, transport=app.transport)
+    entered, release = Event(), Event()
+
+    def pause(_):
+        entered.set()
+        assert release.wait(15)
+        return final("D<!--claims:none-->")
+
+    app.transport.steps[:] = [pause, lambda _: final("B<!--claims:none-->"), lambda _: final("C<!--claims:none-->")]
+    with web_at(cold) as web:
+        runtime.recover_pending_resumes(cold)
+        try:
+            assert entered.wait(10)
+            route = f"/api/sessions/{session}/runs/{d}/reorder"
+            assert web.post(route, json={"expected": [d, b, c], "position": 2, "command_id": "late"}).status_code == 409
+        finally:
+            release.set()
+        wait_for(web, queued[1]["request_id"], "committed")
+    assert [row["attempt_id"] for row in list_model_calls(cold.store, session)] == [d, b, c]
+
+
 def test_queue_priority_cancellation_and_late_reply_keep_independent_identity(app):
     session = runtime.open_session(app)
     entered, release = Event(), Event()

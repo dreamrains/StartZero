@@ -22,7 +22,7 @@ class DispatchDeclined(Exception):
 def check(app, attempt: dict, left: int, clock) -> None:
     if _run.is_cancelled(app, attempt["attempt_id"]):
         raise DispatchDeclined("cancelled")
-    exhausted = _run.exhausted(attempt, left, attempt["facts"]["deadline_epoch"] - clock())
+    exhausted = _run.exhausted(attempt, left, _run.deadline(attempt) - clock())
     if exhausted:
         raise DispatchDeclined(*exhausted)
 
@@ -57,7 +57,7 @@ def send(app, attempt: dict, request: ModelRequest, config: ResolvedConfig, capa
     request_bytes = encode(material)
 
     def cancelled() -> bool:
-        return clock() >= facts["deadline_epoch"] or _run.is_cancelled(app, attempt_id)
+        return clock() >= _run.deadline(attempt) or _run.is_cancelled(app, attempt_id)
 
     def dispatch(wire, write) -> None:
         # 写入抛错时也已开始，先持久登记，再交传输归类终止。

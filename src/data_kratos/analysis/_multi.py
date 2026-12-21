@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 
 import pandas as pd
 
-from data_kratos.analysis import _period_detail, _types
+from data_kratos.analysis import _observations, _source_totals, _transform, _types
 from data_kratos.analysis._table_args import column_id
 from data_kratos.contracts.errors import Invalid
 
@@ -33,8 +33,8 @@ EXAMPLE = {"operation": "joint", "combine": "parallel", "metrics": [
     {"input": name, "date_column": "day", "metric_column": "amount"} for name, _ in EXAMPLE_INPUTS
 ]}
 INDEPENDENT_EXAMPLE = {"operation": "independent", "operations": [
-    {"input": name, "method": "aggregate.groups@1", "args": {"group_by": [],
-     "aggregations": [{"name": "rows", "op": "SIZE"}, {"name": "amount", "op": "SUM", "column": "amount"}]}}
+    {"input": name, "method": "aggregate.groups@1", "args": {"group_by": ["day"],
+     "aggregations": [{"name": name+"_rows", "op": "SIZE"}, {"name": name+"_amount", "op": "SUM", "column": "amount"}]}}
     for name, _ in EXAMPLE_INPUTS
 ]}
 
@@ -59,10 +59,19 @@ def validate(args, inputs):
     names = [entry["input"] for entry in entries]
     if len(set(names)) != len(names) or set(names) != set(inputs):
         raise Invalid("逐项声明须对应全部输入别名且无重复", ["args", key])
+    if operation == "independent":
+        for index, entry in enumerate(entries):
+            params = entry["args"]
+            # A copied single-source template has a local placeholder. Only a second
+            # bound role contradicts the explicit outer assignment.
+            if (isinstance(params, dict) and "input" in params and
+                    (not isinstance(params["input"], str) or
+                     params["input"] in inputs and params["input"] != entry["input"])):
+                raise Invalid("子操作的 input 与外层输入别名冲突", ["args", key, index, "args", "input"])
     return entries
 
 
-def align(entries, combine, bound, frames):
+def align(entries, combine, bound, frames, source_limits=()):
     if combine == "difference" and len(entries) != 2:
         raise Invalid("difference 须声明正好两源", ["args", "combine"])
     identities = [item.get("source_id") or item.get("result_id") for item in bound.values()]
@@ -87,7 +96,7 @@ def align(entries, combine, bound, frames):
             raise Invalid(f"{item['ref']} 没有日期和指标均有效的观测", path)
         description = item.get("description") or {}
         column = description.get("columns", {}).get(metric, {})
-        unit = column.get("unit") or frame.attrs.get("column_units", {}).get(metric) or None
+        unit = _transform.units_for(frame, item).get(metric)
         meanings.add(column.get("meaning") or None)
         grains.add(description.get("grain") or None)
         zones.update(observed_zones)
@@ -107,19 +116,21 @@ def align(entries, combine, bound, frames):
             limits.append("各源缺少可使用的同一已确认度量和粒度")
         if any(len(values) != len(days) for values in daily.values()):
             limits.append("各源有效自然日集合不同，所求联合量缺少共同观测窗口")
+        if combine == "sum" and not limits and source_limits:
+            limits.extend(_source_totals.sum_limits(scopes, frames, source_limits))
     elif len(common_units) != 1 or None in common_units:
         limits.append("各源单位不同或未知，并列值按源保留")
     names = [f"value:{name}" for name in daily]
-    rows = [[day.isoformat(), *(values.get(day) for values in daily.values())] for day in days]
+    rows = [[day.isoformat(), *(_observations.number(values.get(day)) for values in daily.values())] for day in days]
     columns = ["date", *names]
     units = {col: scope["unit"] for col, scope in zip(names, scopes.values(), strict=True) if scope["unit"]}
     if combine != "parallel" and not limits:
         columns.append("combined")
         units["combined"] = next(iter(common_units))
-        for row in rows:
-            values = row[1:]
+        for day, row in zip(days, rows, strict=True):
+            values = [series[day] for series in daily.values()]
             total = sum(values) if combine == "sum" else values[0] - values[1]
-            row.append(total if _types.finite_number(total) else None)
+            row.append(_observations.number(total))
         if any(row[-1] is None for row in rows):
             limits.append("部分联合值超出可表示范围")
     frame = pd.DataFrame(rows, columns=columns, dtype=object)
@@ -131,11 +142,11 @@ def align(entries, combine, bound, frames):
 
 
 def _daily(dates, metrics, fmt):
-    buckets = defaultdict(list)
+    buckets = defaultdict(int)
     excluded = Counter()
     timestamps, zones = set(), set()
     for date_cell, metric_cell in zip(_types.normalized_values(dates), _types.normalized_values(metrics), strict=True):
-        stamp = _period_detail._stamp(date_cell)
+        stamp = _types.calendar_timestamp(date_cell)
         value = _types.number(metric_cell, fmt)
         if stamp is None or value is _types.INVALID:
             if stamp is None:
@@ -146,8 +157,8 @@ def _daily(dates, metrics, fmt):
             continue
         timestamps.add(stamp)
         zones.add(str(stamp.tzinfo) if stamp.utcoffset() is not None else None)
-        buckets[stamp.date()].append(value)
-    totals = {day: sum(values) for day, values in buckets.items()}
+        buckets[stamp.date()] += value if type(value) is int else _observations.exact(value)
+    totals = buckets
     if any(not _types.finite_number(total) for total in totals.values()):
         raise Invalid(f"指标 {metrics.name!r} 的日合计超出可表示范围", ["args", "metrics"])
     days = sorted(totals)

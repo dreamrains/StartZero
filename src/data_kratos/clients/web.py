@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import socket
+import sqlite3
 import sys
 import threading
 import webbrowser
@@ -15,17 +16,19 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from data_kratos.clients._access import BrowserAccess, EXCHANGE
 from data_kratos.clients._web_export import resource, resource_path
 from data_kratos.contracts.errors import Conflict, Corrupt, Denied, ExportFailed, Invalid, KratosError, Missing, Unavailable
+from data_kratos.read.api import report_export, report_source, report_chart, report_detail, report_list, report_preview, report_table
+from data_kratos.runtime.api import delete_report, rename_report, save_report
 from data_kratos.read.api import (file_page, pending_card, personal_file_list, personal_file_preview,
                                   projects, read_answer, read_answer_usage, read_run, reproduction_file, request_answer, result_file, result_view,
                                   session_answers, session_events, session_files, session_sources, session_turns, sessions,
                                   source_detail)
 from data_kratos.runtime.api import (add_run_input, assign_project, cancel_attempt, cancel_session_attempt,
-                                      check_session, confirm_source_description, create_project, delete_session, edit_queued_request, fork_session,
+                                      check_session, confirm_source_description, create_project, delete_answer, delete_personal_version, delete_session, edit_queued_request, fork_session,
                                       get_settings_status, introduce_source, open_session, remove_source_binding,
-                                      prioritize_request, query_source_sqlite, recover_pending_resumes, request_state, resume_confirmation,
+                                      prioritize_request, remove_project, rename_session, reorder_request, query_source_sqlite, recover_pending_resumes, request_state, resume_confirmation,
                                       revoke_source, select_source_sheet, session_unanswered,
                                       revoke_personal_version, start_request, start_source_import, take_run_input,
-                                      test_and_save_settings)
+                                      set_execution_settings, test_and_save_settings)
 
 _ERROR_STATUS = {Conflict: 409, Denied: 403, Invalid: 400, Unavailable: 404, Missing: 404, ExportFailed: 500}
 _ACCESS_DENIED = (403, {"error": "access_denied", "detail": "请从当前本机启动入口进入。"}, {})
@@ -52,12 +55,34 @@ class Web:
         self.routes: list[tuple[str, re.Pattern, object, bool]] = []
         self._on("GET", "/api/health", lambda m, q, b: {"ok": True})
         self._on("GET", "/api/settings", lambda m, q, b: get_settings_status(app))
+        self._on("POST", "/api/settings/execution", lambda m, q, b: set_execution_settings(app, json_body(b)))
         self._on("GET", "/api/data-location", lambda m, q, b: app.location_status())
         self._on("POST", "/api/data-location", lambda m, q, b: app.move_data(json_body(b)))
         self._on("POST", "/api/data-location/cleanup", lambda m, q, b: app.cleanup_data_copy(json_body(b)))
+        self._on("GET", "/api/sessions/{session_id}/answers/{answer_id}/report-preview",
+                 lambda m, q, b: report_preview(app, m["session_id"], m["answer_id"]))
+        self._on("POST", "/api/reports", lambda m, q, b: save_report(app, json_body(b)))
+        self._on("GET", "/api/reports", lambda m, q, b: report_list(app, _one(q, "q", "")))
+        self._on("GET", "/api/reports/{report_id}", lambda m, q, b: report_detail(app, m["report_id"]))
+        self._on("POST", "/api/reports/{report_id}/rename",
+                 lambda m, q, b: rename_report(app, m["report_id"], json_body(b).get("title")))
+        self._on("POST", "/api/reports/{report_id}/delete", lambda m, q, b: delete_report(app, m["report_id"]))
+        self._on("GET", "/api/reports/{report_id}/exports/{fmt}",
+                 lambda m, q, b: _attachment(report_export(app, m["report_id"], m["fmt"])))
+        self._on("GET", "/api/reports/{report_id}/sources/{source_id}",
+                 lambda m, q, b: report_source(app, m["report_id"], m["source_id"]))
+        self._on("GET", "/api/reports/{report_id}/tables/{ref}",
+                 lambda m, q, b: report_table(app, m["report_id"], m["ref"], _file_integer(q, "offset", 0),
+                                               _file_integer(q, "limit", 50)))
+        self._on("GET", "/api/reports/{report_id}/charts/{ref}",
+                 lambda m, q, b: _attachment(report_chart(app, m["report_id"], m["ref"])))
         self._on("GET", "/api/personal-files", lambda m, q, b: personal_file_list(app))
         self._on("GET", "/api/personal-files/{file_id}/versions/{file_version_id}/preview",
                  lambda m, q, b: personal_file_preview(app, m["file_id"], m["file_version_id"], _one(q, "worksheet"), _limit(q)))
+        self._on("POST", "/api/sessions/{session_id}/answers/{answer_id}/delete",
+                 lambda m, q, b: delete_answer(app, m["session_id"], m["answer_id"]))
+        self._on("POST", "/api/personal-files/{file_id}/versions/{file_version_id}/delete",
+                 lambda m, q, b: delete_personal_version(app, m["file_id"], m["file_version_id"], json_body(b).get("command_id")))
         self._on("POST", "/api/personal-files/{file_id}/versions/{file_version_id}/revoke",
                  lambda m, q, b: revoke_personal_version(app, m["file_id"], m["file_version_id"], json_body(b).get("command_id")))
         self._on("POST", "/api/settings/test-and-save", lambda m, q, b: _settings_save(app, b))
@@ -65,6 +90,10 @@ class Web:
         self._on("POST", "/api/sessions", lambda m, q, b: _new_session(app, json_body(b)))
         self._on("GET", "/api/projects", lambda m, q, b: projects(app))
         self._on("POST", "/api/projects", lambda m, q, b: _create_project(app, b))
+        self._on("POST", "/api/projects/{project_id}/remove",
+                 lambda m, q, b: remove_project(app, json_body(b).get("command_id"), m["project_id"]))
+        self._on("POST", "/api/sessions/{session_id}/rename",
+                 lambda m, q, b: rename_session(app, m["session_id"], json_body(b).get("title")))
         self._on("POST", "/api/sessions/{session_id}/project",
                  lambda m, q, b: _assign_project(app, m["session_id"], b))
         self._on("POST", "/api/sessions/{session_id}/branches",
@@ -122,6 +151,8 @@ class Web:
                  lambda m, q, b: take_run_input(app, m["session_id"], m["attempt_id"], m["input_id"]))
         self._on("POST", "/api/sessions/{session_id}/runs/{attempt_id}/edit",
                  lambda m, q, b: _edit_run(app, m, json_body(b)))
+        self._on("POST", "/api/sessions/{session_id}/runs/{attempt_id}/reorder",
+                 lambda m, q, b: _reorder_run(app, m, json_body(b)))
         self._on("POST", "/api/sessions/{session_id}/runs/{attempt_id}/priority",
                  lambda m, q, b: prioritize_request(app, m["session_id"], m["attempt_id"], json_body(b).get("command_id")))
         self._on("POST", "/api/sessions/{session_id}/runs/{attempt_id}/cancel",
@@ -150,6 +181,10 @@ class Web:
                 if "session_id" in route and not deleted_ok:
                     check_session(self.app, route["session_id"])
                 result = fn(route, query, body)
+            except sqlite3.Error:
+                if method == "GET" and (path.endswith("/turns") or "answer_id" in route or "request_id" in route):
+                    return _unconfirmed()
+                raise
             except KratosError as error:
                 detail = {"error": type(error).__name__, "detail": str(error)}
                 if getattr(error, "reason", None):
@@ -176,6 +211,11 @@ def _fork(app, session_id: str, payload: dict):
 
 def _run_input(app, route: dict, payload: dict):
     return add_run_input(app, route["session_id"], route["attempt_id"], payload.get("input_id"), payload.get("text"))
+
+
+def _reorder_run(app, route: dict, payload: dict):
+    return reorder_request(app, route["session_id"], route["attempt_id"], payload.get("command_id"),
+                           payload.get("expected"), payload.get("position"))
 
 
 def _edit_run(app, route: dict, payload: dict):
@@ -261,9 +301,16 @@ def _ask(app, session_id: str, body: bytes) -> dict:
     return start_request(app, session_id, question, attachments, request_id)
 
 
-def _state(app, request_id: str) -> dict:
+def _unconfirmed():
+    # Keep the request locator on the client until a real status can be read.
+    return 503, {"error": "Unavailable", "reason": "commit_unconfirmed", "detail": "运行结果暂时无法查询。"}, {}
+
+
+def _state(app, request_id: str):
     """请求状态；仍在待答时一并给出卡的公开内容，断线或刷新后从这里恢复待答。"""
     state = request_state(app, request_id)
+    if state["state"] == "unknown":
+        return _unconfirmed()
     awaiting = state.get("attempt_id") and state["state"] == "awaiting_confirmation"
     return {**state, "card": pending_card(app, state["attempt_id"]) if awaiting else None}
 
@@ -328,8 +375,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.end_headers()
+            self.wfile.write(data)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            # A dialog or page can close while a large chart is still streaming.
+            self.close_connection = True
 
     def _response(self, method):
         access = self.server.access

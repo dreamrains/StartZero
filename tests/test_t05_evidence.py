@@ -2,27 +2,16 @@
 
 import pytest
 
-from conftest import FIXTURES
+from conftest import FIXTURES, bound, context
 from data_kratos.analysis.api import execute
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Corrupt, Denied, Invalid, Missing
-from data_kratos.evidence.read_api import attempt_results, execution_receipt, read_members, read_ref
+from data_kratos.evidence.read_api import attempt_results, execution_receipt, read_members, read_ref, source_summaries
 from data_kratos.evidence.write_api import register_result
 from data_kratos.runtime.api import open_session, revoke_source, upload_source
-from data_kratos.sources.read_api import read_version
 from data_kratos.storage.api import get_artifact, read_result
 
 DISTRIBUTE = {"mode": "method", "method": "describe.numeric@1"}
-
-
-def context(session_id, attempt="att_1", call="call_1"):
-    return {"session_id": session_id, "request_id": "req_1", "attempt_id": attempt, "call_id": call}
-
-
-def bound(app, session_id, name="orders"):
-    view = read_version(app.store, session_id, f"source:{name}")
-    return [{"name": name, "ref": view.ref, "source_id": view.source_id, "sha256": view.sha256,
-             "row_count": view.row_count, "frame": view.frame}]
 
 
 def run(app, session_id, column="amount", attempt="att_1", call="call_1"):
@@ -108,8 +97,13 @@ def test_same_value_from_another_source_is_another_evidence(app):
     assert left["results"][0]["ref"] != right["results"][0]["ref"]
     left_input = execution_receipt(app.store, first, left["execution_id"])["inputs"][0]
     right_input = execution_receipt(app.store, second, right["execution_id"])["inputs"][0]
-    assert left_input["source_id"] != right_input["source_id"]
+    ids = [left_input["source_id"], right_input["source_id"]]
+    assert ids[0] != ids[1]
+    refs = [left["results"][0]["ref"], right["results"][0]["ref"]]
+    summary, = source_summaries(app.store, first, ids, {}, result_refs=refs)
+    assert summary["ref"] == "source:orders:v1" and "result_refs" not in summary
     revoke_source(app, first, "source:orders:v1")
+    assert not source_summaries(app.store, first, ids, {}, result_refs=refs)
     assert read_ref(app.store, first, left["results"][0]["ref"])["status"] == "revoked"
     assert read_ref(app.store, second, right["results"][0]["ref"])["status"] == "available"
 

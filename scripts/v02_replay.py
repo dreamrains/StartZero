@@ -474,7 +474,10 @@ def measure_confirmation(local, session, request, option, expected):
     assert resume["attempt_id"] == waiting["attempt_id"] == turn["state"]["attempt_id"]
     assert turn["state"]["executions"] == 1
     assert [call["purpose"] for call in turn["calls"]] == ["analysis", "analysis", "analysis", "review"]
-    assert card["frozen"]["remaining_calls"] == 11 and 0 < card["frozen"]["remaining_seconds"] < 300
+    assert card["frozen"]["remaining_calls"] == 11
+    remaining = card["frozen"]["remaining_seconds"]
+    limit = local.app.budget.timeout_s
+    assert (remaining is None) if limit is None else (0 < remaining <= limit)
     assert read_card(local.app.store, card_id)["state"] == "answered"
     assert turn["answer"]["product_views"][0]["meta"]["value"] == expected["net"][option], turn["answer"]
     return {"waiting": waiting, "card": card, "resume": resume, "repeat": repeat, "ordinary": summarize(ordinary),

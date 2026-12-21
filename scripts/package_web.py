@@ -24,8 +24,9 @@ class Assets(HTMLParser):
 def main():
     names = ["index.html", "icons.svg", "lucide-LICENSE.txt"]
     names.extend(file.relative_to(EXPORT).as_posix() for file in (EXPORT / "_next/static").rglob("*")
-                 if file.is_file() and file.suffix in {".css", ".js"})
+                 if file.is_file() and file.suffix in {".css", ".js", ".woff2", ".woff", ".ttf"})
     files = {name: (EXPORT / name).read_bytes() for name in sorted(names)}
+    files["katex-LICENSE.txt"] = (ROOT / "web/node_modules/katex/LICENSE").read_bytes()
     page = Assets()
     page.feed(files["index.html"].decode())
     if not page.references or not page.references <= files.keys():

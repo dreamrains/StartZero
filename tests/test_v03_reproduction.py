@@ -74,6 +74,13 @@ def test_reproduction_preserves_original_inputs_and_rechecks_after_revocation(ap
         assert {entry["ref"] for entry in manifest["sources"]} == {left, right}
         assert {entry["format"] for entry in manifest["files"]} == {"csv", "json"}
         assert any(entry.get("format") == "xlsx" and entry["reason"] == "not_delivered" for entry in manifest["missing"])
+        downloads = f"{route}/results/{joined['ref']}/files"
+        for params in ({"answer_id": state["answer_id"]}, {}):
+            for file in manifest["files"]:
+                response = web.get(f"{downloads}/{file['format']}", params=params)
+                assert response.status_code == 200 and response.content == entries[file["path"]]
+            assert web.get(f"{downloads}/xlsx", params=params).status_code == 404
+        assert web.get(f"{route}/results/{joined['saved_ref']}/files/xlsx").status_code == 404
         snapshot = next(entry for entry in manifest["sources"] if entry["ref"] == left)
         assert snapshot["query"]["sql"] == "SELECT k,note FROM l ORDER BY rowid"
         assert json.loads(entries[snapshot["path"]])["rows"] == [[1, "left"], [2, "first"], [2, "second"]]

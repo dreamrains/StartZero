@@ -120,15 +120,16 @@ def test_snapshot_excludes_source_and_result_registered_mid_enumeration(app, mon
     web, session = Web(app), open_session(app)
     start = _upload(web, session, "old.csv", SHORT)
     captured, resume = Event(), Event()
-    resolve = _files._resolve
+    snapshot = _files.snapshot_session_files
 
-    def wait_first(app, session_id, ref):
-        if ref == start["file_ref"] and not captured.is_set():
+    def pause_after_snapshot(store, session_id):
+        result = snapshot(store, session_id)
+        if not captured.is_set():
             captured.set()
             assert resume.wait(10), "枚举没有收到继续信号"
-        return resolve(app, session_id, ref)
+        return result
 
-    monkeypatch.setattr(_files, "_resolve", wait_first)
+    monkeypatch.setattr(_files, "snapshot_session_files", pause_after_snapshot)
     with ThreadPoolExecutor(max_workers=1) as executor:
         pending = executor.submit(_call, web, session, "files")
         try:

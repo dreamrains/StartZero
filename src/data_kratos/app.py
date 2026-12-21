@@ -6,11 +6,13 @@ import argparse
 import json
 import os
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Lock
 
-from data_kratos.analysis.api import catalog, signature
+from data_kratos.analysis.api import PYTHON_ID, catalog, signature
 from data_kratos.contracts.codec import encode
 from data_kratos.contracts.errors import Denied, Invalid, KratosError, Unavailable
 from data_kratos.llm.api import ResolvedConfig, Transport, default_config_dir, resolve_config
@@ -95,9 +97,42 @@ class App:
     static_files: dict[str, bytes] = field(default_factory=dict)
     data_location: DataLocation | None = None
     history_prefix: bool = False
+    _execution_lock: Lock = field(default_factory=Lock, repr=False)
 
     def config(self) -> ResolvedConfig:
         return resolve_config(self.config_dir, self.legacy_env, env_file=self.env_file)
+
+    def python_enabled(self) -> bool:
+        try:
+            value = json.loads((self.config_dir / "execution.json").read_bytes())
+        except FileNotFoundError:
+            return True
+        except (OSError, ValueError):
+            return False
+        return isinstance(value, dict) and value.get("python_enabled") is True
+
+    def set_python_enabled(self, enabled: bool) -> None:
+        with self._execution_lock:
+            self.config_dir.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=self.config_dir, prefix="execution-", suffix=".tmp", delete=False) as temp:
+                staging = Path(temp.name)
+            try:
+                staging.write_bytes(encode({"python_enabled": enabled}))
+                staging.replace(self.config_dir / "execution.json")
+            finally:
+                staging.unlink(missing_ok=True)
+
+    @contextmanager
+    def python_launch(self):
+        with self._execution_lock:
+            if not self.python_enabled():
+                raise Denied("python_disabled", "本机设置已禁用自由 Python；请使用已登记方法。")
+            yield
+
+    def method_files(self) -> dict[str, bytes]:
+        if self.python_enabled():
+            return self.static_files
+        return {name: data for name, data in self.static_files.items() if name != PYTHON_ID}
 
     def location_status(self) -> dict:
         current = self.store.root.resolve()

@@ -6,20 +6,11 @@ from html.parser import HTMLParser
 from urllib.parse import quote
 
 import pytest
-from conftest import admitted_client, ORDERS, final, tool, verdict
+from conftest import admitted_client, final, handoff, tool
+from test_t08_files import DAILY_COUNTS, DAILY_QUESTION as QUESTION, assert_daily_csv, registered_daily
 from data_kratos.clients.web import Web
-from data_kratos.read.api import request_answer
-from data_kratos.runtime.api import open_session, submit_request, upload_source
+from data_kratos.runtime.api import open_session
 from data_kratos.storage.api import append_event, list_model_calls
-
-DAILY = """
-orders = data('orders')
-daily = orders.groupby('order_date').size().reset_index(name='order_count').sort_values('order_date')
-emit_table('daily', daily, scope='6 笔订单，按日期计行')
-emit_chart('daily_chart', table='daily', kind='line', x='order_date', y='order_count', title='每日订单笔数')
-"""
-QUESTION = "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图。"
-DAILY_COUNTS = [["2026-01-05", 2], ["2026-01-06", 1], ["2026-01-07", 2], ["2026-01-08", 1]]
 
 
 @pytest.fixture
@@ -34,17 +25,7 @@ def web(app):
 
 @pytest.fixture
 def analysed(app):
-    """一次真实本地执行并经审核提交的答复，带表与图。"""
-    session = open_session(app)
-    upload_source(app, session, "orders.csv", ORDERS.read_bytes())
-    app.transport.steps[:] = [lambda body: tool("c1", "run_analysis", mode="python",
-                                               inputs=[{"name": "orders", "ref": "source:orders:v1"}], code=DAILY),
-                              lambda body: final("四天为 2、1、2、1。[[p1]] [[p2]]\n<!--claims:new-->"),
-                              lambda body: verdict("b1")]
-    result = submit_request(app, session, QUESTION)
-    answer = request_answer(app, session, result["request_id"])
-    table, chart = [item["ref"] for item in answer["product_views"]]
-    return {"session": session, "result": result, "answer": answer, "table": table, "chart": chart}
+    return registered_daily(app)
 
 
 def test_page_is_local_and_names_its_fixed_surfaces(web):
@@ -57,6 +38,10 @@ def test_page_is_local_and_names_its_fixed_surfaces(web):
 
     class Page(HTMLParser):
         def handle_starttag(self, tag, attrs):
+            # Next emits a same-origin preconnect hint when the bundle contains local math fonts.
+            if tag == "link" and dict(attrs).get("rel") == "preconnect":
+                assert dict(attrs)["href"] == "/"
+                return
             for key, value in attrs:
                 if (tag == "script" and key == "src") or (tag == "link" and key == "href"):
                     if value:
@@ -79,7 +64,9 @@ def test_result_view_and_files_are_served_by_identity(web, analysed):
     chart = web.get(f"{base}/{analysed['chart']}/files/html", params={"inline": 1})
     assert chart.status_code == 200 and chart.headers["content-disposition"].startswith("inline;")
     assert chart.headers["content-type"].startswith("text/html") and "Plotly.newPlot" in chart.text
-    assert web.get(f"{base}/{analysed['table']}/files/csv").headers["content-disposition"].startswith("attachment;")
+    download = web.get(f"{base}/{analysed['table']}/files/csv")
+    assert download.headers["content-disposition"].startswith("attachment;")
+    assert_daily_csv(download.content)
     encoded = web.get(f"{base}/{quote(analysed['table'], safe='')}")
     assert encoded.status_code == 200 and encoded.json()["kind"] == "table", "浏览器编码后的引用按原身份读取"
 
@@ -114,8 +101,9 @@ def test_cold_read_follow_up_reuses_the_formal_answer_without_new_analysis(web, 
     def read_back(body):
         return tool("r1", "inspect", kind="answer", ref=f"answer:{analysed['answer']['answer_id']}")
 
-    # 真实模型读回旧答时沿用其作者引用；只有候选明确引用的旧产物才随新答复交付
-    app.transport.steps[:] = [read_back, lambda body: final("上一答复如下，表和图沿用原件。[[p1]] [[p2]]\n<!--claims:none-->")]
+    # 原样沿用已核表图，并在本次交接中选定两件原件。
+    app.transport.steps[:] = [read_back, lambda body: final(handoff(analysed["answer"]["body"],
+                              dict(kind="table", ref="p1"), dict(kind="chart", ref="p2"), claim="none"))]
     started = web.post(f"/api/sessions/{session}/requests", json={"question": "把刚才的表和图再给我一次"}).json()
     assert started["state"] == "queued"
     answer = _wait_answer(web, session, started["request_id"])

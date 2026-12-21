@@ -1,44 +1,150 @@
 html, body { margin: 0; height: 100%; background: var(--bg); }
 button, input, textarea, select { font: inherit; }
 .sk-head__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sk-row.sz-session-row { width: 100%; border: 0; background: transparent; color: var(--text); text-align: left; }
-.sk-row.sz-session-row:hover { background: var(--surface-hover); }
-.sk-row.sz-session-row.is-active { background: var(--surface-selected); }
-.sz-row-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); background: transparent; border: 0; color: inherit; height: 100%; text-align: left; cursor: pointer; }
-.sz-row-name .ic { flex: none; }
-.sz-row-name .sk-row__title { display: block; }
-.sz-unread { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #267dd8; }
-.sz-row-menu { opacity: 0; }
-.sz-session-row:hover .sz-row-menu, .sz-session-row:focus-within .sz-row-menu { opacity: 1; }
-.sz-list-actions { display: flex; align-items: center; padding-right: var(--sp-2); gap: var(--sp-1); }
-.sz-list-actions .sk-new { flex: 1; }
-.sz-project-row { width: 100%; background: transparent; color: inherit; border: 0; }
-.sz-project-sessions { padding-left: var(--sp-3); }
-.sk-logo .ic { width: 20px; height: 20px; }
+
+/* 侧栏行里的主按钮：占满一行、不自带样式，图标按钮靠右 */
+.sk-row__btn { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sk-row__btn:focus-visible { outline-offset: -2px; border-radius: var(--r-6); }
+/* 分组标题行里没有可折叠的内容时，标题不是按钮 */
+.sz-group__idle { cursor: default; }
+/* 「新会话」独占一行：容器是纵向排列，按钮才会像交互稿里那样占满列表宽度 */
+.sz-list-actions { flex: none; display: flex; flex-direction: column; }
+
+/* 菜单项、设置导航是真实按钮：去掉浏览器默认外观。
+   设置导航的规则不额外提高优先级，行自己的悬停和选中样式才会生效。 */
+.sk-menu__item, :where(.sk-settings__nav) .sk-row { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; }
+.sk-settings__nav .sk-row:focus-visible { outline-offset: -2px; }
+
+/* 对话框里的表单：正文与底栏仍是对话框的直接子块；数据空间的报告页：页头与滚动区仍是画布的直接子块 */
+.sz-dialog-form, .sz-contents { display: contents; }
+.sz-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.sz-cell-link { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+.sz-cell-link:hover { color: var(--accent); }
+/* 输入区「从数据空间添加」的文件列表：整行是按钮 */
+button.sk-pick__item { width: 100%; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; }
+.sz-pick-preview td { white-space: nowrap; }
 .sz-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sz-table-scroll { overflow-x: auto; }
-.sz-result { margin: var(--sp-3) 0; }
-.sz-chart { width: 100%; height: 360px; border: 1px solid var(--border); border-radius: var(--r-10); background: white; }
-.sz-details { margin: var(--sp-3) 0; color: var(--text-2); font-size: var(--fs-13); }
-.sz-details summary { cursor: pointer; }
-.sz-process ol { padding-left: var(--sp-5); }
-.sz-process li span { color: var(--text-3); margin-left: var(--sp-2); }
-.sk-run__label { display: flex; align-items: center; gap: var(--sp-2); }
-.sz-plain-fieldset { padding: 0; border: 0; margin: 0; }
-.sz-fields { display: grid; gap: var(--sp-3); margin-block: var(--sp-3); min-width: 0; }
-.sz-field { display: grid; gap: var(--sp-1); margin-block: var(--sp-2); }
-.sz-field textarea { height: auto; }
-.sz-settings { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--sp-5); }
-.sz-settings .sk-row { width: 100%; border: 0; background: transparent; color: var(--text); }
-.sz-settings .sk-row.is-active { background: var(--surface-selected); }
-.sz-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.sz-asset-list { max-width: var(--max-wide); }
-dialog.sk-dialog { padding: 0; margin: auto; }
-dialog.sk-dialog:not([open]) { display: none; }
-dialog.sk-dialog::backdrop { background: var(--overlay, rgb(12 12 24 / 40%)); }
+
+.sk-run.is-failed .sk-run__label { color: var(--err); }
+
+/* 输入区里的来源标签在产品里是按钮：去掉浏览器默认边框 */
+button.sk-srcchip { border: 0; cursor: pointer; }
+button.sk-srcchip:hover { background: var(--surface-hover); color: var(--text); }
+/* 输入区上方的状态提示条：与输入区卡片同宽，在卡片上方留 8 px */
+.sk-compose-inner > .sk-notice { margin-bottom: 8px; }
+
+/* 结果 */
+.sk-block.sz-result { margin: var(--sp-4) 0; }
+.sz-result .sk-value { margin: var(--sp-2) 0; }
+.sz-result .sk-value .sk-btn { align-self: center; }
+.sz-plot { font-family: var(--font-sans); font-size: var(--fs-12); display: block; width: 100%; border: 0; background: var(--bg); }
+.sz-err { color: var(--err); }
+.sz-warn { color: var(--warn); }
+.sz-emphasis { color: var(--text); font-weight: 500; }
+.sk-logo.sz-about-logo { width: var(--sp-10); height: var(--sp-10); border-radius: var(--r-12); }
+.sk-lead.sz-save-title { font-size: var(--fs-16); }
+/* 答复块之间保留结果及引用位置，列表标记独占一列。 */
+.sk-answer .sz-anslist { padding: 0; margin: 0 0 var(--sp-3); list-style: none; }
+.sk-answer .sz-anslist > li {
+  display: grid; grid-template-columns: minmax(var(--sp-4), max-content) minmax(0, 1fr);
+  column-gap: calc(var(--sp-3) / 2); padding: 0; margin: 0;
+}
+.sz-anslist .sk-anslist__mark {
+  position: static; text-align: right; color: var(--text-3); font-variant-numeric: tabular-nums; user-select: none;
+}
+.sz-anslist > li > :not(.sk-anslist__mark) { grid-column: 2; }
+.sk-answer .sz-anslist > li + li, .sz-anslist .sz-anslist { margin: calc(var(--sp-1) / 2) 0 0; }
+.sz-prose > .sz-anslist:has(+ .sz-anslist),
+section:has(+ section > .sz-prose > .sz-anslist:first-child) > .sz-prose:last-child > .sz-anslist:last-child {
+  margin-bottom: calc(var(--sp-1) / 2);
+}
+.sz-prose > .sz-anslist + .sz-anslist { margin-top: 0; }
+.sz-quote {
+  margin: 0 0 var(--sp-3); padding: calc(var(--sp-1) / 2) 0 calc(var(--sp-1) / 2) var(--sp-4);
+  border-left: 2px solid var(--border-strong); color: var(--text-2);
+}
+.sz-quote p, .sz-quote .sz-anslist:last-child { margin: 0; }
+.sz-quote p + p { margin-top: var(--sp-2); }
+.sz-rule { margin: var(--sp-4) 0; border: 0; border-top: 1px solid var(--border); }
+.sz-prose del, .sz-result .is-unknown { color: var(--text-3); }
+.sz-prose .sk-wlink__url { color: var(--text-3); font-size: .93em; overflow-wrap: anywhere; }
+.sz-matrix.is-wide { max-height: min(58vh, 32.5rem); }
+.sz-matrix .sk-matrix th { max-width: 24ch; white-space: normal; overflow-wrap: anywhere; min-width: 13ch; }
+.sz-matrix td { white-space: nowrap; }
+.sz-loading-cell { height: var(--fs-14); width: 5ch; margin-inline: auto; }
+.sz-method-details:not(:empty) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin-block: var(--sp-3); }
+.sz-method-details p.sk-hint { margin: 0; }
+.sz-model-head { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--fs-13); }
+.sz-method-details .sz-method-fields { grid-template-columns: minmax(6em, max-content) minmax(0, 1fr); }
+.sz-model-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.sz-model-card .sk-model__head, .sz-model-card .sk-dl, .sz-model-card .sk-table-wrap { margin: 0; }
+.sz-model-card .sk-table-wrap + .sk-table-wrap { margin-top: calc(var(--sp-3) * -1 + var(--sp-2)); }
+.sz-model-card .sk-notice p { margin: 0; }
+.sz-model-card .sk-notice p + p { margin-top: var(--sp-1); }
+.sz-confusion td.is-hit { background: var(--ok-tint); color: var(--ok); font-weight: 600; }
+.sz-result .sk-chart__foot { gap: var(--sp-1); overflow-wrap: anywhere; }
+.sz-result .sk-chart__foot > span:not(.sk-spacer) { flex: 1 1 24em; }
+.sz-result .sk-table-wrap { overflow: auto; }
+.sz-prose > :last-child:not(.sk-lead, .sk-source-line) { margin-bottom: var(--sp-3); }
+.sz-prose .katex { font-size: inherit; }
+.sz-prose .katex-display { margin: 0; overflow-x: auto; overflow-y: hidden; }
+.sz-result .sk-chart__foot, .sz-result .sk-table__foot { flex-wrap: wrap; }
+.sz-result .sk-disclose { margin-top: var(--sp-1); }
+.sk-source-body > .sk-disclose { display: flex; }
+.sk-record__body, .sk-disclose__panel, .sk-method { overflow-wrap: anywhere; }
+.sz-result .sk-table-wrap + .sk-table__foot { margin-top: var(--sp-1); }
+.sz-result > .sk-notice { margin: var(--sp-2) 0; }
+/* 说明图（假设数据示例、机制示意）：图下依次是图例、口径、图注；图例色块对齐后端画出的节点色 */
+.sz-illustration__legend { margin: var(--sp-2) var(--sp-1) 0; }
+.sz-illustration__scope { margin: var(--sp-2) 0; }
+.sz-illustration__foot { margin-right: var(--sp-2); font-size: var(--fs-12); }
+.sk-chart__foot > .ic, .sk-chart__foot > .sk-btn { flex: none; }
+
+/* 提问卡里的补充输入 */
+.sk-ask__extra .sk-input { min-height: 72px; }
+/* 提问卡的选项组：分组只用于语义，不带浏览器默认边框 */
+.sz-plain-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+
+/* 上传：真实的文件输入只保留在无障碍树里 */
+.sz-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+
+/* 数据空间 */
+.sk-detail__filters .sk-field { width: 190px; }
+.sk-detail__filters .sk-field--ws { width: 170px; }
+.sk-detail__filters .sk-field--target { width: 240px; }
+.sk-detail__filters .sk-field--rows { width: 130px; }
+.sz-asset-list { margin-top: var(--sp-2); }
+/* Timestamps and codes stay on one line; a wide table scrolls sideways instead. */
+.sz-asset-list td, .sz-source-preview td { white-space: nowrap; }
+.sz-file-table td:first-child { width: 56%; }
+/* 已存报告：标题占 36%，保存时间不折行 */
+.sz-report-table td:first-child { width: 36%; }
+.sz-report-table td:nth-child(2) { white-space: nowrap; }
+
+/* 来源对话框里的查询表单 */
+.sk-sql.sz-sql-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.sk-answer .sk-notice p, .sk-notice p, .sk-note p { margin: 0; }
+
+/* 对话流开头的文件概况：与第一轮之间留 24 px（交互稿的间距）；没有轮次时卡片和换文件提示仍在顶部、占满一栏 */
+.sz-profiles > .sk-block:last-child { margin-bottom: var(--sp-6); }
+.sz-swaps > .sk-swap + .sk-swap, .sk-swap + .sk-swap { margin-top: var(--sp-2); }
+.sk-empty > .sz-profiles, .sk-empty > .sz-swaps { width: 100%; text-align: left; }
+.sk-empty:has(> .sz-profiles > .sk-block), .sk-empty:has(> .sz-swaps > .sk-swap) { justify-content: flex-start; }
+.sz-profile__grain { margin-bottom: 6px; }
+.sz-profile__scope { margin-top: 8px; }
+
+/* 设置 */
+.sz-effective { width: 100%; }
+
 @media (max-width: 760px) {
   .sk-app { grid-template-columns: 48px minmax(0, 1fr); }
   .sk-app > .sk-list { display: none; }
   .sk-settings { grid-template-columns: minmax(0, 1fr); }
   .sk-dialog { max-width: calc(100vw - 24px); }
+  .sk-detail__filters .sk-field { width: auto; flex: 1 1 150px; }
 }
+
+/* 「另存为报告」从对话流里打开：对话框画在滚动区和固定在底部的输入区之上 */
+.sk-overlay-bg:has(+ .sk-dialog-wrap > #save-report) { z-index: 70; }
+.sk-dialog-wrap:has(> #save-report) { z-index: 71; }
