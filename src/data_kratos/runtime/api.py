@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from time import time
 
 from data_kratos.contracts.clock import now
@@ -9,24 +10,27 @@ from data_kratos.contracts.errors import Denied, Invalid, KratosError, Unavailab
 from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import settings_status, test_and_save
 from data_kratos.runtime import _run
+from data_kratos.runtime._reports import delete_report, rename_report, save_report
 from data_kratos.runtime._run import Budget, latest, start, summary
 from data_kratos.sources.api import (confirm_description, introduce, query_snapshot, remove, replace_version, revoke_access,
                                      revoke_version, select_sheet, start_import, upload)
 from data_kratos.storage.api import (answer_card, append_event, cancel_card, count_sessions, create_session, list_requests,
                                      read_attempt, read_card, read_request, require_live_session, supersede_card, unfinished_run_sessions,
                                      update_attempt, write_run_input)
+from data_kratos.storage.api import remove_project as store_remove_project, reorder_queued_run
 from data_kratos.storage.api import assign_project as store_assign_project, create_project as store_create_project
-from data_kratos.storage.api import delete_session as store_delete_session, fork_session as store_fork_session
+from data_kratos.storage.api import rename_session as store_rename_session
+from data_kratos.storage.api import delete_answer as store_delete_answer, delete_session as store_delete_session, fork_session as store_fork_session
 from data_kratos.storage.api import (edit_queued_run as store_edit_queued, prioritize_queued_run as store_prioritize,
                                      retrieve_run_input as store_retrieve_input)
 
-__all__ = ["Budget", "app_status", "get_settings_status", "test_and_save_settings", "open_session",
-           "fork_session", "delete_session", "check_session", "query_source_sqlite",
+__all__ = ["delete_report", "rename_report", "save_report", "Budget", "app_status", "get_settings_status", "test_and_save_settings", "set_execution_settings", "open_session",
+           "fork_session", "rename_session", "delete_session", "delete_answer", "delete_personal_version", "check_session", "query_source_sqlite",
            "submit_request", "start_request", "request_state", "read_request_state", "session_unanswered", "cancel_attempt",
            "add_run_input", "take_run_input", "edit_queued_request", "prioritize_request", "cancel_session_attempt",
            "answer_confirmation", "resume_confirmation",
            "upload_source", "replace_source_version", "revoke_source", "confirm_source_description",
-           "start_source_import", "select_source_sheet", "create_project", "assign_project",
+           "start_source_import", "select_source_sheet", "create_project", "assign_project", "remove_project", "reorder_request",
            "introduce_source", "remove_source_binding", "revoke_personal_version", "recover_pending_resumes"]
 
 
@@ -35,7 +39,18 @@ def app_status(app) -> dict:
 
 
 def get_settings_status(app) -> dict:
-    return settings_status(app.config_dir, app.legacy_env, env_file=app.env_file)
+    return {**settings_status(app.config_dir, app.legacy_env, env_file=app.env_file),
+            "python_enabled": app.python_enabled()}
+
+
+def set_execution_settings(app, body: dict) -> dict:
+    if set(body) != {"python_enabled"} or type(body["python_enabled"]) is not bool:
+        raise Invalid("python_enabled 须为布尔值", ["python_enabled"])
+    try:
+        app.set_python_enabled(body["python_enabled"])
+    except OSError as error:
+        raise Unavailable("无法保存本机执行设置") from error
+    return get_settings_status(app)
 
 
 def test_and_save_settings(app, draft: dict) -> tuple[bool, str, dict]:
@@ -59,6 +74,13 @@ def fork_session(app, session_id: str, command_id: str, answer_id: str, include_
     return store_fork_session(app.store, session_id, answer_id, include_answer, command_id)
 
 
+def rename_session(app, session_id: str, title: str) -> dict:
+    _nonblank(title, "title", "会话名称不能为空")
+    title = title.strip()
+    store_rename_session(app.store, session_id, title)
+    return {"session_id": session_id, "title": title}
+
+
 def delete_session(app, session_id: str) -> dict:
     for attempt_id in store_delete_session(app.store, session_id):
         _run.complete(attempt_id)
@@ -74,6 +96,12 @@ def create_project(app, command_id: str, name: str) -> dict:
     if not isinstance(name, str) or not name.strip():
         raise Invalid("项目名称须为非空文本", ["name"])
     return store_create_project(app.store, command_id, name.strip())
+
+
+def remove_project(app, command_id: str, project_id: str) -> dict:
+    _project_command_id(command_id)
+    _nonblank(project_id, "project_id", "项目身份须为非空文本")
+    return store_remove_project(app.store, command_id, project_id)
 
 
 def assign_project(app, session_id: str, command_id: str, project_id: str | None,
@@ -123,10 +151,13 @@ def start_request(app, session_id: str, question: str, attachments: list[dict] |
 
 def request_state(app, request_id: str) -> dict:
     """请求及其当前尝试的状态；通知丢失或断线后从这里读回同一身份。"""
-    request = read_request(app.store, request_id)
-    if request is None:
-        raise Unavailable(f"请求不存在：{request_id}")
-    check_session(app, request["session_id"])
+    try:
+        request = read_request(app.store, request_id)
+        if request is None:
+            raise Unavailable(f"请求不存在：{request_id}")
+        check_session(app, request["session_id"])
+    except sqlite3.Error:
+        return _run.unconfirmed(request_id)
     return summary(app, request_id, request=request)
 
 
@@ -169,6 +200,17 @@ def edit_queued_request(app, session_id: str, attempt_id: str, expected: str, qu
     _nonblank(expected, "expected_question", "编辑需要原问题文本")
     _nonblank(question, "question", "问题须为非空文本")
     return store_edit_queued(app.store, session_id, attempt_id, expected, question)
+
+
+def reorder_request(app, session_id: str, attempt_id: str, command_id: str,
+                    expected: list[str], position: int) -> dict:
+    _nonblank(command_id, "command_id", "调整排队顺序需要命令身份")
+    if (not isinstance(expected, list) or not all(isinstance(i, str) and i for i in expected)
+            or len(set(expected)) != len(expected) or attempt_id not in expected):
+        raise Invalid("需要调整前的完整排队顺序", ["expected"])
+    if type(position) is not int or not 1 <= position <= len(expected):
+        raise Invalid("排队位置超出范围", ["position"])
+    return reorder_queued_run(app.store, session_id, attempt_id, command_id, expected, position)
 
 
 def prioritize_request(app, session_id: str, attempt_id: str, command_id: str) -> dict:
@@ -368,6 +410,14 @@ def introduce_source(app, session_id: str, payload: dict) -> dict:
 
 def remove_source_binding(app, session_id: str, source_id: str, command_id: str) -> dict:
     return remove(app.store, session_id, source_id, command_id)
+
+
+def delete_answer(app, session_id: str, answer_id: str) -> dict:
+    return store_delete_answer(app.store, session_id, answer_id)
+
+
+def delete_personal_version(app, file_id: str, file_version_id: str, command_id: str) -> dict:
+    return revoke_version(app.store, file_id, file_version_id, command_id, delete=True)
 
 
 def revoke_personal_version(app, file_id: str, file_version_id: str, command_id: str) -> dict:

@@ -52,6 +52,35 @@ def session_cards(store: Store, session_id: str, state: str = "pending") -> list
     return [_card(row) for row in rows]
 
 
+def attempt_confirmations(store: Store, session_id: str, attempt_id: str) -> list[dict]:
+    """Only answers from this attempt, in the order the questions were asked."""
+    with store._read() as conn:
+        rows = conn.execute(
+            "SELECT card_id, questions, reply, bindings FROM cards "
+            "WHERE session_id = ? AND attempt_id = ? AND state = 'answered' ORDER BY rowid",
+            [session_id, attempt_id]).fetchall()
+    return [{"card_id": row["card_id"], "questions": json.loads(row["questions"]),
+             "reply": json.loads(row["reply"]), "refs": [item["ref"] for item in json.loads(row["bindings"])]}
+            for row in rows]
+
+
+def last_committed_card(store: Store, session_id: str, source_id: str, ref: str) -> dict | None:
+    """Only the most recent answered card committed for this exact, single input. No frozen context."""
+    with store._read() as conn:
+        row = conn.execute(
+            "SELECT c.card_id, c.questions, c.reply, c.bindings FROM cards c "
+            "JOIN attempts a ON a.attempt_id=c.attempt_id AND a.session_id=c.session_id "
+            "WHERE c.session_id=? AND c.state='answered' AND a.state='committed' "
+            "AND json_array_length(c.bindings)=1 AND json_extract(c.bindings,'$[0].source_id')=? "
+            "AND json_extract(c.bindings,'$[0].ref')=? "
+            "AND NOT EXISTS (SELECT 1 FROM effective_source_revocations WHERE source_id=?) "
+            "ORDER BY c.answered_at DESC, c.rowid DESC LIMIT 1", [session_id, source_id, ref, source_id]
+        ).fetchone()
+    if row:
+        return {"card_id": row["card_id"], **{k: json.loads(row[k]) for k in ("questions", "reply", "bindings")}}
+    return None
+
+
 def answer_card(store: Store, card_id: str, reply: dict) -> dict:
     """幂等答复。同一答复重送读回原状态，不同答复不覆盖；卡仍待答、尝试仍挂起且绑定未变才恢复原尝试。"""
     digest = _engine.digest_of(reply)
@@ -76,7 +105,7 @@ def answer_card(store: Store, card_id: str, reply: dict) -> dict:
         facts["resume_pending"] = True
         bindings = json.loads(row["bindings"])
         facts["resume"] = {"card_id": card_id, "questions": json.loads(row["questions"]), "reply": reply, "kind": "resume",
-                           **({"bindings": bindings} if any(binding.get("fixed") for binding in bindings) else {})}
+                           **({"bindings": bindings} if bindings else {})}
         conn.execute("UPDATE attempts SET state = 'queued', finished_at = NULL, facts = ? WHERE attempt_id = ?",
                      [_engine.canonical(facts), row["attempt_id"]])
         _engine.enqueue(conn, row["attempt_id"])
@@ -99,7 +128,9 @@ def resume_at_claim(conn, attempt: dict, started_at: float) -> str | None:
     bindings = resume.get("bindings") or original
     problem = _binding_problem(conn, attempt["session_id"], bindings)
     if not problem:
-        facts["deadline_epoch"] = started_at + json.loads(card["frozen"])["remaining_seconds"]
+        remaining = json.loads(card["frozen"])["remaining_seconds"]
+        if remaining is not None:
+            facts["deadline_epoch"] = started_at + remaining
     return problem
 
 

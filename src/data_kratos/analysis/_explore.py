@@ -1,6 +1,7 @@
 """单源画像、多列分布与原记录排行。"""
 
 from math import isfinite
+from statistics import mean
 
 import numpy as np
 import pandas as pd
@@ -8,20 +9,23 @@ import pandas as pd
 from data_kratos.analysis import _transform, _types, _worker
 from data_kratos.analysis._table_args import column_id, column_ids, single_table
 from data_kratos.contracts.errors import Invalid
+from data_kratos.contracts.table_facts import observed_means
 
 PROFILE = "profile.table@1"
 DISTRIBUTION = "describe.numeric@2"
 TOP = "rank.top@1"
 
 
-def native_numeric(series, declared):
+def native_numeric(series, declared, *, original=None):
     if declared:
         return declared in {"numeric", "percentage_to_float", "numeric_with_suffix"}
     if pd.api.types.is_bool_dtype(series):
         return False
     if pd.api.types.is_numeric_dtype(series):
         return True
-    kinds = {type(value) for value in _types.normalized_values(series) if value is not None}
+    if original is None:
+        original = _types.normalized_values(series)
+    kinds = {type(value) for value in original if value is not None}
     return bool(kinds) and kinds <= {int, float}
 
 
@@ -37,31 +41,38 @@ def _outside_finite_range(value):
     return bool(_types.NUMBER.fullmatch(token)) and not isfinite(float(token.replace(",", "")))
 
 
-def numeric_sample(series, declared=None):
-    """Return finite values and mutually exclusive counts, preserving numeric zeros."""
-    original = _types.normalized_values(series)
-    missing = original.count(None)
-    finite = []
-    bad, nonfinite = 0, 0
-    for value in original:
+def numeric_rows(series, declared=None, *, original=None):
+    """Keep row positions for paired calculations, counting missing and invalid inputs separately."""
+    if original is None:
+        original = _types.normalized_values(series)
+    parsed_rows = [None] * len(original)
+    bad = nonfinite = zeros = missing = 0
+    for index, value in enumerate(original):
         if value is None:
+            missing += 1
             continue
         parsed = _types.number(value)
         if parsed is not _types.INVALID:
-            finite.append(parsed)
+            parsed_rows[index] = parsed
+            zeros += int(parsed == 0)
         elif _outside_finite_range(value):
             nonfinite += 1
         else:
             bad += 1
-    counts = {"rows_total": len(original), "valid": len(finite), "missing": missing, "non_numeric": bad,
-              "nonfinite_excluded": nonfinite, "zeros": sum(value == 0 for value in finite)}
-    declared_nonnumeric = declared and not native_numeric(series, declared)
-    present = [value for value in original if value is not None]
+    valid = len(original) - missing - bad - nonfinite
+    counts = {"rows_total": len(original), "valid": valid, "missing": missing,
+              "non_numeric": bad, "nonfinite_excluded": nonfinite, "zeros": zeros}
+    native = native_numeric(series, declared, original=original)
     # Numeric-looking identifiers preserved by ingestion remain text.
-    codes = present and all(isinstance(value, str) and _types.NUMBER.fullmatch(value.strip()) for value in present) and any(
-        _types.LEADING_ZERO.fullmatch(value.strip()) for value in present)
-    compatible = not declared_nonnumeric and not codes and (
-        native_numeric(series, declared) or bool(finite) or bool(nonfinite) or not present)
+    codes = all(v is None or isinstance(v, str) and _types.NUMBER.fullmatch(v.strip()) for v in original) and any(
+        v is not None and _types.LEADING_ZERO.fullmatch(v.strip()) for v in original)
+    compatible = not codes and (native or (not declared and (bool(valid) or bool(nonfinite) or missing == len(original))))
+    return parsed_rows, counts, compatible
+
+
+def numeric_sample(series, declared=None, *, original=None):
+    rows, counts, compatible = numeric_rows(series, declared, original=original)
+    finite = rows if counts["valid"] == len(rows) else [v for v in rows if v is not None]
     return finite, counts, compatible
 
 
@@ -78,11 +89,6 @@ def validate_profile(args, frames):
 
 def validate_distribution(args, frames):
     name, frame, columns = _selected(args, frames, required=True)
-    declared = frame.attrs.get("column_types", {})
-    for col in columns:
-        _types.require_number_format(frame[col], ["args", "columns", col])
-        if not numeric_sample(frame[col], declared.get(col))[2]:
-            raise Invalid(f"列 {col!r} 不是数值列", ["args", "columns", col])
     return {"input": name, "columns": columns}
 
 
@@ -102,9 +108,9 @@ def _iqr(finite, counts, reason):
     array = np.asarray(finite, dtype=float)
     magnitude = float(np.abs(array).max())
     scale = magnitude if magnitude > 1e300 else 1.0
-    q1, q3 = map(float, np.quantile(array / scale, [0.25, 0.75], method="linear"))
+    q1, median, q3 = map(float, np.quantile(array / scale, [0.25, 0.5, 0.75], method="linear"))
     width = q3 - q1
-    result.update(q1=q1 * scale, q3=q3 * scale)
+    result.update(q1=q1 * scale, q3=q3 * scale, median=median * scale)
     if not width:
         return {**result, "iqr": 0, "reason": "IQR 为零"}
     lower, upper = q1 - 1.5 * width, q3 + 1.5 * width
@@ -120,34 +126,61 @@ def profile(args, frame, adopted):
     meanings = (adopted.get("description") or {}).get("columns", {})
     results = {}
     for col in args["columns"]:
+        if col in adopted.get("prepared_columns", {}):
+            results[col] = adopted["prepared_columns"][col]
+            continue
         series = frame[col]
         original = _types.normalized_values(series)
         present = [value for value in original if value is not None]
-        finite, numeric, compatible = numeric_sample(series, declared.get(col))
+        finite, numeric, compatible = numeric_sample(series, declared.get(col), original=original)
         missing = len(series) - len(present)
         valid = numeric["valid"] if compatible else len(present)
         reason = "非数值列" if not compatible else ("没有有限观测" if not finite else None)
         first = _identity(present[0]) if present else None
+        spread = _iqr(finite, numeric, reason)
         results[col] = {"original_type": source_types.get(col) or declared.get(col) or str(series.dtype),
                         "description": meanings.get(col), "rows_total": len(series),
                         "valid": valid, "missing": missing, "excluded": len(present) - valid,
                         "constant": bool(present) and all(_identity(value) == first for value in present[1:]),
-                        "iqr": _iqr(finite, numeric, reason)}
+                        "iqr": spread}
+        if compatible:
+            results[col].update(zeros=numeric["zeros"], min=min(finite, default=None), max=max(finite, default=None),
+                                median=spread.pop("median", None),
+                                mean=mean(finite) if finite else None)
     return {"columns": results, "input_ref": adopted["ref"], "rows_total": len(frame),
             "description_revision": adopted.get("description_revision"), "limits": []}
 
 
-def distribution(args, frame, describe):
+def distribution(args, frame, describe, known=None):
     columns = {}
     declared = frame.attrs.get("column_types", {})
     for col in args["columns"]:
-        finite, counts, _ = numeric_sample(frame[col], declared.get(col))
+        if known and col in known:
+            columns[col] = known[col]
+            continue
+        _types.require_number_format(frame[col], ["args", "columns", col])
+        finite, counts, compatible = numeric_sample(frame[col], declared.get(col))
+        if not compatible:
+            raise Invalid(f"列 {col!r} 不是数值列", ["args", "columns", col])
         columns[col] = describe(np.asarray(finite, dtype=float), counts, stable=True)
+        columns[col]["sum"] = _types.numeric_total(finite)
+        if counts["zeros"]:
+            columns[col].update(observed_means(finite))
     return {"columns": columns, "rows_total": len(frame), "limits": []}
 
 
 def validate_top(args, frames):
-    name, frame = single_table(args, frames, {"sort_by", "n", "direction", "columns", "save_as"})
+    # Accept the same explicit single sort key as transform/group. Resolve to
+    # the existing rank signature only when direction and null order agree.
+    explicit = "order_by" in args
+    fields = {"order_by"} if explicit else {"sort_by", "direction"}
+    name, frame = single_table(args, frames, fields | {"n", "columns", "save_as"})
+    if explicit:
+        rules = _transform.order_rules(args["order_by"], frame.columns, ["args", "order_by"])
+        if len(rules) != 1 or rules[0]["nulls"] != "last" or "direction" not in args["order_by"][0]:
+            raise Invalid("原记录排名须指定单一排序列、方向，空值排末尾", ["args", "order_by"])
+        args = dict(args, sort_by=rules[0]["column"], direction=rules[0]["direction"])
+        del args["order_by"]
     n = args.get("n", 10)
     if type(n) is not int or n <= 0:
         raise Invalid("n 须为正整数", ["args", "n"])
@@ -180,10 +213,13 @@ def top(args, frame, adopted):
     stats = {"input_rows": len(frame), "output_rows": len(selected), "columns": args["columns"],
              "sort_by": args["sort_by"], "direction": args["direction"], "n": args["n"],
              "input_ref": adopted["ref"], "preview": rows[:10], "limits": []}
+    units = _transform.units_for(frame, adopted)
+    projected = {col: units[col] for col in selected if col in units}
+    if projected:
+        stats["column_units"] = projected
     if not args.get("save_as"):
         return None, stats, {"output_input_rows": input_rows, "rows": rows}
     declared = frame.attrs.get("column_types", {})
-    units = _transform.units_for(frame, adopted)
     selected.attrs["column_types"] = {col: declared[col] for col in selected if col in declared}
-    selected.attrs["column_units"] = {col: units[col] for col in selected if col in units}
+    selected.attrs["column_units"] = projected
     return selected, stats, {"output_input_rows": input_rows}

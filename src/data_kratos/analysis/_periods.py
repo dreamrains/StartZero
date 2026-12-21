@@ -1,11 +1,11 @@
 """单个已绑定表的自然日 SUM 比较。"""
 
-from datetime import date, datetime
+from datetime import date
 from math import isfinite
 
 import pandas as pd
 
-from data_kratos.analysis import _types
+from data_kratos.analysis import _transform, _types
 from data_kratos.contracts.errors import Invalid
 
 ID = "compare.periods@1"
@@ -65,18 +65,7 @@ def validate(params, frames):
 
 
 def _timestamp(value):
-    if pd.isna(value):
-        return None
-    if isinstance(value, datetime):
-        return value
-    if isinstance(value, date):
-        return datetime.combine(value, datetime.min.time())
-    if isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value.strip())
-        except ValueError:
-            return None
-    return None
+    return _types.calendar_timestamp(value)
 
 
 def _finite(value):
@@ -96,7 +85,7 @@ def _summarize_window(window, stamps, metrics):
             "distinct_timestamps": len(instants), "duplicate_timestamp_rows": len(selected) - len(instants),
             "observed_start": min(days).isoformat() if days else None,
             "observed_end": max(days).isoformat() if days else None,
-            "sum": _finite(sum(finite.tolist())) if len(finite) else None}
+            "sum": _types.numeric_total(finite.tolist())}
 
 
 def compare(params, table, adopted):
@@ -123,10 +112,9 @@ def compare(params, table, adopted):
                                     for day, in_a, in_b in zip(days, *masks, strict=True)),
                 "missing_date": int(dates.isna().sum()),
                 "invalid_date": sum(day is None for day in days) - int(dates.isna().sum())}
-    diff = _finite(b["sum"] - a["sum"]) if a["sum"] is not None and b["sum"] is not None else None
+    diff = _types.numeric_total([b["sum"], -a["sum"]]) if a["sum"] is not None and b["sum"] is not None else None
     relative = _finite(diff / abs(a["sum"])) if diff is not None and a["sum"] else None
-    description = adopted.get("description") or {}
-    unit = (description.get("columns") or {}).get(params["metric_column"], {}).get("unit") or None
+    unit = _transform.units_for(table, adopted).get(params["metric_column"])
     limits = []
     if diff is None:
         limits.append("任一期无可用合计或差值不可表示，差和相对变化未知")
@@ -136,6 +124,6 @@ def compare(params, table, adopted):
         limits.append("两期有重叠，各期分别计算，窗口并集重复日期只计一次")
     return {"period_a": a, "period_b": b, "coverage": coverage, "difference": diff,
             "relative_change": relative, "relative_denominator": abs(a["sum"]) if a["sum"] is not None else None,
-            "formula": {"difference": "B−A", "relative_change": "(B−A)/abs(A)"}, "unit": unit,
+            "formula": {"value": f"SUM({params['metric_column']})", "difference": "B−A", "relative_change": "(B−A)/abs(A)"}, "unit": unit,
             "description_revision": adopted.get("description_revision"),
             "date_basis": "按时间戳所写的自然日，不推断采集完整性", "limits": limits}

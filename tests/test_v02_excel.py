@@ -1,5 +1,6 @@
 """V02-05 的 Excel 选表、个人文件身份、并发及存量回归。"""
 
+from contextlib import closing
 import json
 import sqlite3
 import sys
@@ -18,7 +19,7 @@ from data_kratos.clients.web import Web
 from data_kratos.evidence.read_api import execution_receipt, read_ref
 from data_kratos.read.api import personal_file_list, personal_file_preview, request_answer
 from data_kratos.runtime.api import confirm_source_description, open_session, revoke_source, submit_request, upload_source
-from data_kratos.sources import _xlsx
+from data_kratos.sources import _table, _xlsx
 
 
 def book(amount=30, *, extra=True):
@@ -72,6 +73,90 @@ def listing(web, session):
     return web.handle("GET", f"/api/sessions/{session}/sources", {}, b"")[1]
 
 
+def test_workbook_rates_keep_stored_scale_and_isolate_unresolved_cells(app):
+    from test_v02_cleaning import run
+
+    wb = Workbook()
+    sheet = wb.active
+    sheet.title = "订单"
+    sheet.append(["id", "rate", "target", "plain", "text", "base"])
+    sheet.append(["A", .8, .9, .8, .8, 200])
+    sheet.append(["B", "80%", .9, 80, "80%", 100])
+    sheet.append(["C", 80, .9, None, None, 10])
+    sheet.append(["D", .008, .9, 0, 0, 50])
+    for cell in ("B2", "B5", "C2", "C3", "C4", "C5", "E2", "E5"):
+        sheet[cell].number_format = "0.00%"
+    sheet["D2"].number_format = '0.0"%"'
+    sheet["D3"].number_format = r"0.0\%"
+    buf = BytesIO()
+    wb.save(buf)
+    web, session = Web(app), open_session(app)
+    code, src = upload(web, session, buf.getvalue(), "rates-1")
+    assert code == 200
+    formats = src["table_info"]["percentage_columns"]
+    assert set(formats) == {"rate", "target", "text"}
+    assert formats["rate"] == {"formatted_cells_stored_as": "比例小数", "formatted": 2, "other_unconfirmed": 2}
+    assert formats["target"]["formatted"] == 4
+    auto = run(app, session, src["ref"], "convert.types@1", {"auto": True, "columns": ["rate", "target", "text"]})
+    automatic = auto["products"]["table"]["data"]
+    assert [row[4] for row in automatic["rows"]] == [.8, .8, None, 0]
+    assert automatic["rows"][1][1] == "80%" and automatic["rows"][2][1] == 80
+    assert automatic["rate_exclusions"] == {"rate": [2, 3]}
+    assert auto["execution"]["inputs"][0]["percentage_columns"] == formats
+
+    def convert(policy, ref):
+        return run(app, session, ref, "convert.types@1", {"conversions": [
+            dict(column=c, target_type="percentage_to_float", on_error=policy) for c in ("rate", "target")]})
+
+    fixed = convert("keep", auto["products"]["table"]["ref"])
+    table = fixed["products"]["table"]
+    assert [row[1] for row in table["data"]["rows"]] == [.8, .8, 80, .008]
+    assert table["data"]["rate_exclusions"] == {"rate": [3]}
+    assert "rate" not in table["meta"]["column_units"]
+    assert "rate" not in table["meta"]["table_facts"].get("columns", {})
+    assert table["meta"]["unscaled_preview_rows"] == {"rate": [3]}
+    basis = json.loads(app.transport.sent[-1]["body"]["messages"][-1]["content"])
+    reviewed = next(e for e in basis["evidence"] if e["ref"] == table["ref"])
+    assert reviewed["profile"]["rate"] == {"unscaled_count": 1}
+    assert reviewed["unscaled_rows_1based"] == {"rate": [3]}
+    assert table["meta"]["column_units"]["target"] == "比例小数"
+    assert "直接沿用" in table["meta"]["calculations"][0]["formula"]
+    assert "除以 100" not in table["meta"]["calculations"][1]["formula"]
+    cols = fixed["products"]["summary"]["data"]["effects"]["columns"]
+    assert cols["rate"]["known_scale_rows"] == [1, 4] and cols["rate"]["failed_rows"] == [3]
+    assert cols["target"]["known_scale_rows"] == [1, 2, 3, 4]
+    cleared = convert("null", table["ref"])["products"]["table"]["data"]
+    assert [row[1] for row in cleared["rows"]] == [.8, .8, None, .008]
+    renamed = run(app, session, table["ref"], "transform.table@1", {"steps": [
+        {"op": "sort", "keys": [{"column": "id", "direction": "desc"}]},
+        {"op": "rename", "columns": {"rate": "value"}}]})["products"]["table"]
+    assert renamed["data"]["rate_exclusions"] == {"value": [2]}
+    result = run(app, session, renamed["ref"], "derive.columns@1", {"formulas": [
+        dict(name="pp", op="percentage_points", left="target", right="value"),
+        dict(name="growth", op="relative_change", left="target", right="value"),
+        dict(name="amount", op="product", left="base", right="value")]})
+    rows = result["products"]["table"]["data"]["rows"]
+    assert rows[1][1] == 80 and rows[1][-3:] == [None, None, None]
+    assert rows[0][-3:] == [89.2, 11150, .4] and rows[-1][-3:] == [10, 12.5, 160]
+    grouped = run(app, session, renamed["ref"], "aggregate.groups@1", {"group_by": [], "aggregations": [
+        dict(name="avg", op="MEAN", column="value"), dict(name="rows", op="SIZE")]})
+    assert grouped["products"]["table"]["data"]["rows"] == [[.536, 4]]
+    assert grouped["products"]["table"]["data"]["rate_scales"] == {"avg": 1}
+    assert personal_file_preview(app, src["file_id"], src["file_version_id"], "订单")["rows"][1][1] == "80%"
+    sheet["B2"].number_format = "General"
+    sheet["B5"].number_format = "General"
+    replacement = BytesIO()
+    wb.save(replacement)
+    code, new = upload(web, session, replacement.getvalue(), "rates-2", replace=src["name"], expected=1)
+    assert code == 200 and "rate" not in new["table_info"]["percentage_columns"]
+    changed = convert("keep", new["ref"])
+    assert changed["products"]["table"]["data"]["rate_exclusions"]["rate"] == [1, 3, 4]
+    cold = create_app(app.store.root, app.config_dir)
+    old = read_ref(cold.store, session, renamed["ref"])
+    assert old["data"]["rate_exclusions"] == {"value": [2]}
+    assert old["data"]["rows"][1][1] == 80
+
+
 def test_workbook_ticket_sheet_selection_and_cached_values(app):
     web = Web(app)
     session, other = open_session(app), open_session(app)
@@ -103,13 +188,10 @@ def test_workbook_ticket_sheet_selection_and_cached_values(app):
     assert single["worksheet"] == "订单" and single["ref"] != result["ref"]
 
 
-def test_excel_preview_reuses_workbook_for_web_and_audit_but_rechecks_original(app, monkeypatch):
-    monkeypatch.setattr(_xlsx, "_preview_cache", OrderedDict())
+def test_excel_import_preview_compute_and_audit_share_parse_but_recheck_original(app, monkeypatch):
+    monkeypatch.setattr(_table, "_cache", OrderedDict())
     web, session = Web(app), open_session(app)
     raw = cached_book()
-    _, ticket = upload(web, session, raw, "preview-v1")
-    code, first = choose(web, session, ticket["ticket_id"])
-    assert code == 200
     parsed = []
     read = _xlsx.read
 
@@ -118,6 +200,11 @@ def test_excel_preview_reuses_workbook_for_web_and_audit_but_rechecks_original(a
         return read(data, worksheet)
 
     monkeypatch.setattr(_xlsx, "read", tracked)
+    _, ticket = upload(web, session, raw, "preview-v1")
+    code, first = choose(web, session, ticket["ticket_id"])
+    assert code == 200
+    from data_kratos.sources.read_api import read_version
+    assert len(read_version(app.store, session, first["ref"]).frame) == 3
     path = f"/api/sessions/{session}/sources/{first['ref']}"
     personal = f"/api/personal-files/{first['file_id']}/versions/{first['file_version_id']}/preview"
     app.transport.steps[:] = [
@@ -125,7 +212,7 @@ def test_excel_preview_reuses_workbook_for_web_and_audit_but_rechecks_original(a
         lambda _: final("这是工作簿的列定义。\n<!--claims:none-->"),
     ]
     submit_request(app, session, "只看列定义")
-    assert len(app.transport.sent) == 2 and parsed == []
+    assert len(app.transport.sent) == 2 and parsed == [(first["sha256"], "订单")]
     assert "rows" not in last_packet(app.transport.sent, "metadata")
 
     for offset, row in ((0, ["甲", 0, 3, None]), (1, ["乙", 30, None, 30]), (0, ["甲", 0, 3, None])):
@@ -228,7 +315,7 @@ def test_legacy_source_migration_keeps_versions_and_revoked_state(app):
     old = upload_source(app, session, "orders.csv", ORDERS.read_bytes())
     current = upload_source(app, session, "orders.csv", ORDERS.read_bytes())
     revoke_source(app, session, old["ref"])
-    with sqlite3.connect(app.store.root / "kratos.db") as connection:
+    with closing(sqlite3.connect(app.store.root / "kratos.db")) as connection, connection:
         for table in ("source_imports", "source_files", "file_versions", "personal_files"):
             connection.execute(f"DROP TABLE {table}")
     restarted = create_app(app.store.root, app.config_dir)

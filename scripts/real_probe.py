@@ -11,11 +11,11 @@ import argparse
 import csv
 import io
 import json
-import re
 import sys
 import tempfile
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # 同目录的 freeze_record：候选摘要在各脚本间同一来源
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # 同目录的 freeze_
 from data_kratos.app import create_app  # noqa: E402
 from data_kratos.read.api import read_run, request_answer, result_file  # noqa: E402
 from data_kratos.storage.api import get_artifact, list_model_calls, read_attempt, read_events, read_history  # noqa: E402
-from freeze_record import work_version  # noqa: E402
+from freeze_record import chart_data, work_version  # noqa: E402
 
 QUESTION = "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。"
 PYTHON_QUESTION = "每行是一笔订单。按天统计订单笔数，给我一张表和一张折线图，再算出 1 月 7 日比 1 月 6 日多几笔。"
@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None, *, transport=None) -> int:
         report["follow_up"] = {
             "question": options.follow_up, "request_id": second["identities"]["request_id"],
             "attempt_id": second["identities"]["attempt_id"], "answer_id": second["identities"]["answer_id"],
-            "outcome": second["outcome"], "same_products_as_first": second["answer"].get("products")
+            "outcome": second["outcome"], "timing": second["timing"], "same_products_as_first": second["answer"].get("products")
             == first["answer"].get("products"), "model_calls": second["model_calls"], "answer": second["answer"]}
     options.out.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(report, ensure_ascii=False, indent=2, default=str)
@@ -100,7 +100,9 @@ def _request(app, session: str, question: str, attachments: list[dict]) -> dict:
     from data_kratos.evidence.read_api import read_ref
     from data_kratos.runtime.api import submit_request
 
+    started = monotonic()
     result = submit_request(app, session, question, attachments)
+    elapsed = monotonic() - started
     attempt = read_attempt(app.store, result["attempt_id"])
     calls = list_model_calls(app.store, session, request_id=result["request_id"])
     answer = request_answer(app, session, result["request_id"]) or {}
@@ -117,6 +119,8 @@ def _request(app, session: str, question: str, attachments: list[dict]) -> dict:
                        "attempt_id": result["attempt_id"], "answer_id": result["answer_id"]},
         "outcome": {key: result[key] for key in ("state", "stop_reason", "calls", "executions", "answer_id",
                                                  "delivery", "review")},
+        "timing": {"submit_to_return_s": round(elapsed, 3), "reference_s": 300,
+                   "over_reference": elapsed > 300},
         "facts": {key: attempt["facts"].get(key) for key in ("data_seen", "executions", "reused", "descriptions")},
         "model_calls": recorded,
         "history": read_history(app.store, session),
@@ -146,16 +150,9 @@ def _files(app, session: str, answer: dict) -> list[dict]:
         if fmt == "csv":
             item["rows"] = list(csv.reader(io.StringIO(file["data"].decode("utf-8-sig"))))
         else:
-            item["points"] = _points(file["data"].decode("utf-8"))
+            item.update(chart_data(file["data"].decode("utf-8")))
         files.append(item)
     return files
-
-
-def _points(html: str):
-    data = html.split("Plotly.newPlot", 1)[1]
-    xs = re.search(r'"x":\s*(\[[^\]]*\])', data)
-    ys = re.search(r'"y":\s*(\[[^\]]*\])', data)
-    return [json.loads(xs.group(1)), json.loads(ys.group(1))] if xs and ys else None
 
 
 def _executions(app, history) -> list[dict]:

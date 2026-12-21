@@ -1,5 +1,6 @@
+import { Overlays } from "./kit";
 import { Workspace } from "./workspace";
 
 export default function Page() {
-  return <Workspace />;
+  return <Overlays><Workspace /></Overlays>;
 }

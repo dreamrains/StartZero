@@ -55,6 +55,29 @@ def test_projects_move_same_named_sessions_by_identity_after_reopen(app):
         server.server_close()
 
 
+def test_remove_project_unassigns_all_sessions_without_removing_their_results(app):
+    with web_app(app) as web:
+        pid = web.post("/api/projects", json={"command_id": "new", "name": "主题"}).json()["project_id"]
+        ids = [web.post("/api/sessions", json={"project_id": pid, "command_id": key}).json()["session_id"]
+               for key in ("one", "two")]
+        app.transport.steps[:] = [lambda _: final(handoff("保留", {"kind": "text", "block": "b1"}, claim="none"))]
+        answer = submit_request(app, ids[0], "原问")["answer_id"]
+        route = f"/api/projects/{pid}/remove"
+        result = web.post(route, json={"command_id": "remove"}).json()
+        assert result == {"removed_project_id": pid, "unassigned": 2}
+        assert web.post(route, json={"command_id": "new"}).status_code == 409
+        assert web.post("/api/sessions", json={"project_id": pid, "command_id": "late"}).status_code == 404
+    cold = create_app(app.store.root, app.config_dir, transport=app.transport)
+    with web_app(cold) as web:
+        assert web.post(route, json={"command_id": "remove"}).json() == result
+        assert web.post(route, json={"command_id": "again"}).json()["unassigned"] == 0
+        assert web.get("/api/projects").json() == []
+        assert {s["session_id"]: s["project_id"] for s in web.get("/api/sessions").json()} == dict.fromkeys(ids)
+        assert web.get(f"/api/sessions/{ids[0]}/answers/{answer}").json()["body"] == "保留"
+        assert web.post(f"/api/sessions/{ids[1]}/project", json={"command_id": "stale", "project_id": pid,
+                        "expected_project_id": None}).status_code == 404
+
+
 def test_created_sessions_keep_their_initial_project_on_reopen(app):
     with web_app(app) as web:
         projects = [web.post("/api/projects", json={"command_id": name, "name": name}).json()["project_id"]

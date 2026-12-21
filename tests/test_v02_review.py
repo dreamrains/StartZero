@@ -1,5 +1,6 @@
 """V02-17 复审的正常入口、实际审核包与正式读回对照。"""
 
+from contextlib import closing
 import json
 import sqlite3
 import threading
@@ -72,7 +73,7 @@ def test_single_source_coverage_uses_registered_method_receipt(app, data_dir, co
 
     def replace_member(_):
         execution_id = last_packet(app.transport.sent, "group")["execution_id"]
-        with sqlite3.connect(data_dir / "kratos.db") as conn:
+        with closing(sqlite3.connect(data_dir / "kratos.db")) as conn, conn:
             payload, = conn.execute("SELECT receipt FROM executions WHERE execution_id=?", (execution_id,)).fetchone()
             receipt = json.loads(payload)
             first, second, *_ = receipt["effects"]["groups"]
@@ -99,7 +100,7 @@ def test_single_source_coverage_uses_registered_method_receipt(app, data_dir, co
                      "equal_total": "源表每条记录恰好计入一次。", "missing": "包括所有记录。",
                      "sampled_groups": "登记表包含全部地区。", "ranked_groups": "按记录数列出前两组。",
                      "invalid_members": "源表每条记录恰好计入一次。"}[case]
-        return final(handoff(f"{statement} [[{table}]]", {"kind": "table", "ref": table}))
+        return final(handoff(f"{statement} 登记表 [[{table}]]。", {"kind": "table", "ref": table}))
 
     def audited(packet):
         basis = review(packet)
@@ -109,7 +110,7 @@ def test_single_source_coverage_uses_registered_method_receipt(app, data_dir, co
         if case == "invalid_members":
             assert "coverage" not in executions["aggregate.groups@1"], "不能仅凭相等的成员数量认定覆盖"
             evidence = next(item["id"] for item in basis["evidence"] if item["ref"] == output)
-            return verdict("b1", action="limit", text=f"可查看登记表 [{evidence}]，逐条覆盖未获证。",
+            return verdict("b1", action="limit", text=f"登记表 [{evidence}]。",
                            missing=["逐条覆盖未获证。"])
         coverage = executions["aggregate.groups@1"]["coverage"]
         expected = {
@@ -147,7 +148,7 @@ def test_single_source_coverage_uses_registered_method_receipt(app, data_dir, co
         assert len(parent_ids) - len(set(parent_ids)) == (1 if case == "equal_total" else 0)
         evidence = next(item["id"] for item in basis["evidence"] if item["ref"] == output)
         gap = "漏一条且重一条。" if case == "equal_total" else "少计一条，原因未证。"
-        return verdict("b1", action="limit", text=f"当前表 [{evidence}] 的范围有限。{gap}", missing=[gap])
+        return verdict("b1", action="limit", text=f"登记表 [{evidence}]。", missing=[gap])
 
     app.transport.steps[:] = [*steps, author, audited]
     question = {"legal_filter": "按地区统计已完成记录。", "limited_groups": "按地区统计，仅返回第一组。",
@@ -180,7 +181,7 @@ def test_single_source_coverage_uses_registered_method_receipt(app, data_dir, co
     assert request_answer(restarted, session, run["request_id"]) == answer
     assert call(restarted, session, route, params=params) == (200, data)
     runtime.revoke_source(restarted, session, source)
-    assert call(restarted, session, route, params=params)[0] == 403
+    assert call(restarted, session, route, params=params) == (200, data)
     assert len(list_model_calls(restarted.store, session, request_id=run["request_id"])) == len(steps) + 2
 
 
@@ -217,7 +218,8 @@ def test_review_distinguishes_same_values_filtered_on_different_input_columns(ap
                 return file_review(basis)
             decisions = [{"id": part["id"], "action": "keep" if part["id"] == "b2" else "remove",
                           "reason": "原表确有四行" if part["id"] == "b2" else gap} for part in basis["candidate"]]
-            return final(json.dumps({"verdicts": decisions, "missing": [gap]}))
+            return final(json.dumps({"verdicts": decisions, "missing": [gap],
+                                     "reject_evidence": [evidence_table["id"]]}))
 
         def table():
             return last_packet(app.transport.sent, "filtered")["results"][0]
@@ -324,7 +326,7 @@ def test_review_distinguishes_same_values_filtered_on_different_input_columns(ap
             assert "result_column_lineage" not in execution_coverage(execution, output, views, readable)
             assert execution_coverage(execution, output, views, {}) is None
         assert call(restarted, session, f"sources/{source}/revoke", "POST")[0] == 200
-        assert call(restarted, session, route, params=params)[0] == 403
+        assert call(restarted, session, route, params=params)[0] == (200 if accepted else 403)
         assert len(list_model_calls(restarted.store, session, request_id=run["request_id"])) == len(calls)
 
     run_case("payment_status", [1, 3])
@@ -428,8 +430,7 @@ def test_blockless_file_handoff_survives_one_review_only_when_qualified(app, mon
                        for item in basis["evidence"])
             return file_review(basis, rejected={"csv": "A 的 CSV 未交付，生成的文件来自 B。"})
         if export_case == "other_item_missing":
-            export = next(item for item in basis["evidence"] if item["ref"] == file["ref"])
-            return file_review(basis, body=f"中位数为 20。[E1] CSV [{export['id']}]")
+            return file_review(basis, body="中位数为 20。[E1]")
         return file_review(basis)
 
     items = [{"kind": "summary", "block": "b1", "ref": "p1"},
@@ -444,7 +445,11 @@ def test_blockless_file_handoff_survives_one_review_only_when_qualified(app, mon
         lambda _: final(handoff("中位数为 20。[[p1]]", *items)), judged]
     suffix = "及 JSON" if export_case == "other_item_missing" else ""
     run = runtime.submit_request(app, session, f"给 A 的金额中位数及原表 CSV{suffix}。")
-    [exported] = last_packet(app.transport.sent, "export")["results"]
+    packet = last_packet(app.transport.sent, "export")
+    [exported] = packet["results"]
+    assert packet["handoff"]["available"] == [
+        {"kind": "file", "ref": "p2", "format": file["format"]}
+        for file in exported["formats"] if file["status"] == "available"]
     reopened = create_app(app.store.root, app.config_dir)
     answer = request_answer(reopened, session, run["request_id"])
     assert answer["answer_id"] == run["answer_id"] and answer["review"]["state"] == "passed"
@@ -479,7 +484,7 @@ def test_history_references_keep_markdown_code_literal_during_publication_and_co
     session = runtime.open_session(app)
     source = upload(app, session, "orders.csv", b"amount\n15\n")
     app.transport.steps[:] = [compute("table", source["ref"], "emit_table('orders', data('t'))"),
-                              lambda _: final("订单表。[[p1]]<!--claims:new-->"), lambda _: verdict("b1")]
+                              lambda _: final(handoff("订单表。[[p1]]", dict(kind="table", ref="p1"))), lambda _: verdict("b1")]
     previous = runtime.submit_request(app, session, "给订单表。")
     [ref] = request_answer(app, session, previous["request_id"])["products"]
     example = f"行内示例 `[{ref}]` 和 `[[p1]]`。\n\n```text\n[{ref}]\n[E1]\n```"
@@ -496,7 +501,7 @@ def test_history_references_keep_markdown_code_literal_during_publication_and_co
         return verdict("b1", "b2", "b3")
 
     app.transport.steps[:] = [lambda _: tool("old", "inspect", kind="result", ref=ref),
-                              lambda _: final(f"{example}\n\n实际表 [{ref}]。<!--claims:new-->"), judged]
+                              lambda _: final(handoff(f"{example}\n\n实际表 [{ref}]。", dict(kind="table", ref=ref))), judged]
     run = runtime.submit_request(app, session, "解释语法并用已发布的表给出实际订单结果。")
     answer = request_answer(reopened, session, run["request_id"])
     assert answer["body"] == f"{example}\n\n实际表 [[p1]]。"
@@ -591,16 +596,12 @@ def test_file_page_is_revalidated_in_one_audit_and_in_cold_read(app, revoke_befo
         assert "914259" in answer["body"]
         runtime.revoke_source(app, session, source["ref"])
     cold = request_answer(create_app(app.store.root, app.config_dir), session, run["request_id"])
-    assert "914259" not in cold["body"] and "文件页当前不可读" in cold["body"]
-    assert cold["blocks"] == [] and cold["answer_id"] == answer["answer_id"]
-    assert cold["redacted"] is (not revoke_before_audit)
-    if revoke_before_audit:
-        assert "result_file_page_unavailable" not in cold.get("note_codes", {}).values()
-    else:
-        assert cold["note_codes"][0] == "result_file_page_unavailable"
+    assert cold["answer_id"] == answer["answer_id"] and cold["body"] == answer["body"]
+    assert ("914259" in cold["body"]) is not revoke_before_audit
+    assert "893747" not in cold["body"] and not cold["redacted"]
 
 
-def test_revoking_a_read_file_page_withholds_prose_even_when_it_also_cites_a_table(app):
+def test_delivered_file_page_prose_and_table_survive_revocation(app):
     session = runtime.open_session(app)
     page = upload(app, session, "original.jsonl", b'{"amount":914259}\n')
     table = upload(app, session, "other.csv", b"amount\n30\n")
@@ -617,8 +618,8 @@ def test_revoking_a_read_file_page_withholds_prose_even_when_it_also_cites_a_tab
     [ref] = answer["products"]
     runtime.revoke_source(app, session, page["ref"])
     cold = request_answer(create_app(app.store.root, app.config_dir), session, run["request_id"])
-    assert cold["delivery"] == "partial" and "914259" not in cold["body"]
-    assert not cold["blocks"] and cold["products"] == [ref]
+    assert cold["delivery"] == "full" and cold["body"] == answer["body"]
+    assert cold["products"] == [ref]
     status, data = call(app, session, f"results/{ref}/files/csv", params={"answer_id": [cold["answer_id"]]})
     assert status == 200 and data.decode("utf-8-sig").splitlines() == ["amount", "30"]
 
@@ -665,14 +666,14 @@ def test_review_text_uses_authorization_of_supplied_preview_outside_products(app
     app.transport.steps[:] = [
         lambda _: tool("preview", "inspect", kind="source", ref=source, limit=2),
         compute("table", independent, "emit_table('actual', data('t'))"),
-        lambda _: final(handoff("独立表见 [[p1]]。\n\n另一来源的费用均值待核。",
+        lambda _: final(handoff("独立表见 [[p1]]。\n\n另一来源的费用均值待核。" + sensitive + "[[p1]]",
                                 {"kind": "table", "ref": "p1"}, {"kind": "text", "block": "b2"})),
         audit,
     ]
     run = runtime.submit_request(app, session, "给独立表和另一来源的费用均值。")
     answer = request_answer(app, session, run["request_id"])
     if when == "old_review":
-        with sqlite3.connect(app.store.root / "kratos.db") as db:
+        with closing(sqlite3.connect(app.store.root / "kratos.db")) as db, db:
             payload = json.loads(db.execute("SELECT review FROM answers WHERE answer_id=?", (answer["answer_id"],)).fetchone()[0])
             assert payload.pop("basis")
             assert payload.pop("note_digests")
@@ -683,15 +684,19 @@ def test_review_text_uses_authorization_of_supplied_preview_outside_products(app
     reopened = create_app(app.store.root, app.config_dir, transport=app.transport)
     cold = request_answer(reopened, session, run["request_id"])
     assert cold["answer_id"] == answer["answer_id"] and cold["delivery"] == "partial"
-    assert "987654321" not in json.dumps(cold)
-    assert not cold["blocks"] and "当前不可核对" in cold["body"]
+    retained = when in ("cold_read", "old_review")
+    if retained:
+        assert cold["body"] == answer["body"] and sensitive in cold["body"]
+    else:
+        assert "987654321" not in json.dumps(cold)
+        assert not cold["blocks"] and "当前不可核对" in cold["body"]
     [table_ref] = cold["products"]
     status, csv_data = call(reopened, session, f"results/{table_ref}/files/csv", params={"answer_id": [cold["answer_id"]]})
     assert status == 200 and csv_data.decode("utf-8-sig").splitlines() == ["amount", "30"]
     assert [c["purpose"] for c in list_model_calls(reopened.store, session, request_id=run["request_id"])].count("review") == 1
 
     def next_turn(packet):
-        assert "987654321" not in json.dumps(packet)
+        assert ("987654321" in json.dumps(packet)) == retained
         return final("可以给报表。<!--claims:none-->")
 
     app.transport.steps[:] = [next_turn]
@@ -799,9 +804,18 @@ def test_web_retracts_reviewed_prose_and_keeps_independent_files(app, monkeypatc
         assert not packet.get("tools") and value not in json.dumps(packet)
         return final(handoff("", *items))
 
+    # 源撤权覆盖全部时点和两种段落布局。绑定和版本撤权用同一原表的登记投影，核同一份 CSV。
+    if revoke_scope == "source":
+        table_step = compute("table", independent, "emit_table('sales', data('t'))")
+    else:
+        def table_step(_):
+            return tool("table", "run_analysis", mode="method", method="transform.table@1",
+                        inputs=[{"name": "t", "ref": independent}],
+                        args={"input": "t", "steps": [{"op": "select", "columns": ["amount"]}]})
+
     app.transport.steps[:] = [
         lambda _: tool("preview", "inspect", kind="source", ref=source, limit=1),
-        compute("table", independent, "emit_table('sales', data('t'))"),
+        table_step,
         author,
         *([repair] if when == "during_handoff" else []),
         audit,
@@ -849,6 +863,9 @@ def test_web_retracts_reviewed_prose_and_keeps_independent_files(app, monkeypatc
     if when == "authorized":
         assert call(reopened, session, f"sources/{source}")[0] == 200
         assert cold == answer
+    elif when == "cold_read":
+        assert call(reopened, session, f"sources/{source}")[0] == 403
+        assert cold["body"] == answer["body"] and cold["delivery"] == "full"
     else:
         assert call(reopened, session, f"sources/{source}")[0] == 403
         assert value not in json.dumps(cold) and cold["blocks"] == [] and cold["delivery"] == "partial"
@@ -865,11 +882,16 @@ def test_web_retracts_reviewed_prose_and_keeps_independent_files(app, monkeypatc
         assert value not in json.dumps(basis)
 
     def next_turn(packet):
-        assert (value in json.dumps(packet)) == (when == "authorized")
+        assert (value in json.dumps(packet)) == (when in ("authorized", "cold_read"))
         return final("可以解释什么是报表。<!--claims:none-->")
 
     app.transport.steps[:] = [next_turn]
     web_ask(reopened, "解释什么是报表。")
+
+
+def assert_remaining_table(answer, required, ref):
+    assert answer["products"] == [ref]
+    assert answer["delivery"] == ("partial" if required else "full")
 
 
 @pytest.mark.parametrize("required", [False, True])
@@ -894,13 +916,14 @@ def test_audited_removal_of_ancillary_text_keeps_required_delivery(app, required
     run = runtime.submit_request(app, session, "给实际金额表。" + ("另查明差异原因。" if required else ""))
     answer = request_answer(app, session, run["request_id"])
     assert "促销" not in answer["body"] and answer["review"]["withheld"] == 1
-    assert answer["delivery"] == ("partial" if required else "full")
+    table = next(item for item in last_packet(app.transport.sent, "table")["results"] if item["kind"] == "table")
+    assert_remaining_table(answer, required, table["ref"])
     cold = create_app(app.store.root, app.config_dir)
     assert request_answer(cold, session, run["request_id"]) == answer
 
 
 @pytest.mark.parametrize("required", [False, True])
-def test_redaction_of_optional_or_required_table_updates_cold_coverage(app, required):
+def test_retention_of_optional_or_required_table_preserves_cold_coverage(app, required):
     session = runtime.open_session(app)
     a = upload(app, session, "a.csv", b"amount\n15\n")["ref"]
     b = upload(app, session, "b.csv", b"amount\n25\n")["ref"]
@@ -915,8 +938,8 @@ def test_redaction_of_optional_or_required_table_updates_cold_coverage(app, requ
     assert request_answer(app, session, run["request_id"])["delivery"] == "full"
     runtime.revoke_source(app, session, b)
     cold = request_answer(create_app(app.store.root, app.config_dir), session, run["request_id"])
-    assert cold["redacted"] and "B 表" not in cold["body"] and len(cold["products"]) == 1
-    assert cold["delivery"] == ("partial" if required else "full")
+    assert not cold["redacted"] and "B 表" in cold["body"] and len(cold["products"]) == 2
+    assert cold["delivery"] == "full"
 
 
 @pytest.mark.parametrize("approve", [False, True])
@@ -950,12 +973,12 @@ def test_one_audit_resolves_chart_coverage_without_parsing_the_user_language(app
         basis = review(body)
         assert basis["question"] == question
         assert [item["kind"] for item in basis["evidence"]] == ["table", "chart"]
-        assert basis["evidence"][1]["cited"] is False
+        assert basis["evidence"][1]["cited"] is attach
         return (verdict("b1", action="limit", text="Tabela [E1] e gráfico [E2].") if attach
                 else verdict("b1", action="limit", text="Tabela [E1].", missing=["O gráfico de linhas está ausente."]))
 
     app.transport.steps[:] = [compute("both", source["ref"], code),
-                              lambda _: final(handoff("Tabela. [[p1]] Gráfico no anexo.",
+                              lambda _: final(handoff(("Tabela [[p1]] e gráfico [[p2]]." if attach else "Tabela [[p1]].") + " Gráfico no anexo.",
                                                       {"kind": "table", "block": "b1", "ref": "p1"},
                                                       {"kind": "chart", "block": "b1", "ref": "p2", "chart_kind": "line"})),
                               judged]
@@ -1002,9 +1025,7 @@ def test_primary_loop_repairs_handoff_once_before_review(app, shape):
         assert "tools" not in packet
         assert any(message["content"] == draft for message in packet["messages"] if message["role"] == "assistant")
         feedback = packet["messages"][-1]["content"]
-        expected_feedback = {"missing": "尚缺末行交接", "malformed": "文字项只填 block",
-                             "ambiguous_reference": "p2 实际出现在 b2、b3",
-                             "compact_ambiguous_reference": "b2、b3 多处引用 p2"}
+        expected_feedback = {"missing": "尚缺末行交接", "malformed": "文字项无需 ref"}
         assert expected_feedback[shape] in feedback
         if shape == "missing":
             return final(handoff("", table, chart))
@@ -1017,7 +1038,7 @@ def test_primary_loop_repairs_handoff_once_before_review(app, shape):
             assert "block" not in submitted["items"][0]
         if shape != "missing":
             assert all(draft not in message["content"] for message in packet["messages"])
-        return verdict("b1", "b2", "b3") if shape == "repeated_table" else verdict("b1", "b2")
+        return verdict("b1", "b2", "b3") if repeated else verdict("b1", "b2")
 
     def author(_):
         if shape in ("long_ref", "long_image_alias"):
@@ -1025,14 +1046,15 @@ def test_primary_loop_repairs_handoff_once_before_review(app, shape):
             return final(draft.replace('"ref": "p2"', f'"ref": "{registered["ref"]}"'))
         return final(draft)
 
-    needs_repair = shape in ("ambiguous_reference", "compact_ambiguous_reference", "malformed", "missing")
+    repeated = shape in ("ambiguous_reference", "compact_ambiguous_reference", "repeated_table")
+    needs_repair = shape in ("malformed", "missing")
     app.transport.steps[:] = [compute("both", source["ref"], code), author,
                               *([fix] if needs_repair else []), judged]
     run = runtime.submit_request(app, session, "Entregue una tabla y una gráfica en español.")
     answer = request_answer(app, session, run["request_id"])
     assert (run["calls"], run["executions"], answer["review"]["state"], answer["delivery"]) == (
         3 + needs_repair, 1, "passed", "full")
-    assert answer["body"] == body
+    assert answer["body"] == (body + "\n\nVéase también [[p2]]." if repeated and shape != "repeated_table" else body)
     assert answer["items"][1]["block"] == "b2"
     if shape in ("image_alias", "long_ref", "long_image_alias"):
         chart_ref = next(view["ref"] for view in answer["product_views"] if view["kind"] == "chart")
@@ -1049,7 +1071,7 @@ def test_image_alias_alignment_uses_only_one_exact_declared_chart_marker():
     assert aligned["body"] == body.replace("![正式图注](p2)", "正式图注 [[p2]]")
     repeated = f"{body}\n\n![另一处图注](p2)"
     aligned, _ = align_handoff(parse_candidate(handoff(repeated, *items)))
-    assert aligned["body"] == repeated
+    assert aligned["body"] == body.replace("![正式图注](p2)", "正式图注 [[p2]]") + "\n\n另一处图注 [[p2]]"
 
 
 def test_terminal_handoff_after_prose_is_parsed_before_the_only_review(app):
@@ -1112,7 +1134,7 @@ def test_precise_historical_result_and_new_short_id_do_not_collide(app):
     a = upload(app, session, "a.csv", b"amount\n15\n")
     b = upload(app, session, "b.csv", b"amount\n15\n")
     app.transport.steps[:] = [compute("a", a["ref"], "emit_table('a',data('t'))"),
-                              lambda _: final("A [[p1]]。<!--claims:new-->"), lambda _: verdict("b1")]
+                              lambda _: final(handoff("A [[p1]]。", dict(kind="table", ref="p1"))), lambda _: verdict("b1")]
     old = runtime.submit_request(app, session, "Prepare A")
     [a_ref] = request_answer(app, session, old["request_id"])["products"]
 
@@ -1127,14 +1149,14 @@ def test_precise_historical_result_and_new_short_id_do_not_collide(app):
 
     app.transport.steps[:] = [lambda _: tool("old", "inspect", kind="answer", ref=f"answer:{old['answer_id']}"),
                               compute("b", b["ref"], "emit_table('b',data('t'))"),
-                              lambda _: final(f"A [{a_ref}] 与 B [[p1]]。<!--claims:new-->"), judged]
+                              lambda _: final(handoff(f"A [{a_ref}] 与 B [[p1]]。", dict(kind="table", ref=a_ref), dict(kind="table", ref="p1"))), judged]
     run = runtime.submit_request(app, session, "Keep the saved A and add B")
     answer = request_answer(app, session, run["request_id"])
     [b_ref] = [x["ref"] for x in last_packet(app.transport.sent, "b")["results"] if x["kind"] == "table"]
     assert set(answer["products"]) == {a_ref, b_ref}
     runtime.revoke_source(app, session, a["ref"])
     cold = request_answer(app, session, run["request_id"])
-    assert cold["products"] == [b_ref] and "与 B" not in cold["body"]
+    assert cold["products"] == answer["products"] and cold["body"] == answer["body"]
 
 
 @pytest.mark.parametrize("revoke_at_commit", [False, True])
@@ -1263,7 +1285,7 @@ def test_denominator_loss_narrows_ratio_and_keeps_independent_value(app, legacy)
     [base, ratio, independent] = [row for row in last_packet(app.transport.sent, "ratio")["results"] if row["kind"] == "value"]
     assert read_result(app.store, ratio["ref"])["parents"] == [base["ref"]]
     if legacy:
-        with sqlite3.connect(app.store.root / "kratos.db") as db:
+        with closing(sqlite3.connect(app.store.root / "kratos.db")) as db, db:
             db.execute("UPDATE results SET parents = '[]' WHERE result_id = ?", (ratio["ref"],))
     sha = read_result(app.store, base["ref"])["artifact_sha"]
     (app.store.root / "artifacts" / sha[:2] / sha).write_bytes(b"bad fixture")

@@ -13,11 +13,11 @@ import sqlite3
 from dataclasses import replace
 
 import pytest
-from conftest import ORDERS, final, last_packet, tool, verdict
+from conftest import ORDERS, final, handoff, last_packet, tool, verdict, rows, upload_two
 from data_kratos.analysis.api import catalog, modes
 from data_kratos.app import create_app
 from data_kratos.context.api import system_prompt
-from data_kratos.contracts.errors import Conflict, Denied, Invalid
+from data_kratos.contracts.errors import Conflict, Denied, Invalid, Unavailable
 from data_kratos.evidence.read_api import WITHHELD, execution_receipt, read_members, read_ref
 from data_kratos.llm._replay import ScriptedTransport
 from data_kratos.llm.api import count_input
@@ -32,8 +32,6 @@ from data_kratos.storage.api import (list_model_calls, read_card, read_events, r
 
 V1 = b"order_id,order_date,amount\n1,2026-01-05,10\n2,2026-01-06,20\n"
 V2 = V1 + b"3,2026-01-07,30\n"
-A = b"order_id,order_date,amount\n1,2026-01-05,987654321\n2,2026-01-06,123456789\n"  # 两笔
-B = b"order_id,order_date,amount\n1,2026-01-05,5\n2,2026-01-06,10\n3,2026-01-07,15\n4,2026-01-08,20\n5,2026-01-09,25\n"  # 五笔
 TITLE_A, TITLE_B = "A 专线订单明细（内部）", "B 订单明细"
 COUNT = ("orders = data('orders')\nemit_table('orders', orders, title='订单明细')\n"
          "emit_value('count', len(orders), unit='笔', label='订单笔数', scope='全部行')\n")
@@ -63,11 +61,6 @@ def purposes(app, session_id, request_id=None):
     return [call["purpose"] for call in list_model_calls(app.store, session_id, request_id=request_id)]
 
 
-def rows(app, sql, params=()):
-    with sqlite3.connect(app.store.root / "kratos.db") as conn:
-        return conn.execute(sql, params).fetchall()
-
-
 def csv_rows(data: bytes):
     """下载文件解析成的文本行：与登记表逐值对应（空值写作空串，其余按原样转成文本）。"""
     return [[("" if value is None else str(value)) for value in row]
@@ -76,13 +69,6 @@ def csv_rows(data: bytes):
 
 def as_text(rows_of_values):
     return [[("" if value is None else str(value)) for value in row] for row in rows_of_values]
-
-
-def upload_two(app):
-    session = open_session(app)
-    upload_source(app, session, "a.csv", A)
-    upload_source(app, session, "b.csv", B)
-    return session
 
 
 def source_id(app, session, name, version=1):
@@ -102,14 +88,15 @@ def analyse_two(app):
     """来源 A、B 各自执行：自己的表、图、派生值与标题。终稿各引各的表头；数据行另起一块、不带引用（真实模型的常见写法）。"""
     app.transport.steps[:] = [run_python("c1", "a", "source:a:v1", group("a", TITLE_A)),
                               run_python("c2", "b", "source:b:v1", group("b", TITLE_B)),
-                              lambda body: final(f"A 共 2 笔订单，明细见表。[[p1]]\n\n{A_ROWS}\n\n"
-                                                 f"B 共 5 笔订单，明细见表。[[p4]]\n\n{B_ROWS}\n<!--claims:new-->"),
+                              lambda body: final(handoff(f"A 共 2 笔订单，明细见表。[[p1]]\n\n{A_ROWS}\n\n"
+                                                 f"B 共 5 笔订单，明细见表。[[p4]]\n\n{B_ROWS}",
+                                                 dict(kind="table", ref="p1"), dict(kind="table", ref="p4"))),
                               lambda body: verdict("b1", "b2", "b3", "b4")]
 
 
 def analyse_orders():
     return [run_python("c1", "orders", "source:orders:v1", COUNT),
-            lambda body: final("共 6 笔订单，明细见表。[[p1]] [[p2]]\n<!--claims:new-->"), lambda body: verdict("b1")]
+            lambda body: final(handoff("共 6 笔订单，明细见表。[[p1]] [[p2]]", dict(kind="table", ref="p1"), dict(kind="value", ref="p2"))), lambda body: verdict("b1")]
 
 
 def freeze(case, app, sessions, **facts):
@@ -139,10 +126,11 @@ def freeze(case, app, sessions, **facts):
 
 
 def test_mb01_version_switch_keeps_the_old_answer_and_the_old_card_does_not_resume(app, monkeypatch):
+    app.budget = Budget(timeout_s=300.0)
     session = open_session(app)
     upload_source(app, session, "orders.csv", V1)
     app.transport.steps[:] = [run_python("c1", "orders", "source:orders:v1", COUNT),
-                              lambda body: final("v1 共 2 笔订单，明细见表。[[p1]] [[p2]]\n<!--claims:new-->"),
+                              lambda body: final(handoff("v1 共 2 笔订单，明细见表。[[p1]] [[p2]]", dict(kind="table", ref="p1"), dict(kind="value", ref="p2"))),
                               lambda body: verdict("b1")]
     submit_request(app, session, "这份订单一共几笔？", request_id="req_answered")
     old = request_answer(app, session, "req_answered")
@@ -173,7 +161,7 @@ def test_mb01_version_switch_keeps_the_old_answer_and_the_old_card_does_not_resu
     monkeypatch.setattr(runtime, "time", lambda: 2_000_000_000.0)
     frozen = read_card(app.store, card_id)["frozen"]
     app.transport.steps[:] = [run_python("d1", "orders", "source:orders:v2", COUNT),
-                              lambda body: final("按当前版本共 3 笔订单，明细见表。[[p1]]\n<!--claims:new-->"),
+                              lambda body: final(handoff("按当前版本共 3 笔订单，明细见表。[[p1]]", dict(kind="table", ref="p1"))),
                               lambda body: verdict("b1")]
     done = answer_confirmation(app, session, card_id, PICK, adopt_current=True)
     assert (done["state"], done["number"], done["request_id"]) == ("committed", 2, "req_suspended")
@@ -225,7 +213,7 @@ def test_mb02_revoking_a_before_commit_narrows_on_the_same_review(app):
           delivered=view["products"])
 
 
-def test_mb02_revoking_a_after_commit_redacts_every_read_surface(app):
+def test_mb02_revoking_a_after_commit_keeps_delivery_but_blocks_tools(app):
     session = upload_two(app)
     analyse_two(app)
     done = submit_request(app, session, TWO_SOURCES_QUESTION, request_id="req_redact")
@@ -238,19 +226,22 @@ def test_mb02_revoking_a_after_commit_redacts_every_read_surface(app):
 
     revoke_source(app, session, "source:a:v1")
     after = request_answer(app, session, "req_redact")
-    assert (after["answer_id"], after["redacted"], after["delivery"]) == (before["answer_id"], True, "partial")
-    assert (after["blocks"], after["products"]) == ([], [b_table]), "引用只保独立登记表的身份"
-    assert A_ROWS not in json.dumps(after, ensure_ascii=False), "写在正文里的 A 数据行不披露"
+    assert all(after[key] == before[key] for key in ("answer_id", "delivery", "blocks", "products", "body"))
+    assert not after["redacted"] and A_ROWS in after["body"]
     assert request_answer(app, session, "req_redact") == after, "刷新读回同一投影"
     assert rows(app, "SELECT * FROM answers WHERE answer_id = ?", [done["answer_id"]]) == stored, "原始记录未改写"
 
-    for ref, fmt in ((a_table, "csv"), (a_chart, "html")):  # 旧下载链接
-        with pytest.raises(Denied) as caught:
-            result_file(app, session, ref, fmt)
-        assert caught.value.reason == "revoked"
+    assert b"987654321" in result_file(app, session, a_table, "csv")["data"]
+    with pytest.raises(Denied):
+        result_file(app, session, a_chart, "html")
     assert csv_rows(result_file(app, session, b_table, "csv")["data"])[1:] == [
         [str(index), f"2026-01-0{4 + index}", str(5 * index)] for index in range(1, 6)], "B 仍可访问"
-    assert TITLE_B in result_file(app, session, b_chart, "html")["data"].decode("utf-8")
+    # B 的图有登记，但这轮只交付了表。原件仍可核对，两种下载地址均不能补挂这张图。
+    chart = read_ref(app.store, session, b_chart)
+    assert chart["status"] == "available" and chart["meta"]["title"] == TITLE_B + "图"
+    for answer_id in (done["answer_id"], None):
+        with pytest.raises(Unavailable):
+            result_file(app, session, b_chart, "html", answer_id)
     assert read_ref(app.store, session, a_table, load=False)["status"] == "revoked", "证据读面"
     with pytest.raises(Denied):
         execution_receipt(app.store, session, a_execution)
@@ -267,8 +258,8 @@ def test_mb02_revoking_a_after_commit_redacts_every_read_surface(app):
     follow = submit_request(app, session, "再看一下")
     messages = seen[0]["messages"]
     text = json.dumps(messages, ensure_ascii=False)
-    for leak in ("A 共 2 笔", "B 共 5 笔", TITLE_A, "a_orders", "a_chart", "a_count", A_ROWS, "987654321", "123456789", B_ROWS):
-        assert leak not in text, f"后续模型视图不披露 A 的内容或标题：{leak}"
+    assert A_ROWS in text and B_ROWS in text
+    assert TITLE_A not in text and "a_chart" not in text
     for kept in (TITLE_B, "b_orders"):
         assert kept in text, f"独立内容原样保留：{kept}"
     a_call = next(m for m in messages if m.get("tool_calls") and m["tool_calls"][0]["id"] == "c1")
@@ -364,8 +355,9 @@ def test_a_revoked_source_hides_its_confirmation_text_in_later_views(app):
     follow = submit_request(app, session, "刚才确认的口径是什么？")
     assert follow["state"] == "committed"
     text = json.dumps(seen[0]["messages"], ensure_ascii=False)
-    for leak in ("净额要扣哪些成本", "仅扣券成本", "85 元", "100 元", "净额为 85"):
-        assert leak not in text, f"后续模型视图不披露已撤权来源的确认文本与答复：{leak}"
+    assert "净额为 85 元" in text
+    for leak in ("净额要扣哪些成本", "仅扣券成本", "100 元"):
+        assert leak not in text, f"后续模型视图不披露已撤权来源的确认卡原文：{leak}"
     assert "的提问与答复所涉来源已撤销读取，未提供。" in text
     stored = json.dumps([row["message"] for row in read_history(app.store, session)], ensure_ascii=False)
     assert "净额要扣哪些成本" in stored and "净额为 85" in stored, "持久记录原样保存"
@@ -376,11 +368,11 @@ def test_capacity_and_recorded_count_cover_the_request_actually_sent(app):
     config = app.config()
     session = open_session(app)
     upload_source(app, session, "orders.csv", ORDERS.read_bytes())
-    app.budget = Budget(max_calls=4)  # 第一次计算后剩余 3 次，下一次派发带收尾提示
+    app.budget = Budget(max_calls=5, warn_calls=4)  # 第一次计算后剩余 4 次，下一次派发带收尾提示
     app.transport.steps[:] = analyse_orders()
     result = submit_request(app, session, ORDERS_QUESTION)
     assert (result["state"], result["calls"]) == ("committed", 3)
-    assert app.transport.sent[1]["body"]["messages"][-1]["content"].startswith("[系统提示] 剩余模型调用 3 次"), "确有带收尾提示的派发"
+    assert app.transport.sent[1]["body"]["messages"][-1]["content"].startswith("[系统提示] 剩余模型调用 4 次"), "确有带收尾提示的派发"
     for index, call in enumerate(list_model_calls(app.store, session)):
         body = app.transport.sent[index]["body"]
         assert call["capacity"]["input_tokens"] == count_input(
@@ -396,7 +388,7 @@ def test_capacity_and_recorded_count_cover_the_request_actually_sent(app):
     app.config = lambda: replace(config, profile=replace(config.profile, context_tokens=window))
     other = open_session(app)
     upload_source(app, other, "orders.csv", ORDERS.read_bytes())
-    app.budget = Budget(max_calls=4)
+    app.budget = Budget(max_calls=5, warn_calls=4)
     app.transport.steps[:] = analyse_orders()
     sent = len(app.transport.sent)
     stopped = submit_request(app, other, ORDERS_QUESTION)

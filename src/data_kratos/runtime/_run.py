@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from math import inf
 from time import sleep, time
 
 from data_kratos.contracts.clock import now
+from data_kratos.contracts.errors import Denied
 from data_kratos.contracts.ids import new_id
 from data_kratos.llm.api import Unconfigured, describe, restore
 from data_kratos.storage.api import (claim_queued_run, open_attempt, read_attempt, read_attempt_state, read_request,
@@ -19,10 +22,10 @@ __all__ = ["Budget", "start", "pinned_config", "wake", "summary", "latest", "is_
 
 @dataclass(frozen=True)
 class Budget:
-    """整轮硬上限与收尾预留。当前数值是明确记录的联调配置：先验证机制，正式数值待实测确定。"""
+    """模型调用预算及收尾预留。只有显式设置 timeout_s 的请求有整轮硬截止。"""
 
     max_calls: int = 12
-    timeout_s: float = 300.0
+    timeout_s: float | None = None
     reserve_calls: int = 2
     warn_calls: int = 3
     reserve_time_s: float = 60.0
@@ -77,12 +80,16 @@ def successor(app, card: dict, reply: dict) -> dict:
     attempt = _new_attempt(app, card["session_id"], request, previous)
     attempt["facts"]["resume"] = {"card_id": card["card_id"], "questions": card["questions"],
                                   "reply": reply, "kind": "superseded"}
+    if card["card_id"] in (previous["facts"].get("total_cards") or {}):
+        attempt["facts"]["resume"]["previous_total_sources"] = [item["ref"] for item in card["bindings"]]
+        attempt["facts"]["resume"]["previous_total"] = previous["facts"]["total_cards"][card["card_id"]]
     attempt["facts"]["resume_pending"] = True
     return attempt
 
 
 def _new_attempt(app, session_id: str, request: dict, previous: dict | None = None) -> dict:
     descriptor = (previous["facts"].get("config") if previous else None) or describe(app.config())
+    prefix_enabled = previous["facts"].get("history_prefix_enabled", app.history_prefix) if previous else app.history_prefix
     return {
         "attempt_id": new_id("attempt"), "session_id": session_id, "request_id": request["request_id"],
         "number": previous["number"] + 1 if previous else 1, "state": "queued", "question": request["question"],
@@ -90,7 +97,7 @@ def _new_attempt(app, session_id: str, request: dict, previous: dict | None = No
         "credential_version": descriptor["credential_version"],
         "budget": previous["budget"] if previous else app.budget.as_dict(),
         "facts": {"calls": 0, "executions": 0, "data_seen": False, "candidate": None, "dispatches": [],
-                  "browsed_results": [], "carried": {}, "config": descriptor},
+                  "browsed_results": [], "carried": {}, "config": descriptor, "history_prefix_enabled": prefix_enabled},
         "stop_reason": None, "created_at": now(), "finished_at": None}
 
 
@@ -120,7 +127,13 @@ def _drain(app, session_id: str, key: tuple, signal: threading.Event, resume_clo
             settle_interrupted_runs(app.store, session_id)
             while True:
                 signal.clear()
-                attempt = claim_queued_run(app.store, session_id, resume_clock)
+                try:
+                    attempt = claim_queued_run(app.store, session_id, resume_clock)
+                except Denied as error:
+                    # The last request may have settled immediately before relocation.
+                    if error.reason == "data_root_moved":
+                        return
+                    raise
                 if attempt is None:
                     with _LOCKS_GUARD:
                         if not signal.is_set():
@@ -157,6 +170,8 @@ def readback(app, attempt: dict) -> dict:
             event = _INFLIGHT.get(attempt["attempt_id"])
             worker = _WORKERS.get(key)
         current = summary(app, attempt["request_id"])
+        if current["state"] == "unknown":
+            return {**current, "attempt_id": attempt["attempt_id"]}
         if worker is None or (event is None and current["state"] not in ("queued", "running", "drafted", "committing")):
             return current
         if event is not None:
@@ -165,22 +180,39 @@ def readback(app, attempt: dict) -> dict:
             sleep(0.05)
 
 
+def deadline(attempt: dict) -> float:
+    """比较时无截止等同于正无穷。持久化的预算、卡片与模型输入只使用有限值或 null。"""
+    value = attempt["facts"].get("deadline_epoch")
+    return inf if value is None else value
+
+
 def exhausted(attempt: dict, left: int, remaining: float) -> tuple[str, str] | None:
     """整轮余量：模型调用或运行时间已用尽时给出 (原因, 说明)，否则为 None。"""
     if left <= 0 or remaining <= 0:
-        return "budget_exhausted", f"模型调用剩余 {left} 次，运行时间剩余 {remaining:.0f} 秒"
+        detail = f"模型调用剩余 {left} 次"
+        if remaining != inf:
+            detail += f"，运行时间剩余 {remaining:.0f} 秒"
+        return "budget_exhausted", detail
     return None
 
 
+def unconfirmed(request_id: str) -> dict:
+    return {"request_id": request_id, "attempt_id": None, "state": "unknown", "stop_reason": "commit_unconfirmed",
+            "detail": "运行结果暂时无法查询，请按原请求核对。", "answer_id": None, "delivery": None}
+
+
 def summary(app, request_id: str, *, request: dict | None = None) -> dict:
-    """请求的当前尝试与状态；重送或冷读都从这里取回同一身份。``asked_at`` 是请求提出的时刻。"""
-    attempts = request_attempts(app.store, request_id)
+    """仅读回。查询中断不能让后台重复结算或重发终止事件。"""
+    try:
+        attempts = request_attempts(app.store, request_id)
+        if attempts and request is None:
+            request = read_request(app.store, request_id)
+    except sqlite3.Error:
+        return unconfirmed(request_id)
     if not attempts:
         return {"request_id": request_id, "attempt_id": None, "state": "recorded"}
     attempt = attempts[-1]
     facts = attempt["facts"]
-    if request is None:
-        request = read_request(app.store, request_id)
     return {"request_id": request_id, "attempt_id": attempt["attempt_id"], "state": attempt["state"],
             "stop_reason": attempt["stop_reason"], "number": attempt["number"],
             "asked_at": request["created_at"] if request else None,

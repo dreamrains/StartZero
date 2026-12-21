@@ -178,8 +178,18 @@ def test_cleanup_requires_original_projects_and_allows_later_project_activity(ap
         "command_id": "move-session", "project_id": added["project_id"], "expected_project_id": occupied["project_id"],
     }))[0] == 200
     assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"]["path"] == str(origin)
+    # Explicit removal must preserve the immutable creation record, unlike the missing row above.
+    assert web.handle("POST", f"/api/sessions/{session}/project", {}, encode({
+        "command_id": "before-remove", "project_id": occupied["project_id"], "expected_project_id": added["project_id"],
+    }))[0] == 200
+    remove = f"/api/projects/{occupied['project_id']}/remove"
+    assert web.handle("POST", remove, {}, encode({"command_id": "remove-old"}))[1]["unassigned"] == 1
+    assert web.handle("GET", "/api/data-location", {}, b"")[1]["old_copy"]["path"] == str(origin)
+    assert web.handle("POST", f"/api/sessions/{session}/project", {}, encode({
+        "command_id": "after-remove", "project_id": added["project_id"], "expected_project_id": None,
+    }))[0] == 200
     assert web.handle("POST", cleanup, {}, payload)[1]["cleaned"] and not origin.exists()
-    assert {item["name"] for item in web.handle("GET", "/api/projects", {}, b"")[1]} == {empty["name"], occupied["name"], added["name"]}
+    assert {item["name"] for item in web.handle("GET", "/api/projects", {}, b"")[1]} == {empty["name"], added["name"]}
     [current] = web.handle("GET", "/api/sessions", {}, b"")[1]
     assert (current["session_id"], current["project_id"]) == (session, added["project_id"])
 

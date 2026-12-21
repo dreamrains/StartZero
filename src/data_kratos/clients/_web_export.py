@@ -1,6 +1,5 @@
 """Serve the packaged Next.js export through the same loopback origin as the API."""
 
-from functools import cache
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -11,15 +10,17 @@ _TYPES = {
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".ttf": "font/ttf",
     ".txt": "text/plain; charset=utf-8",
 }
 
 
 def resource_path(path: str) -> bool:
-    return path.startswith("/_next/static/") or path in ("/icons.svg", "/lucide-LICENSE.txt")
+    return path.startswith("/_next/static/") or path in ("/icons.svg", "/lucide-LICENSE.txt", "/katex-LICENSE.txt")
 
 
-@cache
 def _manifest() -> dict[str, str]:
     try:
         return json.loads((_ROOT / "manifest.json").read_bytes())

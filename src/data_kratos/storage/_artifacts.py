@@ -8,10 +8,12 @@ from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Lock
 
 from data_kratos.contracts.errors import Corrupt, Invalid, Missing
 
-TEXT_CACHE_BYTES = 8 * 1024 * 1024
+CACHE_BYTES = 8 * 1024 * 1024
+_READ_LOCKS = [Lock() for _ in range(16)]
 
 
 def _path(root: Path, digest: str) -> Path:
@@ -39,7 +41,9 @@ def put(root: Path, data: bytes) -> str:
     return digest
 
 
-def get(root: Path, digest: str) -> bytes:
+def get(root: Path, digest: str, *, reuse=False) -> bytes:
+    if reuse:
+        return _unchanged(root, digest, _verified, _cached_source)
     return _verified(_target(root, digest), digest)
 
 
@@ -69,10 +73,23 @@ def _verified(target: Path, digest: str) -> bytes:
 
 def get_text(root: Path, digest: str) -> tuple[str, int]:
     """分页复用同一文件状态下已校验的 UTF-8 文本。原件变化时重新读取和核摘要。"""
+    return _unchanged(root, digest, _decode, _cached_text)
+
+
+@lru_cache(maxsize=4)
+def _cached_source(target: Path, digest: str, stamp: tuple[int, ...]) -> bytes:
+    return _verified(target, digest)
+
+
+def _unchanged(root, digest, read, cached):
     target = _target(root, digest)
     try:
         stamp = _stamp(target)
-        value = _decode(target, digest) if stamp[0] > TEXT_CACHE_BYTES else _cached_text(target, digest, stamp)
+        if stamp[0] > CACHE_BYTES:
+            value = read(target, digest)
+        else:
+            with _READ_LOCKS[hash(target) % len(_READ_LOCKS)]:
+                value = cached(target, digest, stamp)
         if target != _target(root, digest) or stamp != _stamp(target):
             raise Corrupt(f"原件在读取期间发生变化：{digest[:12]}")
         return value

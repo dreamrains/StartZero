@@ -15,7 +15,8 @@ from data_kratos.storage.api import (get_artifact, list_model_calls, read_answer
 
 def _usage(store, record, view):
     owner, request = record["session_id"], record["request_id"]
-    if view["redacted"] or view["delivery"] != record["delivery"] or AUDIT_BASIS_LOST in view["notes"]:
+    if (view["redacted"] or view["delivery"] != record["delivery"] or AUDIT_BASIS_LOST in view["notes"]
+            or any(row.get("status") in ("revoked", "deleted") for row in view["sources"])):
         return {"scope": "request", "status": "restricted", "calls": [], "tokens": {}}
     calls = []
     for call in list_model_calls(store, owner, request):
@@ -163,6 +164,10 @@ def _execution(store, execution, manifest, entries, check_shas):
 
 
 def _files(store, session_id, record, answer, visible, chosen, include, manifest, entries):
+    # A missing reproduction input is already listed at result level. It does
+    # not make the originally delivered formats into unfulfilled requests.
+    reproduced = {row["ref"] for row in manifest["results"]}
+    chosen = [ref for ref in chosen if ref in reproduced]
     allowed = {(ref, file["format"]): file for ref in chosen if ref in visible for file in visible[ref]["files"]}
     attempt = read_attempt(store, record["attempt_id"])
     facts = (attempt or {}).get("facts", {})

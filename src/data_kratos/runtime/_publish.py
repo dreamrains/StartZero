@@ -14,7 +14,7 @@ from data_kratos.contracts.errors import Conflict, KratosError
 from data_kratos.contracts.ids import new_id
 from data_kratos.evidence.read_api import audit_basis, audit_sources, file_page_available
 from data_kratos.llm.api import ModelRequest, ResolvedConfig, assess_capacity
-from data_kratos.publication.api import (NO_REVIEW, apply_verdict, compose, direct_delivery, has_review_subjects, parse_verdict,
+from data_kratos.publication.api import (NO_REVIEW, apply_verdict, compact_review, compose, direct_delivery, has_review_subjects, parse_verdict,
                                         prepare_candidate, product_only, resolve_delivery, review_messages, withhold_author)
 from data_kratos.read.api import file_page
 from data_kratos.runtime import _dispatch, _loop, _run
@@ -25,9 +25,9 @@ REVIEW_UNAVAILABLE = "计算已完成，分析审核未完成。以下为本次�
 DRAFT_EMPTY = "模型未给出答复正文。以下为本次实际执行并登记的计算结果。"
 FILE_REVIEW_UNAVAILABLE = "文件审核未完成，无法确认文件与本次请求相符，未提供下载。"
 LATE_REVIEW = "审核回报在整轮运行时间用尽后到达，只归原尝试的内部记录，不进入提交"
-FACT_KEYS = ("calls", "executions", "exports", "data_seen", "dispatches", "candidate", "review", "computing",
+FACT_KEYS = ("independent", "calls", "executions", "exports", "data_seen", "dispatches", "candidate", "review", "computing",
              "last_execution", "deadline_epoch", "browsed_results", "browsed_answers", "reused", "carried",
-             "config", "descriptions", "late_results", "file_pages", "revisions", "resume")
+             "config", "history_prefix_enabled", "descriptions", "late_results", "file_pages", "revisions", "resume", "total_cards", "source_limits")
 
 
 def _not_dispatched(reason: str, **details) -> dict:
@@ -52,7 +52,7 @@ def publish(app, attempt: dict, config: ResolvedConfig) -> dict:
     attempt_id = attempt["attempt_id"]
     store = app.store
     prepared, facts = _prepare(app, attempt), attempt["facts"]
-    if not prepared["blocks"] and not prepared["file_only"]:
+    if not prepared["blocks"] and not prepared["file_only"] and not prepared["standalone"]:
         if not prepared["needs_audit"] and prepared["items"]:
             facts["review"] = NO_REVIEW
             return _commit(app, attempt, prepared, compose(store, direct_delivery(prepared), prepared, "complete", NO_REVIEW))
@@ -75,8 +75,11 @@ def publish(app, attempt: dict, config: ResolvedConfig) -> dict:
         return _commit(app, attempt, prepared,
                        compose(store, direct_delivery(prepared), prepared, "complete", review))
     delivery = None if verdict is None else apply_verdict(prepared, verdict)
+    if delivery and delivery.get("missing_rulings"):
+        review = {**review, "state": "partial", "missing_rulings": delivery["missing_rulings"]}
     if delivery is None and verdict is not None:
-        review = {**review, "state": "unavailable", "reason": "裁决没有覆盖全部候选块"}
+        review = {**review, "state": "unavailable", "reason": "裁决没有覆盖全部候选块",
+                  "missing_rulings": prepared.get("missing_rulings", [])}
     facts["review"] = review
     _save(app, attempt)
     if review.get("hard_stop"):  # 余量在派发前用尽，或裁决在截止后才到：按原尝试记账后走停止出口
@@ -93,17 +96,32 @@ def publish(app, attempt: dict, config: ResolvedConfig) -> dict:
                    compose(store, delivery, prepared, "complete", {**review, "withheld": delivery["withheld"]}))
 
 
-def stopped(app, attempt: dict, reason: str | None) -> bool:
+def stopped(app, attempt: dict, reason: str | None, scope: dict | None) -> dict | None:
     """硬停后的有限交付：只用停止前已登记、仍有读权的产物，开放正文留内部。没有适格产物时不提交。"""
-    prepared = _prepare(app, attempt)
+    facts = attempt["facts"]
+    candidate = facts.get("candidate")
+    # Keep the superseded draft internally. Its selections and gap labels no longer apply.
+    current = candidate if scope and candidate and candidate.get("scope") == scope else None
+    prepared = _prepare(app, {**attempt, "facts": {**facts, "candidate": current}})
     if not prepared["deliverable"]:
-        return False
+        return None
     note = f"运行已停止（{reason}）。以下为停止前已登记并可核验的计算结果，分析未完成。"
     if prepared["file_only"]:
         note = f"运行已停止（{reason}）。{FILE_REVIEW_UNAVAILABLE}"
     attempt["facts"].setdefault("review", NO_REVIEW)  # 已有的审核记录（未派发、迟到回报）留在尝试里
-    composed = compose(app.store, product_only(prepared, note), prepared, "stopped", NO_REVIEW)
-    return _commit(app, attempt, prepared, composed, reason)["state"] == "committed"
+    eligible = set()
+    if prepared["items"] is None:
+        eligible = {ref for ref, use in (facts.get("independent") or {}).items()
+                    if scope and all(use.get(k) == v for k, v in scope.items())}
+        # Standalone scalar receipts and single summaries retain their existing eligibility.
+        tables = {v["execution_id"] for v in prepared["products"].values() if v["kind"] == "table"}
+        eligible.update(v["ref"] for v in prepared["products"].values() if v["kind"] == "value"
+                        or v["kind"] == "summary" and v["execution_id"] not in tables)
+    delivery = {**product_only(prepared, note), "eligible": eligible}
+    composed = compose(app.store, delivery, prepared, "stopped", NO_REVIEW)
+    if not composed["products"]:
+        return None
+    return _commit(app, attempt, prepared, composed, reason)
 
 
 def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
@@ -140,11 +158,17 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
         if not has_review_subjects(prepared):
             return None, _not_dispatched("no_eligible_candidate")
         messages = review_messages(store, session_id, prepared, attempt)
+        capacity = assess_capacity(config, messages, None, effort, max_tokens)
+        if capacity["decision"] == "over":
+            # Keep every row and source binding when a more compact JSON encoding fits.
+            compact = compact_review(messages, prepared)
+            if compact is not messages:
+                messages = compact
+                capacity = assess_capacity(config, messages, None, effort, max_tokens)
         candidate = (prepared.get("author_withheld"), messages)
         if candidate == declined_candidate:
             return None, _not_dispatched("review_basis_unavailable")
         basis = audit_basis(messages)
-        capacity = assess_capacity(config, messages, None, effort, max_tokens)
         try:
             if capacity["decision"] != "ok":
                 _dispatch.check(app, attempt, left, time)
@@ -164,18 +188,18 @@ def _review(app, attempt: dict, prepared: dict, config: ResolvedConfig):
         else:
             break
     if call_id is None:
-        if time() >= facts["deadline_epoch"]:
+        if time() >= _run.deadline(attempt):
             return None, _not_dispatched("budget_exhausted", detail="整轮运行时间用尽，审核请求未派发", hard_stop=True)
         return None, _not_dispatched(reply.termination, detail=reply.detail)
     review = {"call_id": call_id, "termination": reply.termination}
-    if time() >= facts["deadline_epoch"]:
+    if time() >= _run.deadline(attempt):
         if reply.termination == "cancelled":
             return None, {**review, "state": "failed", "reason": "budget_exhausted", "hard_stop": True,
                           "detail": "整轮运行时间用尽，已中止在途审核传输"}
         return None, {**review, "state": "late", "reason": "budget_exhausted", "hard_stop": True, "detail": LATE_REVIEW}
     if not reply.ok:
         return None, {**review, "state": "failed", "reason": reply.detail or reply.termination}
-    verdict = parse_verdict(reply.text)
+    verdict = parse_verdict(reply.text, prepared)
     if verdict is None:
         return None, {**review, "state": "unavailable", "reason": "审核回复里没有可解析的完整裁决"}
     return verdict, {**review, "state": "passed", "basis": basis}
@@ -187,8 +211,9 @@ def _commit(app, attempt: dict, prepared: dict, composed: dict, reason: str | No
                                                  attempt["request_id"])
     facts = attempt["facts"]
     answer_id = facts.get("answer_id") or new_id("answer")  # 重核沿用同一身份
-    state = None
-    for _ in range(3):
+    state = committed = None
+    changes = 0
+    while changes < 3:
         if _loop._set_state(app, attempt, "committing") != "applied":
             break
         hook = app.hooks.get("before_commit")
@@ -204,15 +229,40 @@ def _commit(app, attempt: dict, prepared: dict, composed: dict, reason: str | No
             "facts": {**{key: facts.get(key) for key in FACT_KEYS}, "delivery_items": composed["delivery_items"]},
             "history": _history_text(composed, prepared), "created_at": now()}
         try:
-            state = commit_answer(store, answer, "committing")
+            timed = composed["status"] != "stopped" and facts.get("deadline_epoch") is not None
+            if timed:
+                state = commit_answer(store, answer, "committing", lambda: time() >= _run.deadline(attempt))
+                if state == "expired":
+                    reason = "budget_exhausted"
+                    if composed["review"]["state"] not in ("passed", "partial") and composed["status"] != "review_incomplete":
+                        return _loop._close(app, attempt, "stopped", reason)
+                    composed = _reviewed_stop(composed)
+                    if not composed["products"]:
+                        return _loop._close(app, attempt, "stopped", reason,
+                                            "运行已停止，暂无可交付的已审结果。", settle=False)
+                    continue
+            else:
+                state = commit_answer(store, answer, "committing")
         except Conflict:
             state = "exists"  # 同一请求已有另一份正式答复：不覆盖
         except (KratosError, sqlite3.Error) as error:
-            if _persisted(store, request_id) is None:
+            try:
+                committed = read_request_answer(store, request_id)
+            except sqlite3.Error:
+                # This second identity is written in the same transaction as answer + history.
+                try:
+                    current = read_attempt(store, attempt_id)
+                except sqlite3.Error:
+                    # The conditional transition below can only win if no answer was written.
+                    current = None
+                if current and current["state"] == "committed":
+                    committed = current["facts"]
+            if committed is None:
                 return _loop._close(app, attempt, "failed", "commit_failed", f"{type(error).__name__}: {error}")
             state = "exists"  # 写入回执缺失，按请求身份查到持久记录
         if state != "changed":
             break
+        changes += 1
         current = read_attempt(store, attempt_id)
         if current["state"] != "committing":
             return _loop._close(app, current, current["state"], current["stop_reason"], update=False)
@@ -221,10 +271,16 @@ def _commit(app, attempt: dict, prepared: dict, composed: dict, reason: str | No
             return _loop._close(app, attempt, "failed", "commit_precondition_changed", "提交期间授权反复变化")
         current = read_attempt(store, attempt_id)
         return _loop._close(app, current, current["state"], current["stop_reason"], update=False)
-    committed = read_request_answer(store, request_id)
+    committed = committed or (answer if state == "applied" else read_request_answer(store, request_id))
     update_attempt(store, attempt_id, {"stop_reason": reason})
     attempt["state"], attempt["stop_reason"] = "committed", reason
     attempt["facts"] = read_attempt(store, attempt_id)["facts"]
+    return notify_committed(app, attempt, committed)
+
+
+def notify_committed(app, attempt, committed):
+    request_id, attempt_id = attempt["request_id"], attempt["attempt_id"]
+    reason = attempt["stop_reason"]
     _emit(app, attempt, "answer_committed", {"state": "committed", "answer_id": committed["answer_id"],
                                               "request_id": request_id, "attempt_id": attempt_id,
                                               "delivery": committed["delivery"]})
@@ -236,11 +292,23 @@ def _commit(app, attempt: dict, prepared: dict, composed: dict, reason: str | No
     return _run.summary(app, request_id)
 
 
-def _persisted(store, request_id: str):
-    try:
-        return read_request_answer(store, request_id)
-    except sqlite3.Error:
-        return None
+def _reviewed_stop(composed):
+    """Only narrow the resolved decision. Never rebuild from all registered artifacts."""
+    items, missing = [], []
+    for original in composed["delivery_items"]:
+        item = {k: v for k, v in original.items() if k != "block"}
+        if not item.get("ref") and item["state"] == "delivered":
+            item.update(state="missing", missing="运行停止，正文未发布。")
+            if item["required"]:
+                missing.append(f"{item['label']} · {item['missing']}")
+        items.append(item)
+    selected = {i.get("ref") for i in items if i["state"] == "delivered"}
+    products = [r for r in composed["products"] if r in selected or composed["status"] == "review_incomplete"]
+    notes = ["运行已停止（budget_exhausted）。仅保留仍可交付的结果。", *composed["notes"]]
+    notes.extend(dict.fromkeys(missing))
+    complete = composed["delivery"] == "full" and not missing and any(i["required"] for i in items)
+    return {**composed, "status": "stopped", "blocks": [], "notes": notes, "products": products,
+            "delivery": "full" if complete else "partial", "delivery_items": items}
 
 
 def _history_text(composed: dict, prepared: dict) -> str:

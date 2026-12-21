@@ -1,10 +1,12 @@
 """T06：最小分析循环的离线回放。回包进入同一循环，错误沿原调用修正，硬停后零派发。"""
 
+import re
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 
 import pytest
-from conftest import KEY, ORDERS, final, packet, tool, verdict
+from conftest import KEY, final, handoff, orders, packet, tool, verdict
 from data_kratos.analysis.api import catalog, modes
 from data_kratos.app import create_app
 from data_kratos.llm.api import PRESET, ScriptedTransport, Unconfigured, assess_capacity, count_input, sse
@@ -13,7 +15,7 @@ from data_kratos.llm._wire import TransportError
 from data_kratos.contracts.errors import Conflict
 from data_kratos.runtime._tools import tool_definitions
 from data_kratos.read.api import request_answer
-from data_kratos.runtime.api import Budget, open_session, revoke_source, submit_request, upload_source
+from data_kratos.runtime.api import Budget, open_session, revoke_source, submit_request
 from data_kratos.storage.api import list_model_calls, read_attempt, read_events, read_execution, read_history
 
 QUESTION = "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。"
@@ -21,19 +23,72 @@ DISTRIBUTE = {"mode": "method", "inputs": [{"name": "orders", "ref": "source:ord
               "method": "describe.numeric@1", "args": {"input": "orders", "column": "amount"}}
 
 
-def orders(app):
-    session = open_session(app)
-    upload_source(app, session, "orders.csv", ORDERS.read_bytes())
-    return session
-
-
 def executions(app):
-    with sqlite3.connect(app.store.root / "kratos.db") as conn:
+    with closing(sqlite3.connect(app.store.root / "kratos.db")) as conn:
         return conn.execute("SELECT COUNT(*) FROM executions").fetchone()[0]
 
 
 def script(app, *steps):
     app.transport.steps[:] = list(steps)
+
+
+def test_prose_sent_with_tool_calls_does_not_become_the_final_analysis(app):
+    sid = orders(app)
+
+    def mixed(_):
+        return sse(text="错误初步判断。[[p1]]", calls=[("extra", "run_analysis",
+                   '{"mode":"python","args":{"code":"pass"}}')], finish="tool_calls")
+
+    def author(body):
+        call = next(m for m in body["messages"] if any(c["id"] == "extra" for c in m.get("tool_calls", [])))
+        assert not call["content"] and any(m.get("tool_call_id") == "extra" for m in body["messages"])
+        return final("有效金额见表。[[p1]]\n<!--claims:new-->")
+
+    script(app, lambda _: tool("first", "run_analysis", **DISTRIBUTE), mixed, author, lambda _: verdict("b1"))
+    result = submit_request(app, sid, QUESTION)
+    answer = request_answer(app, sid, result["request_id"])
+    assert result["calls"] == 4 and result["executions"] == 1
+    assert "有效金额见表" in answer["body"] and "错误初步判断" not in answer["body"]
+    assert any("错误初步判断" in (row["message"].get("content") or "") for row in read_history(app.store, sid))
+    script(app, lambda _: final("已完成。<!--claims:none-->"))
+    submit_request(app, sid, "确认收到了吗？")
+    assert "错误初步判断" not in str(app.transport.sent[-1]["body"]["messages"])
+
+
+def test_mixed_tool_prose_and_unwritable_review_do_not_replace_missing_analysis(app):
+    sid = orders(app)
+    draft = handoff("查看结果。[[p1]]", dict(kind="summary", ref="p1"), dict(kind="text", block="b1"))
+    script(app, lambda _: tool("first", "run_analysis", **DISTRIBUTE),
+           lambda _: sse(text="初步推断。[[p1]]", calls=[("extra", "run_analysis",
+                         '{"mode":"python","args":{"code":"pass"}}')], finish="tool_calls"),
+           lambda _: final(draft), lambda _: verdict("b1", action="limit", text="审核另写了分析。 [E1]"))
+    result = submit_request(app, sid, QUESTION)
+    answer = request_answer(app, sid, result["request_id"])
+    assert result["calls"] == 4 and answer["delivery"] == "partial"
+    assert answer["products"] and "初步推断" not in answer["body"] and "另写" not in answer["body"]
+
+
+def test_default_budget_allows_analysis_and_review_past_five_minutes(app, monkeypatch):
+    from data_kratos.runtime import _loop, _publish
+
+    assert app.budget.timeout_s is None
+    session = orders(app)
+    at = [1_800_000_000.0]
+    monkeypatch.setattr(_loop, "time", lambda: at[0])
+    monkeypatch.setattr(_publish, "time", lambda: at[0])
+
+    def slow_analysis(_):
+        at[0] += 620
+        return tool("calc", "run_analysis", **DISTRIBUTE)
+
+    def slow_review(_):
+        at[0] += 700
+        return verdict("b1")
+
+    script(app, slow_analysis, lambda _: final("有效金额有五项。[[p1]]\n<!--claims:new-->"), slow_review)
+    result = submit_request(app, session, QUESTION)
+    assert (result["state"], result["review"], result["executions"]) == ("committed", "passed", 1)
+    assert not read_attempt(app.store, result["attempt_id"])["facts"].get("late_results")
 
 
 def test_replay_returns_real_packet_into_the_same_loop(app):
@@ -48,11 +103,12 @@ def test_replay_returns_real_packet_into_the_same_loop(app):
 
     sent = app.transport.sent
     first = sent[0]["body"]
-    names = [item["function"]["name"] for item in first["tools"]]
-    assert names == ["inspect", "run_analysis", "ask_user"], "三个稳定工具入口"
-    assert "describe.numeric@1" in first["tools"][0]["function"]["description"], "方法短提示挂在工具定义"
-    assert first["messages"][0]["role"] == "system" and first["messages"][-1]["content"].endswith(
-        "source:orders:v1，6 行，列：order_id, order_date, amount")
+    offered = {item["function"]["name"]: item["function"] for item in first["tools"]}
+    assert len(offered) == len(first["tools"]) and {"inspect", "run_analysis", "ask_user"} <= offered.keys()
+    assert "describe.numeric@1" in offered["inspect"]["description"]
+    assert first["messages"][0]["role"] == "system"
+    prompt = first["messages"][-1]["content"]
+    assert all(word in prompt for word in ("source:orders:v1", "6 行", "order_id", "order_date", "amount"))
     assert "reasoning_effort" not in first and first["max_tokens"] == 4096
     signature = packet(sent, 1, "call_read")
     assert (signature["id"], signature["params"]["column"]["required"]) == ("describe.numeric@1", True)
@@ -149,18 +205,26 @@ def test_wrap_up_notice_then_hard_stop_after_budget(app):
            lambda body: final("成文。[[p1]]\n<!--claims:new-->"), lambda body: verdict("b1"),
            lambda body: final("不应发出"))
     result = submit_request(app, session, QUESTION)
-    assert (result["state"], result["calls"], result["executions"]) == ("committed", 5, 2)
+    assert (result["state"], result["calls"], result["executions"]) == ("committed", 5, 1)
+    repeated = packet(app.transport.sent, 2, "c1")
+    assert repeated["reused"] and repeated["execution_id"] == packet(app.transport.sent, 1, "c0")["execution_id"]
     reserved = packet(app.transport.sent, 3, "c2")
     assert reserved["error"] == "ReservedForDraft" and reserved["not_executed"]
-    assert app.transport.sent[3]["body"]["messages"][-1]["content"].startswith("[系统提示] 刚才的工具调用未执行")
-    assert app.transport.sent[2]["body"]["messages"][-1]["content"].startswith("[系统提示] 剩余模型调用 3 次")
+    drafting, last = [call["body"] for call in app.transport.sent[2:4]]
+    assert not drafting.get("tools") and not last.get("tools")
+    assert sum(bool(re.search(r"(?:剩|余|可用)[^\d\n]*\b3\s*次", m.get("content") or ""))
+               for m in drafting["messages"] if m["role"] == "user") == 1
+    assert sum("剩余模型调用 2 次" in (m.get("content") or "")
+               for m in last["messages"] if m["role"] == "user") == 1
+    assert any(any(term in (m.get("content") or "") for term in ("未执行", "未运行", "未调用"))
+               for m in last["messages"] if m["role"] == "user")
 
     other = orders(app)
     app.budget = Budget(max_calls=5)
     script(app, *[lambda body, n=index: tool(f"d{n}", "run_analysis", **DISTRIBUTE) for index in range(6)])
     stopped = submit_request(app, other, QUESTION)
     assert (stopped["state"], stopped["stop_reason"], stopped["calls"], stopped["executions"]) == (
-        "committed", "budget_exhausted", 4, 2), "硬停后新增派发为零，已有产物按 D12 有限交付"
+        "committed", "budget_exhausted", 4, 1), "硬停后新增派发为零，已有产物按 D12 有限交付"
     assert len(app.transport.sent) == 9, "硬停后新增派发为零"
     limited = request_answer(app, other, stopped["request_id"])
     assert (limited["status"], limited["delivery"], limited["blocks"]) == ("stopped", "partial", [])

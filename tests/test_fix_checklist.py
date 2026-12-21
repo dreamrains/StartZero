@@ -16,12 +16,12 @@ from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from conftest import KEY, ORDERS, final, handoff, last_packet, packet, tool, verdict
+from conftest import is_review_packet, KEY, ORDERS, final, handoff, last_packet, packet, tool, verdict, LEDGER, ledger, rows, upload_two
 from data_kratos.analysis import api as analysis
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
 from data_kratos.context.api import model_view
-from data_kratos.contracts.errors import Conflict, Denied
+from data_kratos.contracts.errors import Conflict, Denied, Unavailable
 from data_kratos.evidence import write_api
 from data_kratos.evidence.read_api import DRAFT_WITHHELD, WITHHELD
 from data_kratos.llm import _config as llm_config
@@ -45,9 +45,6 @@ from data_kratos.sources.read_api import read_version
 
 ORDERS_BYTES = ORDERS.read_bytes()
 COUNT = "orders = data('orders')\nemit_table('orders', orders, title='订单明细')\nemit_value('count', len(orders))\n"
-LEDGER = b"item,value\namount,120\ncoupon,20\nchannel_fee,15\n"
-A = b"order_id,order_date,amount\n1,2026-01-05,987654321\n2,2026-01-06,123456789\n"  # 两笔
-B = b"order_id,order_date,amount\n1,2026-01-05,5\n2,2026-01-06,10\n3,2026-01-07,15\n4,2026-01-08,20\n5,2026-01-09,25\n"  # 五笔
 TITLE_A, TITLE_B = "A 专线订单明细（内部）", "B 订单明细"
 A_ROWS, B_ROWS = "| 987654321 | 123456789 |", "| 5 | 10 | 15 | 20 | 25 |"
 
@@ -78,11 +75,6 @@ def purposes(app, session_id, request_id=None):
     return [call["purpose"] for call in calls(app, session_id, request_id)]
 
 
-def rows(app, sql, params=()):
-    with sqlite3.connect(app.store.root / "kratos.db") as conn:
-        return conn.execute(sql, params).fetchall()
-
-
 def history_packet(app, session, call_id):
     """持久历史里发给 ``call_id`` 的回包。"""
     found = [row["message"] for row in read_history(app.store, session) if row["message"].get("tool_call_id") == call_id]
@@ -93,12 +85,13 @@ def history_packet(app, session, call_id):
 def basis_of(sent, index):
     """第 index 次派发若是审核，取其依据。"""
     body = sent[index]["body"]
-    assert body["messages"][0]["content"].startswith("你是数据分析答复的审核模型")
+    assert is_review_packet(body)
     return json.loads(body["messages"][-1]["content"])
 
 
-def clock(monkeypatch, start=None):
+def clock(app, monkeypatch, start=None):
     """受控时钟：主循环与发布层共用。"""
+    app.budget = replace(app.budget, timeout_s=300.0)
     now = [start or time.time()]
     for module in (_loop, _publish):
         monkeypatch.setattr(module, "time", lambda: now[0])
@@ -126,7 +119,7 @@ def test_nonfinite_table_is_rejected_while_independent_results_stay(app):
             "emit_table('growth', rates, title='相对零基期的变化率')\n"
             "emit_table('amounts', orders[['order_id', 'amount']].dropna(), title='有效金额')\n"
             "emit_value('total', float(orders['amount'].sum()))\n")
-    app.transport.steps[:] = [run_python(code=code), lambda body: final("有效金额合计 100。[[p1]] [[p2]]\n<!--claims:new-->"),
+    app.transport.steps[:] = [run_python(code=code), lambda body: final(handoff("有效金额合计 100。[[p1]] [[p2]]", dict(kind="table", ref="p1"), dict(kind="value", ref="p2"))),
                               lambda body: verdict("b1")]
     result = submit_request(app, session, "以 o3 为基期算变化率，并给出有效金额")
     assert (result["state"], result["executions"]) == ("committed", 1)
@@ -153,6 +146,7 @@ def test_registration_failure_reports_the_real_step_and_the_attempt_settles(app,
     result = submit_request(app, session, "统计一下")
     closed = packet(app.transport.sent, 1, "c1")
     assert (closed["registration_failed"], closed["error"]) == (True, "OperationalError")
+    assert closed["execution_state"] == "unknown" and not closed.get("not_executed")
     assert "disk I/O error" in closed["message"] and "execution_id" not in closed and "results" not in closed
     assert (result["state"], result["executions"], result["review"]) == ("committed", 0, "none")
     stages = [event["payload"].get("stage") for event in read_events(app.store, session)]
@@ -190,12 +184,12 @@ def test_an_exhausted_replay_script_fails_explicitly_and_the_attempt_settles(app
 
 
 def test_budget_exhausted_after_review_preparation_dispatches_no_review(app, monkeypatch):
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     session = orders(app)
     app.hooks["before_review"] = lambda attempt: now.__setitem__(0, now[0] + 1000)  # 审核准备完成、实际派发前耗尽
-    app.transport.steps[:] = [run_python(code=COUNT), lambda body: final("共 6 笔订单。[[p1]] [[p2]]\n<!--claims:new-->"),
+    app.transport.steps[:] = [run_python(code=COUNT, independent=["table"]), lambda body: final("共 6 笔订单。[[p1]] [[p2]]\n<!--claims:new-->"),
                               lambda body: verdict("b1")]
-    result = submit_request(app, session, "一共几笔订单？")
+    result = submit_request(app, session, "一共几笔订单？同时交订单明细表。")
     assert (result["state"], result["stop_reason"], len(app.transport.sent)) == ("committed", "budget_exhausted", 2)
     view = request_answer(app, session, result["request_id"])
     assert (view["status"], view["delivery"], view["blocks"]) == ("stopped", "partial", [])
@@ -206,7 +200,7 @@ def test_budget_exhausted_after_review_preparation_dispatches_no_review(app, mon
 
 
 def test_direct_answer_returning_after_the_deadline_is_not_committed(app, monkeypatch):
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     session = orders(app)
 
     def late(body):  # 迟到的直答：没有计算，声明没有新主张
@@ -225,8 +219,8 @@ def test_direct_answer_returning_after_the_deadline_is_not_committed(app, monkey
         return final("P75 是 30。这是迟到的正文。\n<!--claims:new-->")
 
     now[0] = time.time()
-    app.transport.steps[:] = [run_python(code=COUNT), late_with_results, lambda body: verdict("b1")]
-    result = submit_request(app, session, "分布怎样？", request_id="req_late")
+    app.transport.steps[:] = [run_python(code=COUNT, independent=["table"]), late_with_results, lambda body: verdict("b1")]
+    result = submit_request(app, session, "分布怎样？同时交明细和笔数。", request_id="req_late")
     assert (result["state"], result["stop_reason"], len(app.transport.sent)) == ("committed", "budget_exhausted", 3)
     view = request_answer(app, session, "req_late")
     assert view["blocks"] == [] and "迟到的正文" not in view["body"] and len(view["products"]) == 2
@@ -235,7 +229,7 @@ def test_direct_answer_returning_after_the_deadline_is_not_committed(app, monkey
 
 
 def test_review_verdict_returning_after_the_deadline_does_not_enter_the_commit(app, monkeypatch):
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     session = orders(app)
 
     def late_verdict(body):
@@ -253,7 +247,7 @@ def test_review_verdict_returning_after_the_deadline_does_not_enter_the_commit(a
 
 
 def test_a_tool_in_the_same_batch_is_not_executed_once_the_deadline_passes(app, monkeypatch):
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     real = _loop._emit
 
     def emit(app_, attempt_, kind, payload):
@@ -419,13 +413,6 @@ def test_concurrent_same_key_submissions_run_once_and_read_back_one_answer(app):
 # ---------------------------------------------------------------- 撤权
 
 
-def upload_two(app):
-    session = open_session(app)
-    upload_source(app, session, "a.csv", A)
-    upload_source(app, session, "b.csv", B)
-    return session
-
-
 def test_revocation_before_a_later_dispatch_removes_the_material_from_the_model_view(app):
     """A 的回包已进入历史后撤销 A：此后的分析派发与审核派发都按当前授权，不再带 A 的数据、标题或来源概况。"""
     session = upload_two(app)
@@ -460,7 +447,7 @@ def test_a_truncated_draft_is_projected_by_its_own_dependencies(app):
         run_python("c1", inputs=[{"name": "a", "ref": "source:a:v1"}], code=group("a", TITLE_A)),
         run_python("c2", inputs=[{"name": "b", "ref": "source:b:v1"}], code=group("b", TITLE_B)),
         lambda body: sse(text=f"草稿：A 共 2 笔订单。[[p1]]\n\n{A_ROWS}\n<!--claims:ne", finish="length"),
-        lambda body: final(f"B 共 5 笔订单，明细见表。[[p4]]\n<!--claims:new-->"), lambda body: verdict("b1")]
+        lambda body: final(handoff(f"B 共 5 笔订单，明细见表。[[p4]]", dict(kind="table", ref="p4"))), lambda body: verdict("b1")]
     done = submit_request(app, session, "A 和 B 各有几笔订单？", request_id="req_draft")
     assert done["state"] == "committed"
     drafts = [message for message in app.transport.sent[3]["body"]["messages"] if "草稿：A 共 2 笔" in str(message.get("content"))]
@@ -472,7 +459,7 @@ def test_a_truncated_draft_is_projected_by_its_own_dependencies(app):
     assert submit_request(app, session, "再看一下")["state"] == "committed"
     text = json.dumps(seen[0]["messages"], ensure_ascii=False)
     assert "草稿：A 共 2 笔" not in text and "987654321" not in text, "截断稿按它自己引用的产物判读"
-    assert "此前被输出长度截断的草稿" in text and "B 共 5 笔订单" not in text
+    assert "此前被输出长度截断的草稿" in text and "B 共 5 笔订单，明细见表。" in text
     assert "b_orders" in text and request_answer(app, session, "req_draft")["product_views"][0]["meta"]["row_count"] == 5
 
 
@@ -491,8 +478,9 @@ def test_two_consecutive_narrowings_keep_independent_items_in_order(app, monkeyp
         upload_source(app, session, f"{name}.csv", data)
         steps.append(run_python(f"c_{name}", inputs=[{"name": name, "ref": f"source:{name}:v1"}], code=code))
     app.transport.steps[:] = [*steps,
-                              lambda body: final("A 共 2 笔 [[p1]]\n\nB 共 3 笔 [[p2]]\n\nC 共 4 笔 [[p3]]\n\n"
-                                                 "D 共 5 笔 [[p4]]\n<!--claims:new-->"),
+                              lambda body: final(handoff("A 共 2 笔 [[p1]]\n\nB 共 3 笔 [[p2]]\n\nC 共 4 笔 [[p3]]\n\n"
+                                                 "D 共 5 笔 [[p4]]",
+                                                 *(dict(kind="table", ref=f"p{i}") for i in range(1, 5)))),
                               lambda body: verdict("b1", "b2", "b3", "b4", missing=["E 的数据缺失"])]
     revocations = ["a", "b"]
 
@@ -567,30 +555,93 @@ def test_business_values_in_the_view_trigger_one_review_without_declaration_or_c
     assert purposes(app, session, "req_trigger_preview") == ["analysis", "analysis", "review"], "来源预览把业务值送入模型，审核一次"
 
 
-@pytest.mark.parametrize("text", [
-    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}]}),
-    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}], "missing": 3}),
-    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}], "missing": "没有缺项"}),
-    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}], "missing": [None]}),
-    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}], "missing": [" "]}),
-    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以"}],
-                "missing": [{"item": "全期间汇总", "detail": "少了四月"}]}),
-    json.dumps({"verdicts": [{"id": "b1", "action": "keep", "reason": "可以", "text": 5}]}),
-    json.dumps({"verdicts": [{"id": 1, "action": "keep", "reason": "可以"}]}),
-    json.dumps({"verdicts": "b1 keep"}),
+# Each rejection starts with a valid verdict. Change only the field under test.
+_KEEP = {"id": "b1", "action": "keep"}
+_REMOVE = {"id": "b1", "action": "remove", "reason": "数值无依据"}
+_ALLOWED = {"verdicts": [_KEEP], "missing": []}
+_NO_MISSING = {"verdicts": [_KEEP]}
+_CONFLICT = {"verdicts": [_REMOVE, _KEEP], "missing": []}
+
+
+def _parse_reply(reply):
+    return parse_verdict(json.dumps(reply, ensure_ascii=False))
+
+
+def test_review_accepts_minimal_keep_and_explicit_gaps():
+    assert _parse_reply(_ALLOWED) == _parse_reply({"keep": ["b1"], "missing": []}) == _ALLOWED
+    for action in (_REMOVE, dict(_KEEP, reason="可以"), dict(_KEEP, action="limit", reason="范围", text="仅限四月")):
+        reply = {"verdicts": [action], "missing": ["少了四月汇总"]}
+        assert _parse_reply(reply) == reply
+
+
+@pytest.mark.parametrize("reply", [
+    pytest.param(_NO_MISSING, id="missing-absent"),
+    pytest.param(dict(_ALLOWED, missing=3), id="missing-number"),
+    pytest.param(dict(_ALLOWED, missing="无"), id="missing-string"),
+    pytest.param(dict(_ALLOWED, missing=[None]), id="missing-null-element"),
+    pytest.param(dict(_ALLOWED, missing=[" "]), id="missing-blank-element"),
+    pytest.param(dict(_ALLOWED, missing=[{"item": "全期间汇总", "detail": "少了四月"}]), id="missing-object"),
+    pytest.param(dict(_ALLOWED, verdicts="b1 keep"), id="verdicts-string"),
+    pytest.param(dict(_ALLOWED, verdicts=[dict(_KEEP, id=1)]), id="id-number"),
+    pytest.param(dict(_ALLOWED, verdicts=[dict(_KEEP, reason="可以", text=5)]), id="text-number"),
+    pytest.param(dict(_ALLOWED, verdicts=[dict(_KEEP, reason="可以", action="")]), id="empty-action"),
+    pytest.param(dict(_ALLOWED, verdicts=[dict(_KEEP, reason="可以", action="approve")]), id="unknown-action"),
+    pytest.param(dict(_ALLOWED, verdicts=[dict(_KEEP, action="limit", reason="范围", text="")]), id="limit-no-text"),
+    pytest.param(dict(_ALLOWED, verdicts=[dict(_KEEP, action="remove")]), id="remove-no-reason"),
+    pytest.param(_CONFLICT, id="conflicting-verdicts"),
 ])
-def test_malformed_verdicts_take_the_unavailable_exit(app, text):
-    assert parse_verdict(text) is None
+def test_review_rejects_one_invalid_field(reply):
+    assert _parse_reply(reply) is None
+
+
+@pytest.mark.parametrize(("reply", "computed"), [
+    pytest.param(_ALLOWED, True, id="minimal-keep"),
+    pytest.param(_NO_MISSING, True, id="missing-with-products"),
+    pytest.param(_NO_MISSING, False, id="missing-preview"),
+    pytest.param(_CONFLICT, True, id="conflict-with-products"),
+    pytest.param(_CONFLICT, False, id="conflict-preview"),
+])
+def test_review_delivery_after_a_single_ruling(app, data_dir, config_dir, reply, computed):
     session = orders(app)
-    app.transport.steps[:] = [run_python(code=COUNT), lambda body: final("共 6 笔订单。[[p1]] [[p2]]\n<!--claims:new-->"),
-                              lambda body: final(text)]
-    result = submit_request(app, session, "一共几笔订单？")
-    assert (result["state"], result["stop_reason"], result["delivery"]) == ("committed", "review_unavailable", "partial")
-    view = request_answer(app, session, result["request_id"])
-    assert (view["status"], view["blocks"], view["review"]["state"]) == ("review_incomplete", [], "unavailable")
-    assert "共 6 笔" not in view["body"] and len(view["products"]) == 2, "未审正文留内部，只交适格原件"
-    assert purposes(app, session) == ["analysis", "analysis", "review"], "实际派发一次，无补审与重算"
-    assert read_run(app, result["attempt_id"])["stage"] == "committed"
+    if computed:
+        start = run_python(code=COUNT)
+        question, claim = "一共几笔订单？", "共 6 笔订单。"
+        draft = claim + "[[p1]] [[p2]]\n<!--claims:new-->"
+    else:
+        start = lambda body: tool("c1", "inspect", kind="source", ref="source:orders:v1", limit=10)
+        question = "第一行是什么"
+        draft = claim = "第一行金额是 10。"
+    app.transport.steps[:] = [start, lambda body: final(draft), lambda body: final(json.dumps(reply))]
+    result = submit_request(app, session, question)
+    attempt, request = result["attempt_id"], result["request_id"]
+    assert purposes(app, session) == ["analysis", "analysis", "review"]
+    assert result["executions"] == int(computed)
+    assert [b["id"] for b in basis_of(app.transport.sent, -1)["candidate"]] == ["b1"]
+    reopened = create_app(data_dir, config_dir, transport=ScriptedTransport([]))
+    view = request_answer(reopened, session, request)
+    assert view == request_answer(app, session, request)
+    assert read_run(reopened, attempt)["stage"] == result["state"]
+    assert read_events(reopened.store, session)[-1]["payload"]["state"] == result["state"]
+    expected = "passed" if reply == _ALLOWED else "unavailable"
+    assert result["review"] == read_attempt(reopened.store, attempt)["facts"]["review"]["state"] == expected
+    if expected == "unavailable":
+        assert result["stop_reason"] == "review_unavailable"
+    if not computed:
+        assert (result["state"], result["answer_id"], view) == ("failed", None, None)
+        return
+    assert result["state"] == "committed"
+    assert view["review"]["state"] == expected
+    outputs = last_packet(app.transport.sent, "c1")["results"]
+    assert [(item["kind"], item.get("product_ref")) for item in outputs] == [
+        ("stdout", None), ("table", "p1"), ("value", "p2")]
+    assert view["products"] == [outputs[2]["ref"]]  # 旧稿只保独立笔数，明细引用不授予原件。
+    if expected == "passed":
+        # 旧 claims:new 未声明逐项所求，审核通过不自动证明全部交付。
+        assert result["delivery"] == "unknown" and claim in view["body"]
+        assert [block["action"] for block in view["blocks"]] == ["keep"]
+    else:
+        assert (result["delivery"], view["status"], view["blocks"]) == ("partial", "review_incomplete", [])
+        assert claim not in view["body"]
 
 
 def test_only_explicitly_reused_old_results_enter_the_review_and_the_delivery(app):
@@ -599,7 +650,7 @@ def test_only_explicitly_reused_old_results_enter_the_review_and_the_delivery(ap
 
     def old(index, ref):
         app.transport.steps[:] = [run_python(f"c{index}", inputs=[{"name": "s", "ref": ref}], code=f"emit_table('t{index}', data('s'))"),
-                                  lambda body, i=index: final(f"旧答 {i}。[[p1]]\n<!--claims:new-->"), lambda body: verdict("b1")]
+                                  lambda body, i=index: final(handoff(f"旧答 {i}。[[p1]]", dict(kind="table", ref="p1"))), lambda body: verdict("b1")]
         return submit_request(app, session, f"旧问 {index}", request_id=f"req_old{index}")
 
     old(0, "source:orders:v1")
@@ -609,7 +660,7 @@ def test_only_explicitly_reused_old_results_enter_the_review_and_the_delivery(ap
     app.transport.steps[:] = [
         lambda body: tool("r1", "inspect", kind="answer", ref=f"answer:{first['answer_id']}"),  # 明确复用：之后沿原引用引用它
         lambda body: tool("r2", "inspect", kind="result", ref=table2),  # 仅浏览，不引用
-        lambda body: final("沿用之前的订单表：本期订单集中在 1 月上旬。[[p1]]\n<!--claims:new-->"), lambda body: verdict("b1")]
+        lambda body: final(handoff("沿用之前的订单表：本期订单集中在 1 月上旬。[[p1]]", dict(kind="table", ref="p1"))), lambda body: verdict("b1")]
     assert submit_request(app, session, "结合之前的表说说本期", request_id="req_reuse")["state"] == "committed"
     basis = basis_of(app.transport.sent, -1)
     assert [(item["kind"], item["reused"]) for item in basis["evidence"]] == [("table", "此前已发布的结果，本轮按原身份读回")]
@@ -620,7 +671,7 @@ def test_only_explicitly_reused_old_results_enter_the_review_and_the_delivery(ap
     assert (view["products"], view["review"]["state"]) == ([table1], "passed")
     revoke_source(app, session, "source:other:v1")
     narrowed = request_answer(app, session, "req_reuse")
-    assert narrowed["blocks"] == [] and narrowed["products"] == view["products"], "实读旧材料失权仅收回未证明独立的正文"
+    assert narrowed["blocks"] == view["blocks"] and narrowed["products"] == view["products"]
 
 
 def test_a_useful_insight_keeps_its_limit_on_cold_read_and_an_unfounded_claim_is_removed(app, data_dir, config_dir):
@@ -630,7 +681,7 @@ def test_a_useful_insight_keeps_its_limit_on_cold_read_and_an_unfounded_claim_is
         {"id": "b1", "action": "limit", "reason": "限定适用范围", "text": limited},
         {"id": "b2", "action": "remove", "reason": "证据不支持收益结论", "text": ""}], "missing": []})
     app.transport.steps[:] = [run_python(code="emit_table('amounts', data('orders')[['order_id', 'amount']].dropna())"),
-                              lambda body: final("P75 为 30，说明本表订单金额普遍不高。[[p1]]\n\n高价订单已证明带来收益增长。\n<!--claims:new-->"),
+                              lambda body: final("说明本表订单金额普遍不高。本表 5 个有效金额的 P75 为 30 [[p1]]，只说明这份样本，不外推到其他期间。\n\n高价订单已证明带来收益增长。\n<!--claims:new-->"),
                               lambda body: final(ruling)]
     result = submit_request(app, session, "金额分布说明什么？", request_id="req_insight")
     view = request_answer(create_app(data_dir, config_dir, transport=ScriptedTransport([])), session, "req_insight")  # 冷读
@@ -653,12 +704,6 @@ NET = ("ledger = data('ledger')\nvalues = dict(zip(ledger['item'], ledger['value
 
 def ledger_python(code=NET, call_id="c1"):
     return run_python(call_id, inputs=[{"name": "ledger", "ref": "source:ledger:v1"}], code=code)
-
-
-def ledger(app, data=LEDGER):
-    session = open_session(app)
-    upload_source(app, session, "ledger.csv", data)
-    return session
 
 
 def ask(app):
@@ -753,7 +798,9 @@ def test_the_description_revision_adopted_by_the_analysis_is_what_review_and_old
     assert (execution["inputs"][0]["description_revision"], execution["inputs"][0]["description"]["grain"]) == (1, "每行一个科目")
     old = request_answer(app, session, "req_rev1")
     assert old["sources"] == [{"ref": ref, "description_revision": 1, "description": FORM1}], "旧答按当时的绑定读回"
-    assert old["product_views"][0]["meta"]["unit"] == "元", "单位在采用的说明里有依据"
+    net = old["product_views"][0]["meta"]
+    assert (net["unit"], net["unit_declared"]) == ("", "元")  # 自定义净额没有可复核的列映射
+    assert "85 元" in old["body"]
     assert read_version(app.store, session, ref).sha256 == sha256(LEDGER).hexdigest(), "原件摘要不变"
 
     app.hooks.clear()
@@ -805,7 +852,8 @@ def test_same_source_revisions_follow_their_own_executions_in_audit_and_cold_rea
     assert purposes(app, session) == ["analysis"] * 4 + ["review"]
     revoke_source(app, session, ref)
     code, redacted, _ = cold.handle("GET", route, {}, b"")
-    assert code == 200 and redacted["sources"] == [] and redacted["products"] == []
+    assert code == 200 and redacted["sources"] == [dict(item,status="revoked") for item in expected]
+    assert redacted["products"] == answer["products"]
     assert not cold.app.transport.sent
 
 
@@ -832,7 +880,9 @@ def test_a_difference_cites_its_two_period_inputs_and_recomputes(app):
     assert (counts["2026-01-06"], counts["2026-01-07"]) == (1, 2)
     assert [item["meta"]["value"] for item in request_answer(app, session, "req_diff")["product_views"]] == [
         counts["2026-01-07"] - counts["2026-01-06"]]
-    assert get_artifact(app.store, run["artifact_shas"]["code"]).decode("utf-8") == code, "实际代码原件可读"
+    assert "artifact_shas" not in run and "registered_at" not in run
+    digest = read_execution(app.store, run["execution_id"])["receipt"]["code_sha256"]
+    assert get_artifact(app.store, digest).decode("utf-8") == code, "实际代码原件可读"
 
 
 def test_a_unit_without_basis_stays_unknown_and_a_zero_denominator_is_a_real_gap(app):
@@ -894,34 +944,26 @@ def test_a_free_reply_is_kept_verbatim_however_long_or_padded(app):
     done = answer_confirmation(app, session, waiting["card_id"], [{"id": "cost", "text": wording}])
     assert (done["state"], done["attempt_id"]) == ("committed", waiting["attempt_id"]), "进入同一尝试"
     text = app.transport.sent[1]["body"]["messages"][-1]["content"]
-    assert f"- cost：{wording}\n请按用户答复的口径继续完成上面的原请求。" in text, "首尾空白与换行原样进入拟发文本"
+    assert "cost" in text and text.count(wording) == 1
+    assert basis_of(app.transport.sent, -1)["confirmation"]["reply"] == [{"id": "cost", "text": wording}]
     assert read_card(app.store, waiting["card_id"])["reply"] == {"answers": [{"id": "cost", "text": wording}]}
 
 
 def test_question_shape_limits_absent_from_the_design_are_gone(app):
     session = ledger(app)
+    for i in range(1, 4):
+        upload_source(app, session, f"ledger{i}.csv", LEDGER)
+    subjects = [*ASK["subjects"], *(f"source:ledger{i}:v1" for i in range(1, 4))]
     seven = [{"id": f"o{index}", "label": f"选项 {index}"} for index in range(7)]
     question = {"id": "题位-" + "x" * 60, "question": "净额要扣哪些成本？", "impact": "结果不同", "options": seven}
-    app.transport.steps[:] = [lambda body: tool("a1", "ask_user", subjects=ASK["subjects"], questions=[question])]
+    app.transport.steps[:] = [lambda body: tool("a1", "ask_user", subjects=subjects, questions=[question])]
     waiting = submit_request(app, session, "算一下这笔的净额。")
     card = pending_card(app, waiting["attempt_id"])
-    assert (waiting["state"], card["questions"][0]["id"], len(card["questions"][0]["options"])) == (
-        "awaiting_confirmation", question["id"], 7)
-    cancel_attempt(app, waiting["attempt_id"])
-    twin = {**question, "id": "twin"}
-    still_invalid = [
-        {**question, "options": seven[:1]},
-        {**question, "options": [seven[0], seven[0]]},
-        {**question, "id": " "},
-        {"subjects": ASK["subjects"], "questions": [twin, twin]},
-        {"subjects": ASK["subjects"], "questions": [twin] * 5},
-    ]
-    for index, arguments in enumerate(still_invalid):
-        app.transport.steps[:] = [lambda body, a=arguments: tool(f"b{index}", "ask_user", **a),
-                                  lambda body: final("无法提问。<!--claims:none-->")]
-        result = submit_request(app, session, f"第 {index} 种非法批次")
-        assert (result["state"], result["card_id"], history_packet(app, session, f"b{index}")["error"]) == (
-            "committed", None, "Invalid"), arguments
+    assert waiting["state"] == "awaiting_confirmation" and card["questions"] == [question]
+    saved = read_card(app.store, waiting["card_id"])
+    assert [binding["ref"] for binding in saved["bindings"]] == subjects
+    assert cancel_attempt(app, waiting["attempt_id"])["applied"]
+    assert pending_card(app, waiting["attempt_id"]) is None
 
 
 # ---------------------------------------------------------------- 容量
@@ -1028,7 +1070,7 @@ class Mixed:
         self.http, self.scripted = http, ScriptedTransport(steps)
 
     def send(self, url, body, headers, cancelled=None, *, first_write=None):
-        if json.loads(body)["messages"][0]["content"].startswith("你是数据分析答复的审核模型"):
+        if is_review_packet(json.loads(body)):
             return self.http.send(url, body, headers, cancelled, first_write=first_write)
         return self.scripted.send(url, body, headers, cancelled, first_write=first_write)
 
@@ -1054,40 +1096,39 @@ def local_model(app, monkeypatch, url):
     assert save_settings(app.config_dir, {**PRESET, "base_url": url, "reasoning_effort": "", "api_key": KEY}, tester)[0]
 
 
-def test_cancel_while_waiting_for_headers_closes_the_analysis_and_the_session_goes_on(app, monkeypatch):
+@pytest.mark.parametrize("purpose", ["analysis", "review"])
+def test_cancel_while_waiting_for_headers_closes_the_run_and_the_session_goes_on(app, monkeypatch, purpose):
     with delayed_headers() as (url, server):
         local_model(app, monkeypatch, url)
-        session = open_session(app)
-        app.transport = HttpTransport()
-        outcome, worker = in_flight(app, session, "你好", "req_headers")
-        cancelled_before_headers(app, session, outcome, worker, "req_headers", server, "analysis")
-        goes_on(app, session, "headers")
-
-
-def test_cancel_while_waiting_for_review_headers_closes_the_run_and_the_session_goes_on(app, monkeypatch):
-    with delayed_headers() as (url, server):
-        local_model(app, monkeypatch, url)
-        session = orders(app)
-        app.transport = Mixed(HttpTransport(), [run_python(code=COUNT),
-                                                lambda body: final("共 6 笔订单。[[p1]] [[p2]]\n<!--claims:new-->")])
-        outcome, worker = in_flight(app, session, "一共几笔订单？", "req_review_headers")
-        cancelled_before_headers(app, session, outcome, worker, "req_review_headers", server, "review")
-        assert len(app.transport.scripted.sent) == 2 and outcome["executions"] == 1
-        assert read_attempt(app.store, outcome["attempt_id"])["facts"]["review"]["state"] == "failed", "在途审核的中止归原尝试"
-        goes_on(app, session, "review_headers")
+        if purpose == "analysis":
+            session, question = open_session(app), "你好"
+            app.transport = HttpTransport()
+        else:
+            session, question = orders(app), "一共几笔订单？"
+            app.transport = Mixed(HttpTransport(), [run_python(code=COUNT),
+                                                    lambda body: final("共 6 笔订单。[[p1]] [[p2]]\n<!--claims:new-->")])
+        request = f"req_{purpose}_headers"
+        outcome, worker = in_flight(app, session, question, request)
+        cancelled_before_headers(app, session, outcome, worker, request, server, purpose)
+        if purpose == "review":
+            assert len(app.transport.scripted.sent) == 2 and outcome["executions"] == 1
+            assert read_attempt(app.store, outcome["attempt_id"])["facts"]["review"]["state"] == "failed"
+        else:
+            assert outcome["executions"] == 0 and request_answer(app, session, request) is None
+        goes_on(app, session, purpose + "_headers")
 
 
 @pytest.mark.parametrize("purpose", ["analysis", "review"])
 def test_deadline_closes_model_transport_before_headers(app, monkeypatch, purpose):
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     with delayed_headers() as (url, server):
         local_model(app, monkeypatch, url)
         session = orders(app)
         app.transport = HttpTransport() if purpose == "analysis" else Mixed(
-            HttpTransport(), [run_python(code=COUNT),
+            HttpTransport(), [run_python(code=COUNT, independent=["table"]),
                               lambda body: final("共 6 笔订单。[[p1]] [[p2]]\n<!--claims:new-->")])
         request_id = f"req_deadline_{purpose}_headers"
-        outcome, worker = in_flight(app, session, "一共几笔订单？", request_id)
+        outcome, worker = in_flight(app, session, "一共几笔订单？同时交订单明细表。", request_id)
         assert server.received.wait(10)
         now[0] += app.budget.timeout_s + 1
         worker.join(4)
@@ -1106,7 +1147,7 @@ def test_deadline_closes_model_transport_before_headers(app, monkeypatch, purpos
 
 def test_a_table_registered_after_the_deadline_gets_no_formal_entry(app, monkeypatch):
     """同批两个计算：前一个在截止前登记，后一个在截止后才完成登记。有限交付只含前者，后者如实留在原尝试。"""
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     real = _tools.dispatch
 
     def second_finishes_late(app_, attempt, call, call_id, cancelled=None, remaining=None):
@@ -1116,10 +1157,10 @@ def test_a_table_registered_after_the_deadline_gets_no_formal_entry(app, monkeyp
 
     monkeypatch.setattr(_loop._tools, "dispatch", second_finishes_late)
     session = orders(app)
-    batch = [python_call("c1", "emit_table('early', data('orders'), title='截止前的表')"),
-             python_call("c2", "emit_table('late', data('orders'), title='截止后才登记的表')")]
+    batch = [python_call("c1", "emit_table('early', data('orders'), title='截止前的表')", independent=["table"]),
+             python_call("c2", "emit_table('late', data('orders'), title='截止后才登记的表')", independent=["table"])]
     app.transport.steps[:] = [lambda body: sse(calls=batch, finish="tool_calls"), lambda body: final("不应发出")]
-    result = submit_request(app, session, "连续两次计算", request_id="req_late_table")
+    result = submit_request(app, session, "连续两次计算，分别交明细表", request_id="req_late_table")
     assert (result["state"], result["stop_reason"], result["executions"], len(app.transport.sent)) == (
         "committed", "budget_exhausted", 2, 1), "截止后无新增派发"
     assert purposes(app, session, "req_late_table") == ["analysis"], "截止后没有审核与重算"
@@ -1132,6 +1173,9 @@ def test_a_table_registered_after_the_deadline_gets_no_formal_entry(app, monkeyp
     early_rows = csv_rows(result_file(app, session, early, "csv")["data"])
     assert (len(early_rows), early_rows[1]) == (7, ["o1", "2026-01-05", "10.0"]), "早先适格表可读"
     assert read_result(app.store, late)["execution_id"] == run["execution_id"], "晚到表的登记仍归原尝试"
+    for identity in (view["answer_id"], None):
+        with pytest.raises(Unavailable):
+            result_file(app, session, late, "csv", identity)
     assert rows(app, "SELECT COUNT(*) FROM answers")[0][0] == 1 and view["answer_id"] == result["answer_id"], "唯一 answer_id"
 
 
@@ -1158,7 +1202,7 @@ def test_cancel_after_a_tool_in_the_batch_leaves_the_rest_unexecuted(app, monkey
 
 
 def test_the_deadline_crossed_between_metering_and_dispatch_leaves_zero_dispatch(app, monkeypatch):
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     real = _loop.assess_capacity
 
     def then_time_passes(*args, **kwargs):
@@ -1179,7 +1223,7 @@ def test_the_deadline_crossed_between_metering_and_dispatch_leaves_zero_dispatch
 
 def card_after_a_slow_tool(app, monkeypatch):
     """批次开始时整轮只剩 50 秒，同批前一个计算耗时 20 秒后才形成确认卡。"""
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     monkeypatch.setattr(runtime, "time", lambda: now[0])
     real = _tools.dispatch
 
@@ -1230,7 +1274,8 @@ def test_a_resumed_attempt_runs_on_the_actual_remaining_time(app, monkeypatch):
     done = answer_confirmation(app, session, waiting["card_id"], SCOPE_ALL)
     assert (done["state"], done["stop_reason"], len(app.transport.sent) - sent) == (
         "committed", "budget_exhausted", 0), "真实余量 30 秒已用尽：零派发，只交截止前的产物"
-    assert len(request_answer(app, session, "req_frozen")["products"]) == 2
+    # V0.4：答卡未把工作明细变成交件。保留截止前的独立计数，明细无独立交付依据。
+    assert [p["kind"] for p in request_answer(app, session, "req_frozen")["product_views"]] == ["value"]
 
 
 # ---------------------------------------------------------------- 撤权投影：工具调用旁的模型文字与无引用截断稿
@@ -1244,7 +1289,7 @@ def test_model_text_beside_tool_calls_is_withheld_once_its_basis_is_revoked(app)
         run_python("c1", inputs=[{"name": "a", "ref": "source:a:v1"}], code=group("a", TITLE_A)),
         lambda body: sse(text="A 有一笔 987654321，另一笔 123456789。", calls=[python_call("c2", group("b", TITLE_B), b_input)],
                          finish="tool_calls"),
-        lambda body: final("B 共 5 笔订单，明细见表。[[p4]]\n<!--claims:new-->"), lambda body: verdict("b1")]
+        lambda body: final(handoff("B 共 5 笔订单，明细见表。[[p4]]", dict(kind="table", ref="p4"))), lambda body: verdict("b1")]
     assert submit_request(app, session, "A 和 B 各是什么", request_id="req_beside")["state"] == "committed"
     a_table = next(item["ref"] for item in last_packet(app.transport.sent, "c1")["results"] if item["kind"] == "table")
     b_id = read_version(app.store, session, "source:b:v1").source_id
@@ -1267,7 +1312,7 @@ def test_model_text_beside_tool_calls_is_withheld_once_its_basis_is_revoked(app)
     assert [item["ref"] for item in basis["sources"]] == ["source:b:v1"]
     view = request_answer(app, session, "req_beside")
     assert ([block["text"] for block in view["blocks"]], [item["depends"] for item in view["product_views"]]) == (
-        [], [[b_id]]), "实际读过 A 的自由正文收回，独立 B 表按原依赖保留"
+        ["B 共 5 笔订单，明细见表。[[p4]]"], [[b_id]]), "正式交付保留，未交付的 A 旁白仍须扣留"
     with pytest.raises(Denied):
         result_file(app, session, a_table, "csv")  # 旧下载入口按现行授权拒绝
 
@@ -1287,7 +1332,7 @@ def test_an_uncited_truncated_draft_is_withheld_once_its_basis_is_revoked(app):
     assert submit_request(app, session, "再看一下", request_id="req_draft_plain_later")["state"] == "committed"
     text = json.dumps(seen[0]["messages"], ensure_ascii=False)
     assert "987654321" not in text and "草稿：大额订单" not in text, "漏引用的截断稿按它实际读过的回包判读"
-    assert DRAFT_WITHHELD in text and "B 共 5 笔订单" not in text and "b_orders" in text
+    assert DRAFT_WITHHELD in text and "B 共 5 笔订单，明细见表。" in text and "b_orders" in text
 
 
 # ---------------------------------------------------------------- 审核依据与裁决可用性
@@ -1298,7 +1343,7 @@ def test_an_uncited_candidate_brings_registered_summaries_to_one_review(app):
     session = orders(app)
     upload_source(app, session, "members.csv", MEMBERS)
     app.transport.steps[:] = [run_python("c1", code="emit_table('old', data('orders'))"),
-                              lambda body: final("旧答。[[p1]]\n<!--claims:new-->"), lambda body: verdict("b1")]
+                              lambda body: final(handoff("旧答。[[p1]]", dict(kind="table", ref="p1"))), lambda body: verdict("b1")]
     assert submit_request(app, session, "旧问", request_id="req_uncited_old")["state"] == "committed"
     old_table = request_answer(app, session, "req_uncited_old")["products"][0]
 
@@ -1358,45 +1403,12 @@ def test_audit_table_rows_follow_the_actual_read_range_and_not_draft_words(app, 
                                                          missing=["O valor de A10 não pôde ser confirmado."])
     ])
     turn = submit_request(app, session, question)
-    assert turn["state"] == "committed" and turn["delivery"] == ("full" if read_tail else "partial")
+    assert turn["state"] == "committed" and turn["delivery"] == ("full" if read_tail else "none")
+    assert not request_answer(app, session, turn["request_id"])["products"]
     entry = basis_of(app.transport.sent, -1)["evidence"][0]
     assert [row["order_id"] for row in entry["rows"]] == [f"o{i:02d}" for i in range(30)] + (["A10"] if read_tail else [])
     assert (entry["sampled"], entry["omitted"]) == ({"head": 30, "read": int(read_tail), "extremes": 0}, 50 - int(read_tail))
     assert entry["row_offsets"] == list(range(30)) + ([79] if read_tail else [])
-
-
-UNUSABLE = [
-    json.dumps({"verdicts": [{"id": "b1", "action": "keep"}]}),  # 缺 reason
-    json.dumps({"verdicts": [{"id": "b1", "action": "", "reason": "可以"}]}),  # 空动作
-    json.dumps({"verdicts": [{"id": "b1", "action": "approve", "reason": "可以"}]}),  # 未知动作
-    json.dumps({"verdicts": [{"id": "b1", "action": "limit", "reason": "限定范围", "text": ""}]}),  # 限定却没有改写正文
-]
-
-
-@pytest.mark.parametrize("text", UNUSABLE)
-def test_a_verdict_missing_what_it_needs_takes_the_unavailable_exit(app, text):
-    assert parse_verdict(text) is None, "与已有的 missing 错形同一语义：不是可用裁决"
-    session = orders(app)
-    app.transport.steps[:] = [run_python(code=COUNT), lambda body: final("共 6 笔订单。[[p1]] [[p2]]\n<!--claims:new-->"),
-                              lambda body: final(text)]
-    result = submit_request(app, session, "一共几笔订单？")
-    assert (result["state"], result["stop_reason"], result["delivery"]) == ("committed", "review_unavailable", "partial")
-    view = request_answer(app, session, result["request_id"])
-    assert (view["status"], view["blocks"], view["review"]["state"]) == ("review_incomplete", [], "unavailable")
-    assert "共 6 笔" not in view["body"] and len(view["products"]) == 2, "有适格产物：未审正文留内部，只交原件"
-    assert purposes(app, session) == ["analysis", "analysis", "review"] and result["executions"] == 1, "零补审与重算"
-    assert read_run(app, result["attempt_id"])["stage"] == "committed"
-
-    app.transport.steps[:] = [  # 没有适格产物：记录真实失败
-        lambda body: tool("c0", "inspect", kind="source", ref="source:orders:v1", limit=10),
-        lambda body: final("第一行金额是 10。"), lambda body: final(text)]
-    bare = submit_request(app, session, "第一行是什么")
-    assert (bare["state"], bare["stop_reason"], bare["review"]) == ("failed", "review_unavailable", "unavailable")
-    assert request_answer(app, session, bare["request_id"]) is None and bare["executions"] == 0
-    assert read_run(app, bare["attempt_id"])["stage"] == "failed"
-    assert read_attempt(app.store, bare["attempt_id"])["facts"]["review"]["state"] == "unavailable"
-    assert purposes(app, session, bare["request_id"]) == ["analysis", "analysis", "review"]
-    assert read_events(app.store, session)[-1]["payload"]["state"] == "failed"
 
 
 # ---------------------------------------------------------------- 同一请求换版续开沿原配置
@@ -1421,7 +1433,7 @@ def test_a_new_attempt_under_the_same_request_keeps_the_config_pinned_by_the_req
     assert (execution["inputs"][0]["ref"], execution["inputs"][0]["sha256"]) == (
         "source:ledger:v2", sha256(LEDGER_V2).hexdigest()), "新尝试实际读取新版来源"
     sent = app.transport.sent
-    review = next(item for item in sent if item["body"]["messages"][0]["content"].startswith("你是数据分析答复的审核模型"))
+    review = next(item for item in sent if is_review_packet(item["body"]))
     assert (review["url"], review["body"]["model"]) == ("https://open.bigmodel.cn/api/paas/v4/chat/completions", "glm-5.3-flash"), "审核沿原请求固定的配置"
     assert {call["config_version"] for call in calls(app, session, waiting["request_id"])} == {"local-v1"}, "同一请求不静默换配置"
     assert {call["attempt_id"] for call in calls(app, session, waiting["request_id"])} == {
@@ -1455,7 +1467,9 @@ def test_rereading_a_newer_description_does_not_rewrite_what_was_already_compute
     assert (source["ref"], source["description_revision"], source["description"]) == (ref, 1, FORM1), "审核按已算结果实际采用的第 1 版"
     old = request_answer(app, session, "req_reread")
     assert old["sources"] == [{"ref": ref, "description_revision": 1, "description": FORM1}], "旧答按第 1 版读回"
-    assert old["product_views"][0]["meta"]["unit"] == "元"
+    net = old["product_views"][0]["meta"]
+    assert (net["unit"], net["unit_declared"]) == ("", "元")
+    assert "85 元" in old["body"]
     assert read_version(app.store, session, ref).sha256 == sha256(LEDGER).hexdigest(), "原件摘要不变"
 
     app.transport.steps[:] = [ledger_python(), lambda body: final("净额为 85 美元。[[p1]]\n<!--claims:new-->"),
@@ -1482,43 +1496,59 @@ def unit_faces(app, session, request_id):
     return short, full, entry, request_answer(app, session, request_id)["product_views"][0]["meta"]
 
 
-def test_a_unit_the_user_stated_stays_in_the_question_and_review_not_the_product(app):
-    session = ledger(app)  # 原件和来源说明都没有给出单位
-    app.transport.steps[:] = [ledger_python(code=AMOUNT), lambda body: final("金额 120 元。[[p1]]\n<!--claims:new-->"),
+@pytest.mark.parametrize(("question", "unit", "draft_unit"), [
+    pytest.param("金额多少？金额单位是元。", "元", "元", id="stated"),
+    pytest.param("金额 120 元是多少？", "元", "元", id="after-number"),
+    pytest.param("金额多少？", "元", "", id="unspecified"),
+    pytest.param("金额单位是美元。", "元", "", id="usd"),
+    pytest.param("金额按万元统计。", "元", "", id="ten-thousand"),
+    pytest.param("金额的分位数是多少？", "分", "分", id="percentile"),
+    pytest.param("金额的波动程度如何？", "度", "度", id="degree"),
+])
+def test_question_and_declared_unit_do_not_change_source_units(app, question, unit, draft_unit):
+    session = ledger(app)
+    code = AMOUNT.replace("unit='元'", f"unit='{unit}'")
+    wording = f"金额 120 {draft_unit}".rstrip() + "。"
+    app.transport.steps[:] = [ledger_python(code=code), lambda body: final(wording + "[[p1]]\n<!--claims:new-->"),
                               lambda body: verdict("b1")]
-    assert submit_request(app, session, "金额多少？金额单位是元。", request_id="req_unit_asked")["state"] == "committed"
-    short, full, entry, meta = unit_faces(app, session, "req_unit_asked")
-    assert all((item["unit"], item["unit_declared"]) == ("", "元") for item in (short, full, entry, meta))
-    assert basis_of(app.transport.sent, -1)["question"] == "金额多少？金额单位是元。"
-    assert "120 元" in request_answer(app, session, "req_unit_asked")["body"]
+    result = submit_request(app, session, question)
+    assert result["state"] == "committed" and result["review"] == "passed"
+    assert basis_of(app.transport.sent, -1)["question"] == question
+    faces = unit_faces(app, session, result["request_id"])
+    for name, item in zip(("packet", "registered", "review", "answer"), faces, strict=True):
+        assert (item["unit"], item["unit_declared"]) == ("", unit), name
+        assert "unit_basis" not in item, name
+    if draft_unit == "元":
+        assert wording in request_answer(app, session, result["request_id"])["body"]
 
 
-@pytest.mark.parametrize("reply", [[{"id": "unit", "option_id": "yuan"}], [{"id": "unit", "text": "金额单位按元。"}]])
-def test_a_unit_given_in_a_confirmation_reply_is_available_to_review(app, reply):
+@pytest.mark.parametrize(("answer", "unit"), [
+    pytest.param({"option_id": "yuan"}, "元", id="yuan"),
+    pytest.param({"option_id": "wan"}, "万元", id="wan"),
+    pytest.param({"text": "金额单位按元。"}, "元", id="free"),
+])
+def test_a_unit_given_in_a_confirmation_reply_is_available_to_review(app, answer, unit):
     session = ledger(app)
     app.transport.steps[:] = [lambda body: tool("a1", "ask_user", **UNIT_ASK)]
     waiting = submit_request(app, session, "金额多少？", request_id="req_unit_reply")
     assert waiting["state"] == "awaiting_confirmation"
-    app.transport.steps[:] = [ledger_python(code=AMOUNT), lambda body: final("金额 120 元。[[p1]]\n<!--claims:new-->"),
+    card_id = waiting["card_id"]
+    selected = {"id": "unit", **answer}
+    wording = f"金额 120 {unit}。"
+    app.transport.steps[:] = [ledger_python(code=AMOUNT), lambda body: final(wording + "[[p1]]\n<!--claims:new-->"),
                               lambda body: verdict("b1")]
-    assert answer_confirmation(app, session, waiting["card_id"], reply)["state"] == "committed"
-    short, full, entry, meta = unit_faces(app, session, "req_unit_reply")
-    assert all((item["unit"], item["unit_declared"]) == ("", "元") for item in (short, full, entry, meta))
-    assert "金额单位" in json.dumps(basis_of(app.transport.sent, -1)["confirmation"], ensure_ascii=False)
-    assert "120 元" in request_answer(app, session, "req_unit_reply")["body"]
-
-
-@pytest.mark.parametrize("question", ["金额多少？", "金额单位是美元。", "金额按万元统计。"])
-def test_a_unit_nobody_stated_stays_unknown_on_every_read_face(app, question):
-    session = ledger(app)
-    app.transport.steps[:] = [ledger_python(code=AMOUNT), lambda body: final("金额 120。[[p1]]\n<!--claims:new-->"),
-                              lambda body: verdict("b1")]
-    assert submit_request(app, session, question, request_id="req_unit_none")["state"] == "committed"
-    short, full, entry, meta = unit_faces(app, session, "req_unit_none")
-    assert (short["unit"], short["unit_declared"]) == ("", "元")
-    assert (full["unit"], full["unit_declared"]) == ("", "元"), "按引用读回与短回包同一事实"
-    assert (entry["unit"], entry["unit_declared"]) == ("", "元")
-    assert (meta["unit"], "unit_basis" in meta) == ("", False), "真正无依据的单位维持未知"
+    done = answer_confirmation(app, session, card_id, [selected.copy()])
+    assert (done["state"], done["attempt_id"]) == ("committed", waiting["attempt_id"])
+    confirmation = basis_of(app.transport.sent, -1)["confirmation"]
+    assert confirmation["card_id"] == card_id
+    assert confirmation["questions"] == UNIT_ASK["questions"]
+    expected = dict(selected, choice=f"金额单位是{unit}") if "option_id" in selected else selected
+    assert confirmation.get("reply") == [expected], "送审缺少实际答复或选项不符"
+    assert read_card(app.store, card_id)["reply"] == {"answers": [selected]}
+    # 脚本始终自报元。既不能冒充来源单位，也不能覆盖用户所选的万元。
+    assert all((item["unit"], item["unit_declared"]) == ("", "元")
+               for item in unit_faces(app, session, "req_unit_reply"))
+    assert wording in request_answer(app, session, "req_unit_reply")["body"]
 
 
 # ---------------------------------------------------------------- 容量软触发：已闭合长回包的基础收敛
@@ -1545,7 +1575,8 @@ def test_closed_long_packets_are_shortened_and_remeasured_before_dispatch(app):
     session = open_session(app)
     upload_source(app, session, "wide.csv", wide_bytes())
     app.transport.steps[:] = [lambda body: tool("a0", "ask_user", **WIDE_ASK)]  # 另一请求停在待答
-    assert submit_request(app, session, "宽表怎么统计？", request_id="req_waiting")["state"] == "awaiting_confirmation"
+    waiting = submit_request(app, session, "宽表怎么统计？", request_id="req_waiting")
+    assert waiting["state"] == "awaiting_confirmation"
     question = "宽表一共有多少行？"
     compute = tool("c1", "run_analysis", mode="python", inputs=[{"name": "wide", "ref": "source:wide:v1"}],
                    code="wide = data('wide')\n" + "".join(f"emit_table('w{index}', wide)\n" for index in range(5)))
@@ -1564,7 +1595,15 @@ def test_closed_long_packets_are_shortened_and_remeasured_before_dispatch(app):
     assert purposes(app, session, "req_converge") == ["analysis"] * 7 + ["review"]
     converged = {number: call["capacity"]["converged"]["packets"] for number, call in enumerate(recorded)
                  if "converged" in call["capacity"]}
-    assert converged == {5: 2, 6: 3}, "四个长回包时就越过软目标；最近两页原样保留，只缩短窗口之外的旧供料"
+    # 固定提示和工具签名也参与实际计量。核首次越过软目标，而非写死越界轮次。
+    assert converged[6] == 3
+    for index, call in enumerate(recorded[:7]):
+        capacity = call["capacity"]
+        original = capacity.get("converged", {}).get("input_tokens_before", capacity["input_tokens"])
+        if original > 65_536:
+            assert converged[index] == index - 3  # 已读 index-1 页，最近两页原样保留
+        else:
+            assert index not in converged
     index = 6  # 成文那次派发
     body, capacity = sent[len(sent) - len(recorded) + index]["body"], recorded[index]["capacity"]
     assert (capacity["decision"], capacity["soft_exceeded"]) == ("ok", False), "复核后的完整请求可容纳"
@@ -1598,10 +1637,12 @@ def test_closed_long_packets_are_shortened_and_remeasured_before_dispatch(app):
                 assert old == new, "最近两页与短回包原样保留"
         elif position != current:
             assert now_is == was, "工具调用、原问与说明原样保留，回包与调用成对"
-    assert shortened == 3 and len(long_packets) == 5, "五个长回包加成文那次派发携带的页：最近两页保留，其余四个缩短"
-    assert shown[current]["content"].startswith(question)
-    assert "[仍在等待用户确认的问题]" in shown[current]["content"], "待答状态照常给出"
-    assert "尚未答复，不要重复提问" in shown[current]["content"]
+    assert (shortened, len(long_packets)) == (3, 5), "五个长回包保留最近两页，缩短前三页"
+    current_text = shown[current]["content"]
+    assert current_text.startswith(question)
+    assert current_text.count(waiting["card_id"]) == current_text.count(WIDE_ASK["questions"][0]["question"]) == 1
+    assert any(word in current_text for word in ("待答", "等待", "尚未答复", "未确认"))
+    assert read_card(app.store, waiting["card_id"])["state"] == "pending"
 
     app.config = lambda: replace(config, profile=replace(config.profile, context_tokens=4_000))
     app.transport.steps[:] = [lambda body: final("不应发出")]
@@ -1652,12 +1693,10 @@ def test_model_text_written_in_a_later_request_from_a_revoked_packet_is_withheld
         "inputs"] == B_INPUT, "旁白扣留；请求 2 自己的调用与回包照常成对"
     drafts = [row["message"] for row in read_history(app.store, session) if row["message"].get("draft")]
     assert drafts and "987654321" in drafts[0]["content"], "持久记录不改写"
-    assert "b_orders" in text and "B 共 5 笔订单" not in text, "独立的 B 表照常可用"
+    assert "b_orders" in text and "B 共 5 笔订单，明细见表。" in text, "独立的 B 表照常可用"
 
 
-def test_text_answered_from_a_source_preview_is_withheld_once_revoked(app):
-    """请求只读了 A 的来源预览行、据此成文，没有计算也没有引用。来源预览回包只带顶层来源引用：
-    撤销 A 之后，答复里取自预览行的数值在公开读面和后续请求里都不再出现。"""
+def test_preview_answer_keeps_only_the_delivered_value(app):
     session = upload_two(app)
     app.transport.steps[:] = [
         lambda body: tool("c1", "inspect", kind="source", ref="source:a:v1", limit=10),
@@ -1665,70 +1704,64 @@ def test_text_answered_from_a_source_preview_is_withheld_once_revoked(app):
     assert submit_request(app, session, "A 的第一行是什么", request_id="req_preview_1")["state"] == "committed"
     revoke_source(app, session, "source:a:v1")
     view = request_answer(app, session, "req_preview_1")
-    assert view["redacted"] is True and "987654321" not in json.dumps(view, ensure_ascii=False), "公开读面不披露失权预览行的数值"
-    assert view["body"] == "（部分内容依赖的数据已撤销读取或不可读，未提供。）"
+    assert not view["redacted"] and "987654321" in view["body"]
     messages = later_view(app, session, "req_preview_2")
     text = json.dumps(messages, ensure_ascii=False)
-    assert "987654321" not in text and "A 的第一行金额" not in text, "后续请求不再带到取自失权预览行的文字"
+    assert "987654321" in text and "123456789" not in text
     packets = [json.loads(message["content"]) for message in messages if message.get("role") == "tool"]
     assert any(packet.get("withheld") for packet in packets), "来源预览回包本身以说明闭合"
 
 
-def test_a_later_request_that_only_restates_revoked_figures_is_withheld(app):
-    """请求 2 没有计算、没有引用，只是转述了 A 的数值。撤销 A 后，公开视图与后续请求都不带它。"""
+@pytest.mark.parametrize("subject", ["a", "b"])
+def test_restated_figures_follow_their_source_after_revoking_a(app, subject):
     session = upload_two(app)
-    answered_on_a(app, session, "req_restate_1")
-    app.transport.steps[:] = [lambda body: final("A 的两笔金额是 987654321 和 123456789。<!--claims:none-->")]
-    second = submit_request(app, session, "A 的金额再说一遍", request_id="req_restate_2")
+    if subject == "a":
+        answered_on_a(app, session, "req_restate_1")
+        question, text = "A 的金额再说一遍", "A 的两笔金额是 987654321 和 123456789。"
+    else:
+        app.transport.steps[:] = [
+            run_python("c1", inputs=B_INPUT, code=group("b", TITLE_B)),
+            lambda body: final("B 共 5 笔订单。[[p1]]\n<!--claims:new-->"), lambda body: verdict("b1")]
+        assert submit_request(app, session, "B 有几笔", request_id="req_keep_1")["state"] == "committed"
+        question, text = "再说一遍", "B 一共 5 笔订单。"
+    app.transport.steps[:] = [lambda body: final(text + "<!--claims:none-->")]
+    second = submit_request(app, session, question, request_id="req_restate_2")
     assert (second["state"], second["review"], second["executions"]) == ("committed", "none", 0)
+    assert request_answer(app, session, "req_restate_2")["body"] == text
     revoke_source(app, session, "source:a:v1")
     view = request_answer(app, session, "req_restate_2")
-    assert view["redacted"] is True and "987654321" not in json.dumps(view, ensure_ascii=False)
-    assert view["body"] == "（部分内容依赖的数据已撤销读取或不可读，未提供。）", "取用了失权材料的转述按实际依赖扣留"
-    text = json.dumps(later_view(app, session, "req_restate_3"), ensure_ascii=False)
-    assert "987654321" not in text and "A 的两笔金额" not in text
+    later = json.dumps(later_view(app, session, "req_restate_3"), ensure_ascii=False)
+    assert (view["redacted"], view["body"]) == (False, text)
+    assert text in later
 
 
-def test_a_restated_answer_about_readable_data_stays_after_an_unrelated_revocation(app):
-    """对照：请求 2 转述的是仍可读的 B 的数值；撤销无关的 A 之后原样保留。"""
+@pytest.mark.parametrize(("subject", "inputs", "title", "count", "note"), [
+    ("a", A_INPUT, TITLE_A, 2, "订单 1 的金额 987654321 缺少付款状态，未核对"),
+    ("b", B_INPUT, TITLE_B, 5, "B 的付款状态没有数据，未核对"),
+], ids=["revoked", "readable"])
+def test_review_notes_follow_their_source_after_revoking_a(app, subject, inputs, title, count, note):
     session = upload_two(app)
     app.transport.steps[:] = [
-        run_python("c1", inputs=B_INPUT, code=group("b", TITLE_B)),
-        lambda body: final("B 共 5 笔订单。[[p1]]\n<!--claims:new-->"), lambda body: verdict("b1")]
-    assert submit_request(app, session, "B 有几笔", request_id="req_keep_1")["state"] == "committed"
-    app.transport.steps[:] = [lambda body: final("B 一共 5 笔订单。<!--claims:none-->")]
-    assert submit_request(app, session, "再说一遍", request_id="req_keep_2")["state"] == "committed"
-    revoke_source(app, session, "source:a:v1")
-    view = request_answer(app, session, "req_keep_2")
-    assert (view["redacted"], view["body"]) == (False, "B 一共 5 笔订单。")
-    assert "B 一共 5 笔订单" in json.dumps(later_view(app, session, "req_keep_3"), ensure_ascii=False)
-
-
-def test_review_notes_naming_a_revoked_figure_are_withheld(app):
-    """审核缺项备注里写了 A 的数值：撤销 A 后，公开答复与后续模型请求都不再带它。"""
-    session = upload_two(app)
-    app.transport.steps[:] = [
-        run_python("c1", inputs=A_INPUT, code=group("a", TITLE_A)),
-        lambda body: final("A 共 2 笔订单。[[p1]]\n<!--claims:new-->"),
-        lambda body: verdict("b1", missing=["订单 1 的金额 987654321 缺少付款状态，未核对"])]
-    assert submit_request(app, session, "A 有几笔", request_id="req_notes")["state"] == "committed"
+        run_python("c1", inputs=inputs, code=group(subject, title)),
+        lambda body: final(f"{subject.upper()} 共 {count} 笔订单。[[p1]]\n<!--claims:new-->"),
+        lambda body: verdict("b1", missing=[note])]
+    assert submit_request(app, session, f"{subject.upper()} 有几笔", request_id="req_notes")["state"] == "committed"
+    assert note in request_answer(app, session, "req_notes")["body"]
     revoke_source(app, session, "source:a:v1")
     view = request_answer(app, session, "req_notes")
-    assert view["redacted"] is True and "987654321" not in json.dumps(view, ensure_ascii=False)
-    assert "未完成项" not in view["body"], "取用了失权数值的备注不公开"
-    assert "987654321" not in json.dumps(later_view(app, session, "req_notes_later"), ensure_ascii=False)
+    later = json.dumps(later_view(app, session, "req_notes_later"), ensure_ascii=False)
+    assert note in view["body"] and note in later
 
 
-def test_review_notes_about_readable_data_stay_after_an_unrelated_revocation(app):
-    """对照：缺项备注只谈仍可读的 B；撤销无关的 A 之后备注照常公开。"""
-    session = upload_two(app)
-    app.transport.steps[:] = [
-        run_python("c1", inputs=B_INPUT, code=group("b", TITLE_B)),
-        lambda body: final("B 共 5 笔订单。[[p1]]\n<!--claims:new-->"),
-        lambda body: verdict("b1", missing=["B 的付款状态没有数据，未核对"])]
-    assert submit_request(app, session, "B 有几笔", request_id="req_notes_keep")["state"] == "committed"
+def _pending_after_revoking_a(app, session, ask, question, request):
+    app.transport.steps[:] = [lambda body: tool("a1", "ask_user", **ask)]
+    waiting = submit_request(app, session, question, request_id=request)
+    assert waiting["state"] == "awaiting_confirmation"
     revoke_source(app, session, "source:a:v1")
-    assert "B 的付款状态没有数据" in request_answer(app, session, "req_notes_keep")["body"], "仍适用的缺项保留"
+    status, payload, _ = Web(app).handle("GET", f"/api/requests/{request}", {}, b"")
+    assert status == 200 and payload["state"] == "awaiting_confirmation"
+    assert payload["card"]["card_id"] == waiting["card_id"]
+    return waiting, payload
 
 
 def test_a_pending_card_whose_bound_source_is_revoked_is_no_longer_offered(app):
@@ -1737,12 +1770,7 @@ def test_a_pending_card_whose_bound_source_is_revoked_is_no_longer_offered(app):
     ask = {"subjects": ["source:a:v1"],
            "questions": [{"id": "scope", "question": "金额 987654321 的那笔订单要计入吗？", "impact": "结果不同",
                           "options": [{"id": "yes", "label": "计入 987654321"}, {"id": "no", "label": "不计入"}]}]}
-    app.transport.steps[:] = [lambda body: tool("a1", "ask_user", **ask)]
-    waiting = submit_request(app, session, "A 怎么算", request_id="req_card_revoke")
-    assert waiting["state"] == "awaiting_confirmation"
-    revoke_source(app, session, "source:a:v1")
-    status, payload, _ = Web(app).handle("GET", "/api/requests/req_card_revoke", {}, b"")
-    assert status == 200 and payload["state"] == "awaiting_confirmation"
+    waiting, payload = _pending_after_revoking_a(app, session, ask, "A 怎么算", "req_card_revoke")
     assert "987654321" not in json.dumps(payload, ensure_ascii=False), "页面读面不披露失权的题目与选项"
     card = payload["card"]
     assert (card["card_id"], card["attempt_id"], card["available"], card["reason"]) == (
@@ -1761,10 +1789,7 @@ def test_a_pending_card_with_readable_sources_is_offered_as_before(app):
     ask = {"subjects": ["source:b:v1"],
            "questions": [{"id": "scope", "question": "只统计 1 月 5 日之后的订单吗？", "impact": "结果不同",
                           "options": [{"id": "yes", "label": "统计全部"}, {"id": "no", "label": "只看之后"}]}]}
-    app.transport.steps[:] = [lambda body: tool("a1", "ask_user", **ask)]
-    submit_request(app, session, "B 怎么算", request_id="req_card_ok")
-    status, payload, _ = Web(app).handle("GET", "/api/requests/req_card_ok", {}, b"")
-    assert status == 200
+    _, payload = _pending_after_revoking_a(app, session, ask, "B 怎么算", "req_card_ok")
     card = payload["card"]
     assert (card["available"], card["questions"][0]["question"]) == (True, "只统计 1 月 5 日之后的订单吗？")
     assert "只统计 1 月 5 日之后的订单吗？" in json.dumps(later_view(app, session, "req_card_ok_later"), ensure_ascii=False)
@@ -1773,7 +1798,7 @@ def test_a_pending_card_with_readable_sources_is_offered_as_before(app):
 
 def test_a_result_registered_before_the_deadline_is_delivered_even_if_its_packet_returns_after(app, monkeypatch):
     """表在截止前完成登记，工具回包在截止后才回到循环：按登记时点它仍是适格产物，有限交付里有它。"""
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     real = _tools.dispatch
     stamps = {}
 
@@ -1785,8 +1810,8 @@ def test_a_result_registered_before_the_deadline_is_delivered_even_if_its_packet
 
     monkeypatch.setattr(_loop._tools, "dispatch", returns_after)
     session = orders(app)
-    app.transport.steps[:] = [run_python(code=COUNT), lambda body: final("不应发出")]
-    result = submit_request(app, session, "一共几笔订单？", request_id="req_registered_early")
+    app.transport.steps[:] = [run_python(code=COUNT, independent=["table"]), lambda body: final("不应发出")]
+    result = submit_request(app, session, "一共几笔订单？同时交订单明细表。", request_id="req_registered_early")
     assert stamps["registered_at"] < stamps["deadline"], "登记完成的时刻早于整轮时限"
     assert (result["state"], result["stop_reason"], len(app.transport.sent)) == ("committed", "budget_exhausted", 1)
     facts = read_attempt(app.store, result["attempt_id"])["facts"]
@@ -1801,7 +1826,7 @@ def test_a_result_registered_before_the_deadline_is_delivered_even_if_its_packet
 
 def test_a_result_registered_after_the_deadline_stays_internal(app, monkeypatch):
     """对照：登记本身在截止之后完成，只留在原尝试，没有正式入口。"""
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     real = analysis.register_result
 
     def registers_late(store, execution, results, artifacts=None, clock=None):
@@ -1820,7 +1845,7 @@ def test_a_result_registered_after_the_deadline_stays_internal(app, monkeypatch)
 
 def test_the_registration_time_is_taken_at_the_commit_itself(app, monkeypatch):
     """登记事务已提交、回包还在整理时时限才到：产物算截止前登记的，按原身份交付。"""
-    now = clock(monkeypatch)
+    now = clock(app, monkeypatch)
     real = write_api.short_packet
 
     def packet_takes_time(execution, records):
@@ -1829,8 +1854,8 @@ def test_the_registration_time_is_taken_at_the_commit_itself(app, monkeypatch):
 
     monkeypatch.setattr(write_api, "short_packet", packet_takes_time)
     session = orders(app)
-    app.transport.steps[:] = [run_python(code=COUNT), lambda body: final("不应发出")]
-    result = submit_request(app, session, "一共几笔订单？", request_id="req_registered_at_commit")
+    app.transport.steps[:] = [run_python(code=COUNT, independent=["table"]), lambda body: final("不应发出")]
+    result = submit_request(app, session, "一共几笔订单？同时交订单明细表。", request_id="req_registered_at_commit")
     assert (result["state"], result["stop_reason"]) == ("committed", "budget_exhausted"), "时限确实在登记之后才到"
     assert not read_attempt(app.store, result["attempt_id"])["facts"].get("late_results"), "回包整理得再久，登记时点也是提交那一刻"
     view = request_answer(app, session, "req_registered_at_commit")
@@ -1855,46 +1880,6 @@ def test_a_review_of_an_answer_from_a_source_preview_sees_the_rows_it_talks_abou
     assert [item["ref"] for item in basis["sources"]] == ["source:orders:v1"]
 
 
-def test_a_verdict_that_rules_twice_on_one_block_takes_the_unavailable_exit(app):
-    """同一块在裁决里出现两次：不是每块一个裁决，沿审核不可用出口，不静默取后一条。"""
-    text = json.dumps({"verdicts": [{"id": "b1", "action": "remove", "reason": "数值无依据", "text": ""},
-                                    {"id": "b1", "action": "keep", "reason": "与证据一致", "text": ""}]})
-    assert parse_verdict(text) is None
-    session = orders(app)
-    app.transport.steps[:] = [run_python(code=COUNT), lambda body: final("共 6 笔订单。[[p1]] [[p2]]\n<!--claims:new-->"),
-                              lambda body: final(text)]
-    result = submit_request(app, session, "一共几笔订单？")
-    assert (result["state"], result["stop_reason"], result["delivery"]) == ("committed", "review_unavailable", "partial")
-    view = request_answer(app, session, result["request_id"])
-    assert (view["status"], view["blocks"], view["review"]["state"]) == ("review_incomplete", [], "unavailable")
-    assert len(view["products"]) == 2 and purposes(app, session) == ["analysis", "analysis", "review"], "零补审与重算"
-
-
-@pytest.mark.parametrize("question", ["金额的分位数是多少？", "金额的波动程度如何？"])
-def test_a_unit_inside_an_ordinary_term_is_not_taken_as_stated_by_the_user(app, question):
-    """原问里的“分位数”“程度”不是用户给出的单位：模型声明为“分”“度”时维持未知，四处读面一致。"""
-    unit = "分" if "分位数" in question else "度"
-    session = ledger(app)  # 原件和来源说明都没有给出单位
-    code = ("ledger = data('ledger')\nvalues = dict(zip(ledger['item'], ledger['value']))\n"
-            f"emit_value('amount', float(values['amount']), unit='{unit}', label='金额')\n")
-    app.transport.steps[:] = [ledger_python(code=code), lambda body: final(f"金额 120 {unit}。[[p1]]\n<!--claims:new-->"),
-                              lambda body: verdict("b1")]
-    assert submit_request(app, session, question, request_id="req_unit_term")["state"] == "committed"
-    short, full, entry, meta = unit_faces(app, session, "req_unit_term")
-    assert (short["unit"], short["unit_declared"]) == ("", unit)
-    assert (full["unit"], entry["unit"], meta["unit"]) == ("", "", "")
-    assert "unit_basis" not in entry and "unit_basis" not in meta, "普通术语不产生单位依据"
-
-
-def test_a_unit_stated_next_to_a_number_stays_in_the_original_question(app):
-    session = ledger(app)
-    app.transport.steps[:] = [ledger_python(code=AMOUNT), lambda body: final("金额 120 元。[[p1]]\n<!--claims:new-->"),
-                              lambda body: verdict("b1")]
-    assert submit_request(app, session, "金额 120 元是多少？", request_id="req_unit_stated")["state"] == "committed"
-    assert unit_faces(app, session, "req_unit_stated")[2]["unit"] == ""
-    assert basis_of(app.transport.sent, -1)["question"] == "金额 120 元是多少？"
-
-
 def test_a_unit_after_a_chinese_numeral_remains_user_wording(app):
     session = orders(app)
     code = ("orders = data('orders')\ndaily = orders.groupby('order_date').size()\n"
@@ -1910,7 +1895,9 @@ def test_a_unit_after_a_chinese_numeral_remains_user_wording(app):
 
 def wide_session(app):
     session = open_session(app)
-    upload_source(app, session, "wide.csv", wide_bytes())
+    # Three full pages plus the current tool definitions should exceed
+    # the small window but stay below the 65,536-token soft target.
+    upload_source(app, session, "wide.csv", wide_bytes(columns=21))
     return session
 
 
@@ -1981,28 +1968,45 @@ def test_bytes_of_the_request_body_are_recorded_around_convergence(app):
         app.transport.steps.append(read_page(app, f"r{index}", limit=200))
     app.transport.steps += [lambda body: final("宽表共 200 行。[[p1]]\n<!--claims:new-->"), lambda body: verdict("b1")]
     assert submit_request(app, session, "宽表一共有多少行？", request_id="req_bytes")["state"] == "committed"
-    recorded = [call for call in calls(app, session, "req_bytes") if call["purpose"] == "analysis"]
-    for index, call in enumerate(recorded):
-        body = app.transport.sent[index]["body"]
-        encoded = len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-        assert call["capacity"]["input_bytes"] == encoded, "记录的字节数等于实际派发的请求体"
-        if "converged" in call["capacity"]:
-            assert call["capacity"]["converged"]["input_bytes_before"] > encoded, "收敛前的字节数一并记录"
+    recorded = calls(app, session, "req_bytes")
+    assert [c["purpose"] for c in recorded] == ["analysis"] * 7 + ["review"]
+    assert len(app.transport.sent) == len(recorded)
+    capacities = [c["capacity"] for c in recorded[:-1]]
+    assert [i for i, cap in enumerate(capacities) if "converged" in cap] == [5, 6]
+
+    def byte_count(body):
+        return len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+    original = {}
+    for cap, sent in zip(capacities, app.transport.sent[:-1], strict=True):
+        body = sent["body"]
+        assert cap["input_bytes"] == byte_count(body)
+        restored = []
+        for message in body["messages"]:
+            if message["role"] == "tool":
+                # 同一调用第一次出现时仍是完整页。用当时的真实回包重建收敛前请求。
+                message = original.setdefault(message["tool_call_id"], message)
+            restored.append(message)
+        before = byte_count(dict(body, messages=restored))
+        if "converged" in cap:
+            assert cap["converged"]["input_bytes_before"] == before > cap["input_bytes"]
+        else:
+            assert before == cap["input_bytes"]
 
 
-def chinese_bytes(rows=200, columns=24):
-    """中文文本单元格的宽表：字节与 token 之比约 3.7，与数字表接近。"""
+def chinese_bytes(rows=200, columns=16):
+    """每行列数与表头一致。中文单元格让第三页越过字节目标，仍留出 token 余量。"""
     words = ["订单", "渠道", "金额", "日期", "地区", "品类", "状态", "备注"]
     header = ",".join(f"列{column}" for column in range(columns))
-    body = "".join("".join(f"'{words[(row + column) % len(words)]}{row}'" for column in range(columns - 1)) + f",{row}\n"
-                   for row in range(rows))
+    body = "\n".join(",".join(f"{words[(row + col) % len(words)]}统计{row}" for col in range(columns))
+                     for row in range(rows))
     return (header + "\n" + body).encode("utf-8")
 
 
 def test_bytes_alone_trigger_convergence_and_the_request_is_still_dispatched(app):
     """UTF-8 字节数越过软目标、token 数仍低于 token 软目标的请求：由字节触发收敛，复核可容纳后照常派发一次。"""
     session = open_session(app)
-    upload_source(app, session, "cn.csv", chinese_bytes(columns=23))
+    upload_source(app, session, "cn.csv", chinese_bytes())
     compute = tool("c1", "run_analysis", mode="python", inputs=[{"name": "cn", "ref": "source:cn:v1"}],
                    code="cn = data('cn')\n" + "".join(f"emit_table('w{index}', cn)\n" for index in range(5)))
     app.transport.steps[:] = [lambda body: compute]

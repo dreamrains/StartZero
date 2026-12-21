@@ -7,7 +7,7 @@ from dataclasses import replace
 from hashlib import sha256
 
 import pytest
-from conftest import final, last_packet, tool, verdict
+from conftest import final, handoff, last_packet, tool, verdict
 from data_kratos.app import create_app
 from data_kratos.contracts.codec import compact
 from data_kratos.contracts.errors import Unavailable
@@ -15,7 +15,7 @@ from data_kratos.context.api import history_prefix_view, history_segment
 from data_kratos.evidence.read_api import authorized_history
 from data_kratos.llm.api import sse
 from data_kratos.read.api import pending_card, request_answer, result_view
-from data_kratos.runtime import _dispatch, api as runtime
+from data_kratos.runtime import _dispatch, _loop, api as runtime
 from data_kratos.storage.api import (append_history, list_model_calls, read_events, read_history, read_history_prefix,
                                      read_result, request_attempts, save_history_prefix)
 from test_t13_confirmation import BOTH, FINAL_85, compute, waiting_for
@@ -136,7 +136,7 @@ def saved_table(app, session, *, padding=NEAR):
     app.transport.steps[:] = [
         lambda _: tool("old-table", "run_analysis", mode="python",
                        inputs=[{"name": "t", "ref": src["ref"]}], code="emit_table('days', data('t'))"),
-        lambda _: final("前段独有文字，旧窗口含 30 行。[[p1]]<!--claims:new-->"),
+        lambda _: final(handoff("前段独有文字，旧窗口含 30 行。[[p1]]", dict(kind="table", ref="p1"))),
         lambda _: verdict("b1"),
     ]
     run = runtime.submit_request(app, session, "早期日表原问：" + padding)
@@ -214,12 +214,25 @@ def test_first_write_rebuilds_and_falls_back_after_index_or_evidence_changes(app
     app.transport.steps[:] = [
         lambda _: tool("second-table", "run_analysis", mode="python",
                        inputs=[{"name": "x", "ref": side["ref"]}], code="emit_table('side', data('x'))"),
-        lambda _: final("独立的结果仍可读。[[p1]]<!--claims:new-->"),
+        lambda _: final(handoff("独立的结果仍可读。[[p1]]", dict(kind="table", ref="p1"))),
         lambda _: verdict("b1"),
     ]
     independent = runtime.submit_request(app, session, "保留独立明细")
     active_window(app, session)
-    set_input_limit(app, 17_000)
+    # This case needs pressure AND enough room to send the authorized baseline.
+    # Measure the actual baseline once. Keep that limit fixed on rebuild,
+    # regardless of catalog growth and the generated identities.
+    assess = _loop.assess_capacity
+    limit = None
+
+    def at_capacity(config, *args):
+        nonlocal limit
+        if limit is None:
+            limit = assess(config, *args)["input_tokens"]
+            assert assess(replace(config, max_input_tokens=limit-1), *args)["decision"] == "over"
+        return assess(replace(config, max_input_tokens=limit), *args)
+
+    monkeypatch.setattr(_loop, "assess_capacity", at_capacity)
     app.history_prefix = True
     original_transport = _dispatch.stream_request
     changes = []
@@ -251,6 +264,7 @@ def test_first_write_rebuilds_and_falls_back_after_index_or_evidence_changes(app
     run = reply(app, session, "短请求可沿授权原文回退")
     [physical] = audit_log(app, session, run)
     proof = physical["capacity"]["history_prefix"]
+    assert proof["before"]["near_limit"] and proof["before"]["decision"] == "ok", proof
     assert proof["projection"] == "baseline" and len(changes) == 2
     assert len(app.transport.sent) == count + 1
     assert read_history(app.store, session)[:len(original_rows)] == original_rows
@@ -259,6 +273,9 @@ def test_first_write_rebuilds_and_falls_back_after_index_or_evidence_changes(app
     if fault == "invalid_index":
         assert proof["fallback"] == "invalid_index"
         assert "99999999" not in read_history_prefix(app.store, session)[0]
+    elif fault == "revoked":
+        assert not proof["unavailable"] and "前段独有文字" in compact(messages(app))
+        assert request_answer(app, session, original["request_id"])["products"] == [ref]
     else:
         assert fault in proof["unavailable"] and "前段独有文字" not in compact(messages(app))
         assert request_answer(app, session, original["request_id"])["products"] == []
@@ -270,7 +287,7 @@ def test_first_write_rebuilds_and_falls_back_after_index_or_evidence_changes(app
 @pytest.mark.parametrize(("condition", "reason"), [
     ("over", "over_capacity"), ("unknown", "capacity_unconfirmed"), ("incomplete", "history_unavailable"),
 ])
-def test_refusal_is_logged_with_zero_physical_dispatches(app, condition, reason):
+def test_refusal_is_logged_with_zero_physical_dispatches(app, condition, reason, monkeypatch):
     session = runtime.open_session(app)
     original = reply(app, session, "首轮：" + NEAR)
     active_window(app, session)
@@ -286,6 +303,9 @@ def test_refusal_is_logged_with_zero_physical_dispatches(app, condition, reason)
         config = replace(config, max_input_tokens=6000)
     reopened = create_app(app.store.root, app.config_dir, transport=app.transport, history_prefix=True)
     reopened.config = lambda: config
+    # A worker opened by the earlier app can still own this same database and session.
+    from data_kratos.runtime import _run
+    monkeypatch.setattr(runtime, "_wake", lambda owner, sid: _run.wake(app, sid))
     before = len(reopened.transport.sent)
     reopened.transport.steps.clear()
     run = runtime.submit_request(reopened, session, "当前原问不能裁掉：" + NEAR)

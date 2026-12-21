@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS sessions(
   session_id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS session_titles(
+  session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
+  title      TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS projects(
   project_id TEXT PRIMARY KEY,
   name       TEXT NOT NULL,
@@ -73,6 +77,7 @@ CREATE TABLE IF NOT EXISTS project_commands(
   digest     TEXT NOT NULL,
   response   TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS project_removals ON project_commands(json_extract(response,'$.removed_project_id'));
 CREATE TABLE IF NOT EXISTS requests(
   request_id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES sessions(session_id),
@@ -244,6 +249,7 @@ CREATE TABLE IF NOT EXISTS attempts(
   finished_at        TEXT
 );
 CREATE INDEX IF NOT EXISTS attempts_request ON attempts(request_id, number);
+CREATE INDEX IF NOT EXISTS attempts_session ON attempts(session_id);
 CREATE TABLE IF NOT EXISTS run_queue(
   seq        INTEGER PRIMARY KEY AUTOINCREMENT,
   attempt_id TEXT NOT NULL UNIQUE REFERENCES attempts(attempt_id),
@@ -339,6 +345,27 @@ CREATE TABLE IF NOT EXISTS answers(
   review     TEXT NOT NULL,
   digest     TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS answer_deliveries(
+  answer_id TEXT PRIMARY KEY REFERENCES answers(answer_id),
+  source_ids TEXT NOT NULL,
+  deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS reports(
+  report_id TEXT PRIMARY KEY,
+  command_id TEXT NOT NULL UNIQUE,
+  fingerprint TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  answer_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  content TEXT NOT NULL,
+  resources TEXT NOT NULL,
+  deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS deleted_versions(
+  file_version_id TEXT PRIMARY KEY REFERENCES file_versions(file_version_id),
+  deleted_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS session_branches(
   session_id      TEXT PRIMARY KEY REFERENCES sessions(session_id),

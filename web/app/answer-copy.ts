@@ -1,3 +1,4 @@
+import { analysisTable } from "./result-meta";
 import { api, type Answer, type Product } from "./api";
 import { answerLayout } from "./answer-layout";
 import { scalar, type Translate } from "./ui";
@@ -80,7 +81,8 @@ async function copyProduct(session: string, answer: string, product: Product, t:
       if (page.row_count !== rowCount || page.columns.length !== columns.length ||
           !page.columns.every((column, index) => column === columns![index]) ||
           page.rows.some(row => row.length !== columns!.length)) throw new Error("table_page");
-      for (const row of page.rows) add(body, row.map(scalar));
+      for (const row of page.rows) add(body, row.map(value =>
+        analysisTable(meta, product.execution_method) && value == null ? t("未知", "Unknown") : scalar(value)));
       offset += page.rows.length;
       if (page.next_offset == null) {
         if (offset !== rowCount) throw new Error("table_page");
@@ -125,9 +127,33 @@ async function copyProduct(session: string, answer: string, product: Product, t:
 }
 
 export async function copyMaterial(session: string, answer: Answer, article: HTMLElement, t: Translate) {
-  const capture = (element: Element): TextPart => ({
-    html: element.innerHTML, plain: (element as HTMLElement).innerText.trim(),
-  });
+  const capture = (element: Element): TextPart => {
+    // The source line is appended once, after the answer. Preserve math in a portable form for plain text.
+    const clone = element.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".sk-source-line").forEach(node => node.remove());
+    clone.querySelectorAll(".katex").forEach(node => {
+      const tex = node.querySelector("annotation")?.textContent;
+      if (tex) node.replaceWith(tex);
+    });
+    // Rich paste uses native list numbering. Plain paste needs the explicit markers.
+    const rich = clone.cloneNode(true) as HTMLElement;
+    rich.querySelectorAll(".sk-anslist__mark").forEach(node => node.remove());
+    const html = rich.innerHTML;
+    // A detached clone has no innerText layout. Preserve table cells and list items explicitly.
+    clone.querySelectorAll("table").forEach(table => {
+      table.replaceWith([...table.rows].map(row => [...row.cells].map(c => c.textContent).join("\t")).join("\n"));
+    });
+    clone.querySelectorAll(".sk-anslist__mark").forEach(mark => mark.append(" "));
+    [...clone.querySelectorAll("ul,ol")].reverse().forEach(list => {
+      const nested = list.parentElement?.tagName === "LI";
+      const rows = [...list.children].map(li => li.textContent).join("\n");
+      list.replaceWith(nested ? "\n  " + rows.replaceAll("\n", "\n  ") + "\n" : rows);
+    });
+    clone.querySelectorAll("blockquote").forEach(quote => {
+      quote.replaceWith("> " + [...quote.childNodes].map(child => child.textContent).join("\n").replaceAll("\n", "\n> "));
+    });
+    return { html, plain: [...clone.childNodes].map(node => node.textContent).join("\n").trim() };
+  };
   const prose = new Map([...article.querySelectorAll<HTMLElement>("[data-answer-block]")]
     .map(element => [element.dataset.answerBlock, capture(element)]));
   const notes = [...article.querySelectorAll("[data-answer-note]")].map(capture);
@@ -136,9 +162,10 @@ export async function copyMaterial(session: string, answer: Answer, article: HTM
     if (JSON.stringify(current) !== JSON.stringify(answer)) throw new CopyViewChanged(current);
   };
   await check();
-  const products = new Map(await Promise.all(answer.product_views.filter(product => product.status === "available")
-    .map(async product => [product.ref, await copyProduct(session, answer.answer_id, product, t)] as const)));
   const { sections, trailing } = answerLayout(answer);
+  const visible = [...new Map([...sections.flatMap(section => section.products), ...trailing].map(p => [p.ref, p])).values()];
+  const products = new Map(await Promise.all(visible.filter(product => product.status === "available")
+    .map(async product => [product.ref, await copyProduct(session, answer.answer_id, product, t)] as const)));
   const fragment = document.createElement("section");
   const text: string[] = [];
   function addText(part?: TextPart) {
@@ -150,7 +177,7 @@ export async function copyMaterial(session: string, answer: Answer, article: HTM
   }
   function addProduct(product: Product) {
     const material = products.get(product.ref);
-    if (material) { fragment.append(material.node); text.push(material.plain); }
+    if (material) { fragment.append(material.node); text.push(material.plain); products.delete(product.ref); }
   }
   for (const { block, products } of sections) {
     addText(prose.get(block.id));

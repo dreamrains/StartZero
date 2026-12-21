@@ -2,6 +2,7 @@
 
 import csv
 import sqlite3
+from contextlib import closing
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
@@ -110,5 +111,5 @@ def test_invalid_window_column_and_source_do_not_execute(app):
         result = submit_request(app, session, f"比较测试 {index}")
         assert result["executions"] == 0
         assert last_packet(app.transport.sent, "compare")["not_executed"]
-    with sqlite3.connect(app.store.root / "kratos.db") as database:
+    with closing(sqlite3.connect(app.store.root / "kratos.db")) as database:
         assert database.execute("SELECT COUNT(*) FROM executions").fetchone()[0] == 0

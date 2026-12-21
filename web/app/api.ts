@@ -1,9 +1,11 @@
 export type Session = { session_id: string; created_at: string; title: string | null; project_id: string | null;
-  parent_id: string | null; latest_answer_id: string | null };
+  parent_id: string | null; latest_answer_id: string | null;
+  attention_id?: string | null; attention_state?: "failed" | "awaiting_confirmation" | null };
 export type Project = { project_id: string; name: string; created_at: string };
 
 export type Settings = {
   configured: boolean;
+  python_enabled?: boolean;
   model?: string;
   detail?: string;
   editable?: Record<string, string | number | null>;
@@ -51,10 +53,17 @@ export type Description = {
 export type Source = {
   ref: string; source_id?: string; name: string; filename: string; version: number; row_count: number;
   worksheet?: string; format?: string; readable: boolean; columns: string[];
+  overview?: { blanks: { column: string; count: number }[]; check_layout?: boolean; missing_formula_caches?: number };
 };
 export type SourceDetail = Source & Page & {
   description?: Description;
-  table_info?: { missing_formula_caches?: number };
+  table_info?: { missing_formula_caches?: number; layout?: {
+    possible_month_sheet?: string; incomplete_header?: number[]; possible_header_rows?: number[];
+    sum_matches?: [number, number][]; single_cell_rows?: number[];
+    possible_total_rows?: number[]; possible_notes?: number[]; merged_ranges?: string[]; merges_unchecked?: boolean;
+    missing_formula_cells?: string[]; filled_cells?: string[];
+  } };
+  dtypes?: { name: string; dtype: string; non_null?: number }[];
 };
 export type ImportTicket = Source | {
   status: "needs_sheet"; ticket_id: string; filename: string; worksheets: string[];
@@ -69,24 +78,57 @@ export type Product = {
   kind: string;
   status: string;
   reason?: string;
+  execution_id?: string;
+  execution_method?: string;
+  execution_inputs?: string[];
   meta: {
-    title?: string; label?: string; value?: unknown; unit?: string; scope?: string;
-    row_count?: number; data_ref?: string; chart?: { y: string; unit?: string };
+    role?: "coefficients" | "sample_sizes";
+    title?: string; label?: string; value?: unknown; unit?: string; scope?: string; summary_text?: string;
+    row_count?: number; column_units?: Record<string, string>; data_ref?: string; chart?: { y: string; unit?: string; illustration?: "mechanism" | "example"; origin?: string; purpose?: string };
+    metric_basis?: {
+      grain?: string;
+      source?: string;
+      input_rows?: number;
+      measures?: { name: string; op: string; left?: string; right?: string; column?: string; denominator?: string; other?: string;
+        divisor?: number; ratio_scope?: string; value?: unknown }[];
+      calculations?: Record<string, { valid: number; missing: number; excluded: number;
+        value_scope?: string; value?: number | null; numerator_valid?: number; denominator_valid?: number;
+        paired_numerator_sum?: number | null; paired_denominator_sum?: number | null;
+        known_ratio?: number | null; denominator_sum?: number | null;
+        full_denominator_sum?: number | null; numerator_sum?: number | null }>;
+      input_units?: Record<string, string>;
+    };
+    conversion?: { input: string; input_rows: number; columns: { column: string; target_type: string;
+      original_missing: number; failed: number; converted: number; new_missing: number }[] };
+    calculations?: { label: string; formula: string; unit?: string; coverage?: number[];
+      periods?: { start: string; end: string; valid: number; rows: number; denominator_valid: number | null }[] }[];
   };
   files: { format: string; status: string; reason?: string; filename?: string }[];
 };
 export type AnswerNoteCode = string | { code: "result_file_unavailable"; label: string };
+/** A hypothesis (H…) or a proposed action (A…) the author filed with an answer; it hangs on the block that states it. */
+export type Investigation = {
+  id: string; revision: number; status?: string;
+  type?: string; claim?: string; metric?: string; scope?: string; test?: string; signal?: string;
+  needs?: string; limit?: string; gap?: string; prior?: string;
+  target?: string; window?: string; action?: string; basis?: string; verify?: string; stop?: string; when?: string[];
+  links: { role: string; ref: string; method: string; execution?: string; sources?: string[]; parents?: string[]; facts?: Record<string, string> }[];
+};
+/** The same record read now: which of its results are still readable, and the status that follows from it. */
+export type InvestigationReading = Investigation & { key: string; current_status: string; stale_refs: string[] };
+export type TableDisplay = { labels?: string[]; columns: string[]; rows: number; caption: string; cite: string; prose: string };
 export type Answer = {
   answer_id: string; body: string; status: string; delivery: string; redacted: boolean;
   body_code?: string;
   review: { state: string };
-  blocks: { id: string; refs: string[]; text: string }[];
+  blocks: { id: string; refs: string[]; text: string; table_display?: TableDisplay; investigation?: Investigation }[];
+  investigations?: InvestigationReading[];
   notes: string[];
   note_codes?: Record<number, AnswerNoteCode>;
-  items: { id: string; kind: string; label: string; state: string; ref?: string; block?: string; reason?: string }[];
+  items: { id: string; kind: string; label: string; state: string; ref?: string; block?: string; missing?: string; reason?: string }[];
   product_views: Product[];
   citations: Record<string, string>;
-  sources: { ref: string; description_revision: number; description: Description | null }[];
+  sources: { ref: string; status?: string; description_revision: number; description: Description | null }[];
 };
 export type AnswerUsage = {
   status: string; dispatches?: number;
@@ -187,9 +229,12 @@ export function errorText(error: unknown, t: (zh: string, en: string) => string)
       case "project_changed": return t("会话归属已更新，请核对当前项目", "The session moved. Check its current project.");
       case "source_version_changed": return t("来源已换版，请确认使用哪个版本", "The source version changed. Confirm which version to use.");
       case "attempt_not_awaiting": return t("该轮已不再等待确认", "This request is no longer awaiting confirmation.");
+      case "binding_removed": return t("该来源已从原会话移除", "Source removed from the original chat.");
+      case "source_deleted": return t("源文件已删除", "Source file deleted.");
       case "revoked": return t("读取权限已撤销", "Read access was revoked.");
       case "other_session": return t("当前会话无权读取此内容", "This content is outside the current session.");
       case "session_unavailable": return t("会话不可用", "Session unavailable");
+      case "commit_unconfirmed": return t("刚才未能查到运行状态，请先核对原会话。", "The status check was unavailable. Check the original chat before sending again.");
       case "answer_unavailable": return t("答复不可用", "Answer unavailable");
       case "data_root_moved": return t("数据位置已迁移，请从新位置重启", "The data location moved. Restart from the new location.");
     }
@@ -279,7 +324,43 @@ const result = (id: string, ref: string) => `${session(id)}/results/${enc(ref)}`
 const page: Fields = { columns: "array", rows: "array", row_count: "number" };
 const request: Fields = { request_id: "string", attempt_id: "string", state: "string" };
 
+export type ReportContent = Pick<Answer, "answer_id" | "delivery" | "redacted" | "blocks" | "citations" |
+  "notes" | "items" | "product_views" | "sources"> & {
+  has_files: boolean; question?: string;
+  versions: { source_id: string; name: string; version: number; worksheet?: string; file_version_id: string; status?: string }[];
+};
+export type ReportPreview = { content: ReportContent; revision?: string; question?: string; reason?: string };
+export type ReportSummary = { report_id: string; answer_id: string; title: string; created_at: string; state: string;
+  origin: string; session_id: string; delivery: string };
+export type Report = ReportSummary & { content: ReportContent };
+const report = (id: string) => "/api/reports/" + enc(id);
+const reportFields: Fields = { report_id: "string", answer_id: "string", title: "string", created_at: "string" };
+
+export async function saveDownload(response: Response, fallback: string) {
+  const file = response.headers.get("Content-Disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file ? decodeURIComponent(file) : fallback;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const api = {
+  reportExport: (id: string, format: string) => send(`${report(id)}/exports/${enc(format)}`),
+  reportSource: (id: string, sourceId: string) => object<Page>(`${report(id)}/sources/${enc(sourceId)}`, page),
+  reportPreview: (id: string, answer: string) => object<ReportPreview>(
+    `${session(id)}/answers/${enc(answer)}/report-preview`, { content: "object" }),
+  saveReport: (data: { session_id: string; answer_id: string; revision: string; command_id: string;
+    title: string; include_question: boolean }) =>
+    object<Pick<ReportSummary, "report_id" | "title">>("/api/reports", reportFields, post(data)),
+  reports: (query: string) => list<ReportSummary>("/api/reports?q=" + enc(query), reportFields),
+  report: (id: string) => object<Report>(report(id), { ...reportFields, content: "object" }),
+  reportTable: (id: string, ref: string, offset: number) =>
+    object<Page>(`${report(id)}/tables/${enc(ref)}?offset=${offset}`, page),
+  reportChart: (id: string, ref: string) => send(`${report(id)}/charts/${enc(ref)}`),
+  renameReport: (id: string, title: string) => send(report(id) + "/rename", post({ title })),
+  deleteReport: (id: string) => send(report(id) + "/delete", post()),
   settings: () => object<Settings>("/api/settings", { configured: "boolean" }),
   dataLocation: () => object<DataLocation>("/api/data-location", {
     path: "string", source: "string", default: "string", can_move: "boolean", restart_required: "boolean",
@@ -291,15 +372,21 @@ export const api = {
   cleanupData: (path: string) => send("/api/data-location/cleanup", post({ path })),
   saveSettings: (draft: Record<string, string>) =>
     object<{ settings: Settings }>("/api/settings/test-and-save", { settings: "object" }, post(draft)),
+  setPythonEnabled: (python_enabled: boolean) => object<Settings>(
+    "/api/settings/execution", { configured: "boolean", python_enabled: "boolean" }, post({ python_enabled })),
   sessions: () => list<Session>("/api/sessions", { session_id: "string", created_at: "string" }),
   newSession: (project_id?: string, command_id?: string) =>
     object<{ session_id: string }>("/api/sessions", { session_id: "string" }, post({ project_id, command_id })),
   forkSession: (id: string, command_id: string, answer_id: string, include_answer: boolean) =>
     object<{ session_id: string }>(`${session(id)}/branches`, { session_id: "string" }, post({ command_id, answer_id, include_answer })),
+  deleteAnswer: (id: string, answer: string) => send(`${session(id)}/answers/${enc(answer)}/delete`, post()),
+  renameSession: (id: string, title: string) =>
+    object<{ title: string }>(session(id) + "/rename", { title: "string" }, post({ title })),
   deleteSession: (id: string) => send(`${session(id)}/delete`, post()),
   projects: () => list<Project>("/api/projects", { project_id: "string", name: "string", created_at: "string" }),
   createProject: (command_id: string, name: string) =>
     object<Project>("/api/projects", { project_id: "string", name: "string", created_at: "string" }, post({ command_id, name })),
+  removeProject: (id: string, command_id: string) => send(`/api/projects/${enc(id)}/remove`, post({ command_id })),
   assignProject: (id: string, command_id: string, project_id: string | null, expected_project_id: string | null) =>
     send(`${session(id)}/project`, post({ command_id, project_id, expected_project_id })),
   turns: (id: string) => list<Turn>(`${session(id)}/turns`, { ...request, question: "string", stage: "string", inputs: "array" }),
@@ -322,6 +409,8 @@ export const api = {
     object<RunInput>(`${run(id, attempt)}/inputs/${enc(input)}/retrieve`, { input_id: "string", text: "string", state: "string" }, post()),
   editQueued: (id: string, attempt: string, expected_question: string, question: string) =>
     send(`${run(id, attempt)}/edit`, post({ expected_question, question })),
+  reorder: (id: string, attempt: string, command_id: string, expected: string[], position: number) =>
+    send(`${run(id, attempt)}/reorder`, post({ command_id, expected, position })),
   prioritize: (id: string, attempt: string, command_id: string) =>
     send(`${run(id, attempt)}/priority`, post({ command_id })),
   sources: (id: string) => list<Source>(`${session(id)}/sources`, {
@@ -342,6 +431,8 @@ export const api = {
       post({ command_id, file_id, file_version_id, worksheet })),
   removeBinding: (id: string, sourceId: string, command_id: string) =>
     send(`${session(id)}/source-bindings/${enc(sourceId)}/remove`, post({ command_id })),
+  deleteVersion: (file: string, version: string, command_id: string) =>
+    send(`/api/personal-files/${enc(file)}/versions/${enc(version)}/delete`, post({ command_id })),
   revokeVersion: (file: string, version: string, command_id: string) =>
     send(`/api/personal-files/${enc(file)}/versions/${enc(version)}/revoke`, post({ command_id })),
   description: (id: string, ref: string, body: Omit<Description, "revision"> & { expected_revision: number }) =>

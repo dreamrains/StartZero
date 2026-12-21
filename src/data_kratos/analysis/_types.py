@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import re
 from datetime import date, datetime, time
+from decimal import Decimal, DecimalException, localcontext
+from fractions import Fraction
 from numbers import Real
 
 import pandas as pd
@@ -21,11 +23,83 @@ BOOL_VALUES = {"true": True, "false": False, "yes": True, "no": False, "是": Tr
 SUFFIX_SCALES = dict.fromkeys("人个次天元件台笔条", 1) | {"万": 10_000, "亿": 100_000_000}
 NUMBER_FORMATS = ("decimal_point", "decimal_comma")
 NUMERIC_TARGETS = ("numeric", "percentage_to_float", "numeric_with_suffix")
+RATIO_SCOPES = ("full", "paired", "columns")
 LEADING_ZERO = re.compile(r"[+-]?0[0-9]+")
 DATE_CODE = re.compile(r"[0-9]{8}")
+YEAR_FIRST_SLASH = re.compile(r"^([0-9]{4})/([0-9]{1,2})/([0-9]{1,2})(?=$|[ T])")
 DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y年%m月%d日", "%Y-%m-%dT%H:%M:%S",
                 "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M",
                 "%m/%d/%Y", "%d/%m/%Y", "%m-%d-%Y", "%d-%m-%Y")
+
+
+def point_change(after_scale, before_scale, after="left", before="right"):
+    """Use the same factors to calculate and explain a percentage-point change."""
+    a, b = 100 // after_scale, 100 // before_scale
+    if a == b == 100:
+        formula = f"({after} - {before}) × 100（两列为比例小数）"
+    else:
+        formula = (after if a == 1 else f"({after} × 100)") + " - " + (
+            before if b == 1 else f"({before} × 100)")
+    return formula, lambda x, y: x * a - y * b
+
+
+def numeric_total(values, divisor=1):
+    """Aggregate finite operands only. Empty samples and unrepresentable totals stay unknown."""
+    if not values:
+        return None
+    try:
+        if all(type(x) is int for x in values):
+            total = sum(values)
+            if divisor != 1:
+                total /= divisor
+        else:
+            # Sum the decimal representations used by the registry before converting back.
+            # Cover the full span of finite binary64 exponents, including cancellation.
+            with localcontext() as ctx:
+                ctx.prec = 650 + len(str(len(values)))
+                total = float(sum(Decimal(str(x)) for x in values) / Decimal(str(divisor)))
+        return total if finite_number(total) else None
+    except (DecimalException, ValueError, OverflowError, ZeroDivisionError):
+        return None
+
+
+def ratio_of_sums(pairs, scope):
+    """Give partial coverage from the same rows as the known ratio."""
+    members = [(a, b) for a, b in pairs if a is not None and b is not None]
+    numerator = numeric_total([a for a, _ in members])
+    denominator = numeric_total([b for _, b in members])
+
+    def divide(a, b):
+        if a is None or not b:
+            return None
+        try:
+            # Divide the same decimal operands shown in the registry, as in derive and emit_ratio.
+            value = a / b if type(a) is type(b) is int else float(Fraction(str(a)) / Fraction(str(b)))
+        except OverflowError:
+            return None
+        return value if finite_number(value) else None
+
+    known = divide(numerator, denominator)
+    complete = len(members) == len(pairs)
+    details = {"ratio_scope": scope, "rows_total": len(pairs), "paired_rows": len(members), "known_ratio": known}
+    if scope == "columns":
+        # Keep the paired diagnostic separate from the operands that produced the value.
+        details.update(paired_numerator_sum=numerator, paired_denominator_sum=denominator)
+        if complete:
+            details.update(numerator_valid=len(pairs), denominator_valid=len(pairs))
+        else:
+            top = [a for a, _ in pairs if a is not None]
+            base = [b for _, b in pairs if b is not None]
+            details.update(numerator_valid=len(top), denominator_valid=len(base))
+            numerator, denominator = numeric_total(top), numeric_total(base)
+        full_denominator = denominator if details["denominator_valid"] == len(pairs) else None
+        value = known if complete else divide(numerator, denominator)
+    else:
+        full_denominator = denominator if complete else (
+            numeric_total([b for _, b in pairs]) if all(b is not None for _, b in pairs) else None)
+        value = None if scope == "full" and not complete else known
+    return value, {**details, "numerator_sum": numerator, "denominator_sum": denominator,
+                   "full_denominator_sum": full_denominator}
 
 
 def needs_number_format(value, target: str) -> bool:
@@ -41,8 +115,8 @@ def needs_number_format(value, target: str) -> bool:
 
 
 def require_number_format(series, toc):
-    if series.map(ambiguous_number).any():
-        raise Invalid(f"列 {series.name!r} 的数字格式有歧义，请先声明小数点及千位格式并转换", toc)
+    if not pd.api.types.is_numeric_dtype(series) and any(ambiguous_number(v) for v in series):
+        raise Invalid(f"列 {series.name!r} 的数字格式有歧义。请核实小数点与千位符，依据不足时请用户确认后再转换", toc)
 
 
 def _scaled(value, suffixes, fmt):
@@ -79,6 +153,34 @@ def _datetime(value, fmt):
     return INVALID
 
 
+def calendar_timestamp(value):
+    """Parse typed dates, ISO timestamps and unambiguous year-first slash dates."""
+    if isinstance(value, (dict, list)) or pd.isna(value):
+        return None
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime.combine(value, time.min)
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    text = YEAR_FIRST_SLASH.sub(
+        lambda matched: "-".join(part.zfill(width) for part, width in zip(matched.groups(), (4, 2, 2))),
+        text, count=1,
+    )
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    # Keep fractions smaller than a microsecond when present.
+    if "." in text or "," in text:
+        try:
+            return pd.Timestamp(text.replace(",", "."))
+        except (ValueError, OverflowError):
+            pass
+    return parsed
+
+
 def scalar_kind(value) -> str | None:
     if isinstance(value, bool):
         return "bool"
@@ -100,7 +202,7 @@ def convert_value(value, target: str, fmt: str | None = None):
         return number(value, fmt)
     if target == "percentage_to_float":
         parsed = _scaled(value, {"%": 1}, fmt)
-        return parsed / 100 if parsed is not INVALID else INVALID
+        return float(Decimal(str(parsed)).scaleb(-2)) if parsed is not INVALID else INVALID
     if target == "numeric_with_suffix":
         return _scaled(value, SUFFIX_SCALES, fmt)
     if target == "bool":
@@ -123,7 +225,7 @@ def preview_value(value):
     return value
 
 
-def diagnose(column: str, series: pd.Series, declared_type=None) -> dict:
+def diagnose(column: str, series: pd.Series, declared_type=None, *, rate_scale=None, excluded=()) -> dict:
     values = series.dropna().tolist()
     base = {"column": column, "current_type": declared_type or pd.api.types.infer_dtype(values, skipna=True),
             "original_missing": len(series) - len(values), "sample": [preview_value(value) for value in values[:8]]}
@@ -137,6 +239,13 @@ def diagnose(column: str, series: pd.Series, declared_type=None) -> dict:
         return report("keep", "没有非缺失值")
     if declared_type == "category":
         return report("keep", "已登记为类别")
+    if rate_scale:
+        if not excluded:
+            return report("keep", "已登记比例小数" if rate_scale == 1 else "已登记百分数")
+        pending = series.iloc[[pos - 1 for pos in excluded]].dropna().tolist()
+        unmatched = sum(convert_value(value, "percentage_to_float") is INVALID for value in pending)
+        return report("percentage_to_float", "沿用已知尺度，仍有未确认值" if unmatched else "已知比例与带 % 文本",
+                      apply=not unmatched, successes=len(values) - unmatched)
     if any(isinstance(value, str) and LEADING_ZERO.fullmatch(value.strip()) for value in values):
         return report("keep", "含前导零的数字文本，保留原编码")
     if any(scalar_kind(value) is None and not isinstance(value, Real) for value in values):
@@ -179,6 +288,36 @@ def diagnose(column: str, series: pd.Series, declared_type=None) -> dict:
         return report("numeric", "全列符合无歧义的数值格式" if hits == len(values) else "含原始坏值或混合类型",
                       apply=hits == len(values), successes=hits)
     return report("keep", "无可自动采用的转换")
+
+
+def rate_view(frame):
+    """Analysis sees gaps where a retained cell has no established scale."""
+    excluded = frame.attrs.get("rate_exclusions", {})
+    if not excluded:
+        return frame
+    result = frame.copy(deep=False)
+    for col, positions in excluded.items():
+        values = normalized_values(frame[col])
+        for pos in positions:
+            values[pos - 1] = None
+        result[col] = pd.Series(values, index=frame.index, dtype=object)
+    result.attrs.pop("rate_exclusions", None)
+    return result
+
+
+def project_cell_rows(result, frame, origins):
+    """Remap cell metadata after filtering, reordering, or renaming."""
+    for key in ("rate_exclusions", "date_only_rows"):
+        marked = frame.attrs.get(key)
+        if not marked:
+            continue
+        result.attrs[key] = {}
+        for name, origin in origins.items():
+            if origin in marked:
+                positions = set(marked[origin])
+                rows = [n for n, index in enumerate(result.index, 1) if index + 1 in positions]
+                if rows:
+                    result.attrs[key][name] = rows
 
 
 def normalized_values(series: pd.Series) -> list:

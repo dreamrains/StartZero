@@ -27,3 +27,24 @@ def column_ids(values, available, path: list) -> list[str]:
     for column in values:
         column_id(column, available, path + [column])
     return values
+
+
+SAVE_PARAMS = {
+    "save_as": {"type": "string", "description": "用户明确另存时提供目标名称"},
+    "replace_ref": {"type": "string", "description": "仅明确替换时提供同名对象的当前确切结果引用"},
+    "formats": {"type": "array", "items": {"enum": ["csv", "xlsx", "json"]}, "description": "需要的实际导出格式"},
+}
+
+
+def save_options(args):
+    name = args.get("save_as")
+    if "save_as" in args and (not isinstance(name, str) or not name.strip() or len(name) > 128
+                               or any(ord(char) < 32 or char in ':\\/?*"<>|' for char in name)):
+        raise Invalid("另存名称须为 1—128 个合法字符", ["args", "save_as"])
+    replacement = args.get("replace_ref")
+    if "replace_ref" in args and (not name or not isinstance(replacement, str) or not replacement.startswith("result:")):
+        raise Invalid("替换须给名称和当前确切结果引用", ["args", "replace_ref"])
+    formats = args.get("formats", ["csv"])
+    if not isinstance(formats, list) or not formats or any(fmt not in ("csv", "xlsx", "json") for fmt in formats):
+        raise Invalid("formats 须选择 csv、xlsx、json", ["args", "formats"])
+    return {"formats": list(dict.fromkeys(formats)), **({"save_as": name.strip()} if name else {})}

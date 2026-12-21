@@ -1,3 +1,4 @@
+import sqlite3
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -11,6 +12,9 @@ sys.path.insert(0, str(TESTS))
 FIXTURES = TESTS / "fixtures"
 KEY = "sk-test-key-0000000000000000"
 ORDERS = FIXTURES / "orders.csv"
+LEDGER = b"item,value\namount,120\ncoupon,20\nchannel_fee,15\n"
+TWO_ORDERS = b"order_id,order_date,amount\n1,2026-01-05,987654321\n2,2026-01-06,123456789\n"  # 两笔
+FIVE_ORDERS = b"order_id,order_date,amount\n1,2026-01-05,5\n2,2026-01-06,10\n3,2026-01-07,15\n4,2026-01-08,20\n5,2026-01-09,25\n"  # 五笔
 
 
 @pytest.fixture
@@ -42,6 +46,58 @@ def app(data_dir, config_dir):
 @pytest.fixture
 def orders_csv():
     return ORDERS
+
+
+def orders(app):
+    from data_kratos.runtime.api import open_session, upload_source
+
+    session = open_session(app)
+    upload_source(app, session, "orders.csv", ORDERS.read_bytes())
+    return session
+
+
+def rows(app, sql, params=()):
+    with sqlite3.connect(app.store.root / "kratos.db") as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+def ledger(app, data=LEDGER):
+    from data_kratos.runtime.api import open_session, upload_source
+
+    session = open_session(app)
+    upload_source(app, session, "ledger.csv", data)
+    return session
+
+
+def upload_two(app):
+    from data_kratos.runtime.api import open_session, upload_source
+
+    session = open_session(app)
+    upload_source(app, session, "a.csv", TWO_ORDERS)
+    upload_source(app, session, "b.csv", FIVE_ORDERS)
+    return session
+
+
+def context(session_id, attempt="att_1", call="call_1"):
+    return {"session_id": session_id, "request_id": "req_1", "attempt_id": attempt, "call_id": call}
+
+
+def bound(app, session_id, name="orders"):
+    from data_kratos.sources.read_api import read_version
+
+    view = read_version(app.store, session_id, f"source:{name}")
+    return [{"name": name, "ref": view.ref, "source_id": view.source_id, "sha256": view.sha256,
+             "row_count": view.row_count, "frame": view.frame}]
+
+
+def is_review_packet(body):
+    """Identify actual review input independently of system prompt wording."""
+    import json
+    try:
+        payload = json.loads(body["messages"][-1]["content"])
+    except (ValueError, TypeError):
+        return False
+    return isinstance(payload, dict) and {"review_index", "candidate", "evidence"} <= payload.keys()
 
 
 def tool(call_id, name, **arguments):

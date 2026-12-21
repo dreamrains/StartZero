@@ -6,12 +6,15 @@ from data_kratos.contracts.errors import KratosError, Unavailable
 from data_kratos.evidence.read_api import (answer_usage, answer_view, download, read_members, request_answer_view,
                                           session_answers as _session_answers)
 from data_kratos.read import _reproduction
+from data_kratos.read._report_export import report_export
+from data_kratos.read._reports import report_source, report_chart, report_detail, report_list, report_preview, report_table
 from data_kratos.read._files import file_page, session_files
 from data_kratos.sources.read_api import check_read_access, inspect_version, list_sources, personal_files, preview_file_version
 from data_kratos.storage.api import (list_projects, list_sessions, read_attempt, read_card, read_events,
                                      require_live_session, session_turn_records)
 
-__all__ = ["session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
+__all__ = ["report_export", "report_source", "report_chart", "report_detail", "report_list", "report_preview", "report_table",
+           "session_sources", "source_detail", "result_file", "result_view", "read_run", "session_events",
            "read_answer", "request_answer", "session_answers", "pending_card", "personal_file_list",
            "personal_file_preview", "file_page", "session_files", "sessions", "session_turns", "projects",
            "reproduction_file", "read_answer_usage"]
@@ -71,10 +74,12 @@ def personal_file_preview(app, file_id: str, file_version_id: str, worksheet: st
 
 def result_file(app, session_id: str, ref: str, fmt: str, answer_id: str | None = None) -> dict:
     """实际文件只经这一处授权读面取得；旧链接或文件引用只负责定位。"""
+    require_live_session(app.store, session_id)
     return download(app.store, session_id, ref, fmt, answer_id)
 
 
 def result_view(app, session_id: str, ref: str, offset: int = 0, limit: int | None = None) -> dict:
+    require_live_session(app.store, session_id)
     return read_members(app.store, session_id, ref, offset, limit)
 
 
@@ -119,6 +124,8 @@ def stage_of(attempt: dict) -> str:
         return "reviewing"
     if review.get("state") in ("failed", "unavailable"):
         return "review_failed"
+    if review.get("state") in ("passed", "partial"):
+        return "processing"
     last = facts.get("last_execution")
     if last == "completed":
         return "computed"
@@ -128,6 +135,7 @@ def stage_of(attempt: dict) -> str:
 
 
 def read_answer(app, session_id: str, answer_id: str) -> dict:
+    require_live_session(app.store, session_id)
     return answer_view(app.store, session_id, answer_id)
 
 

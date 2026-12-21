@@ -7,12 +7,13 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
-from conftest import final, last_packet, tool, verdict
+from conftest import final, handoff, last_packet, tool, verdict
 
 from data_kratos.analysis.api import search_methods, signature
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
 from data_kratos.evidence.read_api import execution_receipt, read_ref
+from data_kratos.read.api import request_answer
 from data_kratos.runtime.api import open_session, submit_request
 from data_kratos.sources import _table
 
@@ -35,7 +36,7 @@ def run(app, session, ref, method, rules, *, question=None, invalid=False):
     args = {"input": "table", **rules}
     app.transport.steps[:] = [lambda body: tool(call_id, "run_analysis", mode="method", method=method, args=args,
         inputs=[{"name": "table", "ref": ref}]),
-        lambda body: final("该参数无法执行。<!--claims:none-->" if invalid else "已按请求核对。[[p1]]\n<!--claims:new-->"),
+        lambda body: final("该参数无法执行。<!--claims:none-->" if invalid else handoff("已按请求核对。[[p1]]", dict(kind="table", ref="p1"))),
         *([] if invalid else [lambda body: verdict("b1")])]
     reply = submit_request(app, session, question or f"执行 {method}")
     packet = last_packet(app.transport.sent, call_id)
@@ -46,6 +47,28 @@ def run(app, session, ref, method, rules, *, question=None, invalid=False):
     receipt = execution_receipt(app.store, session, packet["execution_id"])
     results = {item["kind"]: read_ref(app.store, session, item["ref"]) for item in packet["results"]}
     return {"answer_id": reply["answer_id"], "execution": receipt, "products": results}
+
+
+@pytest.mark.parametrize("extra,failed", [("", 0), ("unknown\n", 1)])
+def test_conversion_fact_keeps_method_and_coverage_through_publication(app, extra, failed):
+    session = open_session(app)
+    ref = upload(Web(app), session, "rates.csv", ("rate\n12.5%\n" + extra).encode())["ref"]
+    rule = dict(column="rate", target_type="percentage_to_float", on_error="keep")
+    app.transport.steps[:] = [
+        lambda _: tool("convert", "run_analysis", mode="method", method="convert.types@1",
+                       inputs=[{"name": "t", "ref": ref}], args={"input": "t", "conversions": [rule]}),
+        lambda _: final("[[p2:conversion1]]\n<!--claims:new-->"), lambda _: verdict("b1")]
+    reply = submit_request(app, session, "说明百分数文本的转换方式和处理范围。")
+    table, summary = last_packet(app.transport.sent, "convert")["results"]
+    assert table["preview"][0] == [0.125]
+    if failed:
+        assert table["preview"][1] == ["unknown"]
+    fact = summary["inline_facts"]["[[p2:conversion1]]"]
+    formula = read_ref(app.store, session, table["ref"])["meta"]["calculations"][0]["formula"]
+    assert formula in fact and "去掉百分号后除以 100" in formula
+    assert f"转换成功 1 行，失败 {failed} 行" in fact
+    answer = request_answer(app, session, reply["request_id"])
+    assert fact in answer["body"]
 
 
 def write_receipt(path, result):
@@ -99,6 +122,7 @@ def test_delimited_regional_numbers_and_missing_text_survive_upload_analysis_and
 
     _, structured, _ = web.handle("POST", route, {"filename": ["amounts.json"]}, b'{"amount":["1.234","2.345",0]}')
     for raw_source in (source, structured):
+        assert raw_source["overview"]["number_format_choice"] == ["amount"]
         for method, columns in (("describe.numeric@1", {"column": "amount"}),
                                 ("describe.numeric@2", {"columns": ["amount"]})):
             rejected = run(app, session, raw_source["ref"], method, columns, invalid=True)
@@ -111,9 +135,29 @@ def test_delimited_regional_numbers_and_missing_text_survive_upload_analysis_and
         converted = run(app, session, source["ref"], "convert.types@1", {"conversions": [
             {"column": "amount", "target_type": "numeric", "on_error": "keep", "format": fmt}]})
         assert amount_rows(converted) == expected
+        meta = converted["products"]["table"]["meta"]
+        assert meta["conversion"]["columns"][0]["format_choices"] == 2
+        assert meta["conversion"]["columns"][0]["format"] == fmt
+        assert "2 行原文" in meta["scope"]
+        assert "number_formats" in json.dumps(app.transport.sent[-1], ensure_ascii=False)
         result = run(app, session, converted["products"]["table"]["ref"], "describe.numeric@1", {"column": "amount"})
         stats = result["products"]["summary"]["data"]
         assert (stats["median"], stats["zeros"]) == (median, 1)
+
+
+def test_explicit_conversion_error_identifies_mode_and_format_field(app):
+    session = open_session(app)
+    ref = upload(Web(app), session, "units.csv", b"n\n1.234\n0\n")["ref"]
+    method = "convert.types@1"
+    spec = {"column": "n", "target_type": "numeric", "on_error": "keep"}
+    conflict = run(app, session, ref, method, {"columns": ["n"], "conversions": [spec]}, invalid=True)
+    assert conflict["path"] == ["args", "columns"] and "conversions" in conflict["message"]
+    assert "auto" in signature(method)["params"]["columns"]["description"]
+    error = run(app, session, ref, method, {"conversions": [dict(spec, decimal_point=".")]}, invalid=True)
+    assert error["path"] == ["args", "conversions", 0, "decimal_point"]
+    assert all(key in error["message"] for key in ("format", "decimal_point", "decimal_comma"))
+    converted = run(app, session, ref, method, {"conversions": [dict(spec, format="decimal_comma")]})
+    assert converted["products"]["table"]["data"]["rows"] == [[1234], [0]]
 
 
 def test_declared_jsonl_conversion_separates_zero_bad_and_missing(app, tmp_path):

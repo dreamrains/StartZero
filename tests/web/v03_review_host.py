@@ -11,6 +11,7 @@ from openpyxl import Workbook
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from conftest import app as fixture, final, handoff, tool, verdict
 from data_kratos.clients.web import Web
+from data_kratos.llm._wire import TransportError
 from data_kratos.runtime.api import confirm_source_description, create_project, open_session, submit_request, upload_source
 from test_t13_confirmation import waiting_for
 from test_v03_multi import web_app
@@ -25,6 +26,7 @@ def seed(app, root):
     app.transport.steps[:] = [lambda _: final("**A group** is a collection.\n<!--claims:none-->")]
     pure = submit_request(app, main, "Define a group")
     waiting, request = waiting_for(app)
+    plain, plain_request = waiting_for(app)
     with web_app(app) as web:
         parent = f"/api/sessions/{tables}"
         database, left, right = join_inputs(app, web, parent, root / "tables.db")
@@ -70,6 +72,19 @@ def seed(app, root):
     for run in (pure, joined, mixed_run, file_run, preview):
         assert run["state"] == "committed", run
     assert mixed_run["delivery"] == preview["delivery"] == "full", (mixed_run, preview)
+    # Rounds that failed outright, each with another kind of reason: the notice above the composer names the reason
+    # in words and offers to ask the question again.
+    failed, timed_out, crashed, unexplained = [open_session(app) for _ in range(4)]
+    app.transport.steps[:] = [lambda _: final("")]
+    failed_run = submit_request(app, failed, "A round that fails")
+    app.transport.steps[:] = [lambda _: TransportError("timeout")]
+    timed_out_run = submit_request(app, timed_out, "A round that times out")
+    app.transport.steps[:] = [lambda _: RuntimeError("scripted crash")]
+    crashed_run = submit_request(app, crashed, "A round that crashes")
+    app.transport.steps[:] = [lambda _: TransportError("not_a_known_code")]
+    unexplained_run = submit_request(app, unexplained, "A round that fails for a reason without wording")
+    assert [(run["state"], run["stop_reason"]) for run in (failed_run, timed_out_run, crashed_run, unexplained_run)] == [
+        ("failed", "empty_draft"), ("failed", "timeout"), ("failed", "internal_error"), ("failed", "not_a_known_code")]
     sqlite = root / "lookup.db"
     with closing(sqlite3.connect(sqlite)) as conn, conn:
         conn.execute("CREATE TABLE orders(id INTEGER PRIMARY KEY, label TEXT)")
@@ -81,9 +96,12 @@ def seed(app, root):
     workbook.active.append(["A", 27])
     workbook.active.append(["B", 31])
     workbook.save(root / "import-orders.xlsx")
-    app.transport.steps[:] = [lambda _: final("已办理独立咨询。\n<!--claims:none-->")] * 6
+    app.transport.steps[:] = [lambda _: final("已办理独立咨询。\n<!--claims:none-->")] * 10
     return {"main": main, "pure": pure["answer_id"], "project": project, "background": background,
             "waiting": waiting, "pending": request["card_id"], "pending_request": request["request_id"],
+            "plain": plain, "plain_request": plain_request["request_id"],
+            "failed": failed, "failed_request": failed_run["request_id"], "timed_out": timed_out, "crashed": crashed,
+            "unexplained": unexplained,
             "tables": tables, "joined": joined["answer_id"], "joined_origin": database, "joined_independent": right,
             "mixed": mixed, "mixed_answer": mixed_run["answer_id"], "only_file": file_run["answer_id"],
             "preview": preview["answer_id"],

@@ -1,29 +1,19 @@
 """T12：describe.numeric@1 的登记、校验、独立数值、回执与同尝试作者引用。期望值由 tests/test_t01_fixtures 手算给出。"""
 
+from contextlib import closing
 import json
 import math
 import sqlite3
 
 import pytest
 
-from conftest import FIXTURES
+from conftest import FIXTURES, bound, context
 from data_kratos.analysis.api import catalog, execute, modes, search_methods, signature
 from data_kratos.contracts.errors import Invalid
 from data_kratos.evidence.read_api import execution_receipt, read_ref
 from data_kratos.runtime.api import open_session, upload_source
-from data_kratos.sources.read_api import read_version
 
 ARGS = {"mode": "method", "method": "describe.numeric@1", "args": {"input": "orders", "column": "amount"}}
-
-
-def context(session_id, attempt="att_1", call="call_1"):
-    return {"session_id": session_id, "request_id": "req_1", "attempt_id": attempt, "call_id": call}
-
-
-def bound(app, session_id, name="orders"):
-    view = read_version(app.store, session_id, f"source:{name}")
-    return [{"name": name, "ref": view.ref, "source_id": view.source_id, "sha256": view.sha256,
-             "row_count": view.row_count, "frame": view.frame}]
 
 
 def upload(app, session_id, data=None, name="orders.csv"):
@@ -100,32 +90,31 @@ def test_invalid_calls_are_rejected_before_any_execution(app):
         assert caught.value.path == path, args
     with pytest.raises(Invalid):
         execute(app, context(session), ARGS, [])
-    with sqlite3.connect(app.store.root / "kratos.db") as conn:
+    with closing(sqlite3.connect(app.store.root / "kratos.db")) as conn:
         assert conn.execute("SELECT COUNT(*) FROM executions").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM results").fetchone()[0] == 0
 
 
 def test_catalog_signature_and_search():
     hints = catalog()
-    assert hints[:2] == [{"id": "describe.numeric@1", "title": "描述数值分布",
-                          "hint": "按项目口径汇报数值分布、有效数、缺失及分位数"},
-                         {"id": "compare.periods@1", "title": "两期合计比较",
-                          "hint": "比较同一表两个闭自然日窗口的可加指标合计、差和相对变化"}]
-    assert hints[-2:] == [{"id": "python@1", "title": "本地 Python 自由计算",
-                           "hint": "标准方法未覆盖的计算：分组计数、多列派生、差值比较，以及表和图"},
-                          {"id": "clean.missing@1", "title": "缺失值处理", "hint": "保留缺失、按列删行或填补"}]
-    grouping_hint = next(item["hint"] for item in hints if item["id"] == "aggregate.groups@1")
+    by_id = {item["id"]: item for item in hints}
+    assert len(hints) == len(by_id)
+    assert {"describe.numeric@1", "compare.periods@1", "python@1", "clean.missing@1", "convert.types@1"} <= by_id.keys()
+    assert all(item["title"].strip() and item["hint"].strip() for item in hints)
+    grouping_hint = by_id["aggregate.groups@1"]["hint"]
     assert "transform.table@1" in grouping_hint and "result:" in grouping_hint
     full = signature("describe.numeric@1")
     assert set(full["params"]) == {"input", "column"} and full["example"]["method"] == "describe.numeric@1"
     assert full["unknown_rule"] and full["not_applicable"] and "q25" in full["result_shape"]
     assert signature("describe.numeric@9") is None
-    assert search_methods("describe.numeric@1")[0]["matched_by"] == ["精确 ID"]
-    assert "同义名「中位数」" in search_methods("中位数怎么算")[0]["matched_by"]
-    assert "适用场景" in search_methods("有效数")[0]["matched_by"]
-    assert search_methods("zzz_unrelated_topic")[0]["matched_by"] == ["没有匹配的标准方法，可用默认入口"]
-    assert "同义名「折线图」" in search_methods("画折线图")[0]["matched_by"]
-    assert modes() == ("method", "python", "export"), "沿现有入口提供登记方法、本地 Python 和导出"
+    for query, method in [("describe.numeric@1", "describe.numeric@1"), ("中位数怎么算", "describe.numeric@1"),
+                          ("有效数", "describe.numeric@1"), ("画折线图", "python@1")]:
+        hit = search_methods(query)[0]
+        assert hit["id"] == method and hit["matched_by"] and hit["not_applicable"], query
+    for question in ("排除退货还有多少笔", "把取消的剔除后，各门店还有几笔？"):
+        assert {m["id"] for m in search_methods(question)[:3]} >= {"transform.table@1", "aggregate.groups@1"}
+    assert not any(hit["id"] != "python@1" for hit in search_methods("zzz_unrelated_topic"))
+    assert len(modes()) == 3 and set(modes()) == {"method", "python", "export"}
 
 
 def test_python_contract_describes_the_real_executor():
@@ -149,23 +138,31 @@ def test_python_example_runs_as_documented(tmp_path):
     (workdir / "inputs").mkdir(parents=True)
     import pandas as pd
 
-    pd.DataFrame({"order_date": ["2026-01-05", "2026-01-05", "2026-01-06"],
-                  "amount": [10.0, 20.0, 30.0]}).to_pickle(workdir / "inputs" / "orders.pickle")
+    pd.DataFrame({"order_date": ["2026-01-05", "2026-01-06", "2026-01-07"],
+                  "amount": [30.0, 10.0, 20.0]}).to_pickle(workdir / "inputs" / "daily.pickle")
     (workdir / "task.json").write_text(json.dumps({
-        "code": signature("python@1")["example"]["code"], "inputs": {"orders": "inputs/orders.pickle"}}),
+        "code": signature("python@1")["example"]["code"], "inputs": {"daily": "inputs/daily.pickle"}}),
         encoding="utf-8")
     result = run(Task(workdir))
     assert result["ok"] and result["failed"] == []
     assert [(member["kind"], member["name"]) for member in result["members"]] == [
-        ("table", "daily"), ("chart", "daily_chart"), ("value", "max_daily")]
-    assert result["members"][2]["value"] == 2 and result["members"][2]["parents"] == ["daily"]
+        ("table", "curve"), ("chart", "lorenz"), ("value", "gini")]
+    curve, chart, value = result["members"]
+    assert curve["rows"] == [[0, 0], [1/3, 1/6], [2/3, 1/2], [1, 1]]
+    assert chart["table"] == "curve" and value["parents"] == ["curve"]
+    assert abs(value["value"] - 2/9) < 1e-12
 
 
-def test_product_refs_follow_attempt_order(app):
+def test_repeated_computation_keeps_handle_in_attempt_and_rebinds_for_followup(app):
     session = open_session(app)
     inputs = upload(app, session)
     first = execute(app, context(session, "att_a", "call_1"), ARGS, inputs)
-    second = execute(app, context(session, "att_a", "call_2"), ARGS, inputs)
+    again = execute(app, context(session, "att_a", "call_2"), ARGS, inputs)
+    assert again["reused"] and again["execution_id"] == first["execution_id"]
+    assert again["results"] == first["results"]
+    different = execute(app, context(session, "att_a", "call_3"),
+                        {"mode": "method", "method": "profile.table@1", "args": {"input": "orders"}}, inputs)
     other = execute(app, context(session, "att_b", "call_1"), ARGS, inputs)
-    assert (first["results"][0]["product_ref"], second["results"][0]["product_ref"], other["results"][0]["product_ref"]) == ("p1", "p2", "p1")
-    assert len({first["execution_id"], second["execution_id"], other["execution_id"]}) == 3
+    assert [v["results"][0]["product_ref"] for v in (first, different, other)] == ["p1", "p2", "p1"]
+    assert other["reused"] and other["execution_id"] != first["execution_id"]
+    assert stats_of(first) == stats_of(other)

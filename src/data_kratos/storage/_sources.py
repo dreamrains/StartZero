@@ -9,9 +9,10 @@ from data_kratos.contracts.errors import Conflict, Denied, Unavailable
 from data_kratos.storage import _engine, _files
 from data_kratos.storage._engine import Store
 
-_SOURCE = ("SELECT s.*, b.file_version_id, b.worksheet, b.table_info, v.file_id, v.parser, v.format FROM sources s"
-           " LEFT JOIN source_files b ON b.source_id = s.source_id"
-           " LEFT JOIN file_versions v ON v.file_version_id = b.file_version_id")
+_FIELDS = "SELECT s.*, b.file_version_id, b.worksheet, b.table_info, v.file_id, v.parser, v.format"
+_FROM = (" FROM sources s LEFT JOIN source_files b ON b.source_id = s.source_id"
+         " LEFT JOIN file_versions v ON v.file_version_id = b.file_version_id")
+_SOURCE = _FIELDS + _FROM
 
 
 def write_source_version(store: Store, record: dict, expected_current: int | None) -> str:
@@ -176,8 +177,8 @@ def remove_binding(store: Store, command_id: str, session_id: str, source_id: st
     return result
 
 
-def revoke_file_version(store: Store, command_id: str, file_id: str, file_version_id: str) -> dict:
-    inputs = {"action": "revoke_version", "file_id": file_id, "file_version_id": file_version_id}
+def revoke_file_version(store: Store, command_id: str, file_id: str, file_version_id: str, *, delete=False) -> dict:
+    inputs = {"action": "delete_version" if delete else "revoke_version", "file_id": file_id, "file_version_id": file_version_id}
     with store._write() as conn:
         prior = _command_result(conn, command_id, inputs)
         if prior is not None:
@@ -186,7 +187,9 @@ def revoke_file_version(store: Store, command_id: str, file_id: str, file_versio
                             (file_id, file_version_id)).fetchone():
             raise Unavailable("没有这个原件版本")
         conn.execute("INSERT OR IGNORE INTO file_version_revocations VALUES (?,?)", (file_version_id, _engine.now()))
-        result = {"file_id": file_id, "file_version_id": file_version_id, "revoked": True}
+        if delete:
+            conn.execute("INSERT OR IGNORE INTO deleted_versions VALUES (?,?)", (file_version_id, _engine.now()))
+        result = {"file_id": file_id, "file_version_id": file_version_id, "revoked": True, **({"deleted": True} if delete else {})}
         _record_command(conn, command_id, inputs, result)
     return result
 
@@ -285,10 +288,11 @@ def list_session_sources(store: Store, session_id: str) -> list[dict]:
     """会话内各名称的当前版本。"""
     with store._read() as conn:
         rows = conn.execute(
-            _SOURCE + " JOIN source_pointers p ON s.session_id = p.session_id"
+            _FIELDS + ", (SELECT MAX(d.revision) FROM source_descriptions d WHERE d.source_id=s.source_id)"
+            " AS description_revision" + _FROM + " JOIN source_pointers p ON s.session_id = p.session_id"
             " AND s.name = p.name AND s.version = p.version WHERE p.session_id = ? ORDER BY s.name",
             [session_id]).fetchall()
-    return [_source(row) for row in rows]
+    return [{**_source(row), "description_revision": row["description_revision"]} for row in rows]
 
 
 def exact_source_binding(store: Store, session_id: str, original: dict) -> dict | None:
@@ -322,9 +326,15 @@ def write_source_authorization(store: Store, source_id: str, revoked_at: str) ->
 
 def read_source_authorization(store: Store, source_id: str) -> dict | None:
     with store._read() as conn:
-        row = conn.execute("SELECT revoked_at FROM effective_source_revocations WHERE source_id = ? ORDER BY revoked_at LIMIT 1",
-                           [source_id]).fetchone()
-    return {"revoked_at": row["revoked_at"]} if row else None
+        row = conn.execute(
+            """SELECT revoked_at, EXISTS(SELECT 1 FROM source_binding_revocations b WHERE b.source_id=r.source_id)
+               AND NOT EXISTS(SELECT 1 FROM source_files b JOIN file_read_revocations f USING(file_version_id)
+                              WHERE b.source_id=r.source_id) AS removed,
+               EXISTS(SELECT 1 FROM source_files b JOIN deleted_versions d USING(file_version_id)
+               WHERE b.source_id=r.source_id) AS deleted FROM effective_source_revocations r
+               WHERE source_id = ? ORDER BY revoked_at LIMIT 1""", [source_id]).fetchone()
+    return {"revoked_at": row["revoked_at"], **({"deleted": True} if row["deleted"] else {}),
+            **({"removed": True} if row["removed"] else {})} if row else None
 
 
 def sources_are_readable(store: Store, session_id: str, source_ids: set[str]) -> bool:

@@ -7,6 +7,7 @@ import sqlite3
 from datetime import datetime
 from hashlib import sha256
 from urllib.parse import unquote
+from zipfile import ZipFile
 
 import pytest
 from openpyxl import load_workbook
@@ -49,8 +50,9 @@ def export(app, session, ref, formats=FORMATS, *, question="不要报告，只�
     return {"request": request, "receipt": receipt, "answer": answer, "product": product}
 
 
-def fetch(web, session, ref, fmt):
-    return web.handle("GET", f"/api/sessions/{session}/results/{ref}/files/{fmt}", {}, b"")
+def fetch(web, session, ref, fmt, answer_id=None):
+    query = {"answer_id": [answer_id]} if answer_id else {}
+    return web.handle("GET", f"/api/sessions/{session}/results/{ref}/files/{fmt}", query, b"")
 
 
 def save_verified_downloads(web, session, record, directory):
@@ -60,7 +62,7 @@ def save_verified_downloads(web, session, record, directory):
         fmt = file["format"]
         if file["status"] != "available":
             continue
-        code, raw, headers = fetch(web, session, record["product"]["ref"], fmt)
+        code, raw, headers = fetch(web, session, record["product"]["ref"], fmt, record["answer"]["answer_id"])
         assert code == 200 and sha256(raw).hexdigest() == file["sha256"]
         assert headers["Content-Type"] == file["media_type"]
         assert unquote(headers["Content-Disposition"].split("''", 1)[1]) == file["filename"]
@@ -187,12 +189,12 @@ def test_current_permissions_corruption_and_lost_notification(app, tmp_path):
     artifact.write_bytes(original_xlsx)
     assert fetch(web, session, export_ref, "xlsx")[0] == 200
     revoke_source(app, session, source["ref"])
-    denied = {fmt: fetch(web, session, export_ref, fmt)[:2] for fmt in FORMATS}
-    assert all(item[0] == 403 for item in denied.values())
-    assert fetch(web, session, ref, "csv")[0] == 403
-    assert read_answer(app, session, delivered["answer"]["answer_id"])["products"] == []
+    retained = {fmt: fetch(web, session, export_ref, fmt)[0] for fmt in FORMATS}
+    assert set(retained.values()) == {200}
+    assert fetch(web, session, ref, "csv")[0] == 200
+    assert export_ref in read_answer(app, session, delivered["answer"]["answer_id"])["products"]
     write_receipt(tmp_path / "receipt.json", {"after_lost_notification": delivered, "corrupt": corrupt[:2],
-                                            "corrupt_readback": refreshed, "revoked": denied})
+                                            "corrupt_readback": refreshed, "revoked": retained})
 
 
 def test_export_direct_source_keeps_literal_text_and_exact_version(app, tmp_path):
@@ -258,7 +260,10 @@ def test_export_without_a_valid_handoff_is_withheld_after_data_was_read(app, fai
         return final("<!--handoff:{\"claim\":\"none\",\"items\":[]}-->")
 
     def repair(body):
-        assert not body.get("tools") and "终稿交接需校对" in body["messages"][-1]["content"]
+        assert not body.get("tools")
+        notice = body["messages"][-1]["content"]
+        assert any(key in notice for key in ("交接", "handoff"))
+        assert "ref" in notice and "文件" in notice and "格式" in notice
         return final("<!--claims:none-->")
 
     app.transport.steps[:] = [
@@ -268,6 +273,7 @@ def test_export_without_a_valid_handoff_is_withheld_after_data_was_read(app, fai
         broken if failed_repair else lambda _: final("<!--claims:none-->"),
         *([repair] if failed_repair else [])]
     run = submit_request(app, session, "核对 A 的两行数据后只给我 A 的原表 CSV。")
+    assert run["executions"] == 0 and last_packet(app.transport.sent, "wrong")["execution_id"]
     [wrong] = last_packet(app.transport.sent, "wrong")["results"]
     leaked_endpoint = f"/api/sessions/{session}/results/{wrong['ref']}/files/csv"
     assert read_attempt(app.store, run["attempt_id"])["facts"]["data_seen"]
@@ -275,8 +281,8 @@ def test_export_without_a_valid_handoff_is_withheld_after_data_was_read(app, fai
     calls = list_model_calls(app.store, session, request_id=run["request_id"])
     assert [call["purpose"] for call in calls] == ["analysis"] * (4 if failed_repair else 3)
     cold = Web(create_app(app.store.root, app.config_dir))
-    status, _, _ = cold.handle("GET", leaked_endpoint, {"answer_id": [run["answer_id"]]}, b"")
-    assert status == 404
+    for query in ({"answer_id": [run["answer_id"]]}, {}):
+        assert cold.handle("GET", leaked_endpoint, query, b"")[0] == 404
     answer = read_answer(cold.app, session, run["answer_id"])
     assert answer["status"] == "draft_empty" and answer["delivery"] == "none" and answer["products"] == []
     assert "未提供下载" in answer["body"]
@@ -329,7 +335,8 @@ def test_one_review_separates_file_formats_on_the_same_mixed_answer_result(app, 
     assert [call["purpose"] for call in list_model_calls(cold.app.store, session, request_id=request["request_id"])] == [
         "analysis", "analysis", "analysis", "review"]
     revoke_source(app, session, source["ref"])
-    assert cold.handle("GET", base + "csv", query, b"")[0] == 403
+    assert cold.handle("GET", base + "csv", query, b"")[:2] == (200, data)
+    assert cold.handle("GET", base + "json", query, b"")[0] == 404
 
 
 def test_file_lost_after_review_keeps_the_other_format_in_the_formal_answer(app):
@@ -399,7 +406,8 @@ def test_legacy_partial_answer_preserves_only_independently_verified_format(app,
         lambda _: tool("preview", "inspect", kind="source", ref=source["ref"], limit=2),
         lambda _: tool("export", "run_analysis", mode="export", formats=["csv", "json"],
                        inputs=[{"name": "a", "ref": source["ref"]}]),
-        lambda _: final(handoff("两行已核对。", {"kind": "text", "block": "b1"},
+        lambda _: final(handoff("两行已核对。" if old_shape == "no_reviewed_reference" else "两行已核对，见 [[p1]]。",
+                                {"kind": "text", "block": "b1"},
                                 {"id": "csv", "kind": "file", "ref": "p1", "format": "csv"},
                                 {"id": "json", "kind": "file", "ref": "p1", "format": "json"})),
         audit]
@@ -472,15 +480,14 @@ def test_legacy_partial_answer_preserves_only_independently_verified_format(app,
             assert "result_legacy_file_unverified" in visible["note_codes"].values()
     assert list_model_calls(cold.app.store, session) == before
     revoke_source(app, session, source["ref"])
-    assert cold.handle("GET", path + "csv", query, b"")[0] == 403
+    assert cold.handle("GET", path + "csv", query, b"")[0] == csv_status
 
 
-@pytest.mark.parametrize("semantic_gap", [False, True])
-def test_legacy_review_preserves_two_successful_formats_when_the_other_format_failed(app, monkeypatch, semantic_gap):
+def three_format_answer(app, monkeypatch, failed_format, decision):
+    semantic_gap = decision != "original"
     web, session = Web(app), open_session(app)
     source = upload(web, session, "a.csv", b"amount\n15\n25\n")
     formats = ["csv", "xlsx", "json"]
-    failed_format = "xlsx" if semantic_gap else "json"
     render = _table_exports.render
 
     def selective_failure(fmt, table):
@@ -496,10 +503,19 @@ def test_legacy_review_preserves_two_successful_formats_when_the_other_format_fa
         export_item = next(item for item in basis["evidence"] if item["kind"] == "export")
         assert {f["format"]: f["status"] for f in export_item["formats"]} == {
             fmt: "failed" if fmt == failed_format else "available" for fmt in formats}
-        rulings = [{"id": subject["id"], "action": "keep", "reason": "实际登记"}
-                   for subject in basis["candidate"]]
+        rulings = []
+        missing = []
+        for subject in basis["candidate"]:
+            is_json = subject.get("file", {}).get("format") == "json"
+            if is_json and semantic_gap:
+                missing.append(f"[{subject['id']}] 未按要求筛选")
+            if is_json and decision == "omit":
+                continue
+            action = "remove" if is_json and decision == "remove" else "keep"
+            rulings.append({"id": subject["id"], "action": action,
+                            "reason": "未筛选" if action == "remove" else "实际登记"})
         return final(json.dumps({"verdicts": rulings,
-                                 "missing": ["JSON 未按要求筛选"] if semantic_gap else []}, ensure_ascii=False))
+                                 "missing": missing}, ensure_ascii=False))
 
     app.transport.steps[:] = [
         lambda _: tool("reviewed_preview", "inspect", kind="source", ref=source["ref"], limit=2),
@@ -507,37 +523,172 @@ def test_legacy_review_preserves_two_successful_formats_when_the_other_format_fa
                        inputs=[{"name": "a", "ref": source["ref"]}]),
         lambda _: final(handoff("A 的原表共有两行，见 [[p1]]。", {"id": "text", "kind": "text", "block": "b1"}, *items)),
         audit]
-    question = "核对原表后交付三种格式。" if not semantic_gap else "给原表 CSV 和 XLSX，以及筛选后的 JSON。"
+    question = "核对原表后交付三种格式。" if not semantic_gap else "给原表 CSV 和 XLSX，以及仅保留金额大于 20 的 JSON。"
     run = submit_request(app, session, question)
-    [product] = read_answer(app, session, run["answer_id"])["product_views"]
+    answer = read_answer(app, session, run["answer_id"])
+    assert answer["delivery"] == "partial" and answer["review"]["state"] == "passed"
+    [product] = answer["product_views"]
     path = f"/api/sessions/{session}/results/{product['ref']}/files/"
     query = {"answer_id": [run["answer_id"]]}
-    originals = {fmt: web.handle("GET", path + fmt, query, b"") for fmt in formats if fmt != failed_format}
-    assert all(result[0] == 200 for result in originals.values())
+    return web, session, source, run, path, query
+
+
+def assert_amounts(data, fmt):
+    if fmt == "csv":
+        assert list(csv.reader(io.StringIO(data.decode("utf-8-sig")))) == [["amount"], ["15"], ["25"]]
+    elif fmt == "json":
+        document = json.loads(data)
+        assert document["columns"] == ["amount"] and document["rows"] == [[15], [25]]
+    else:
+        assert fmt == "xlsx"
+        book = load_workbook(io.BytesIO(data), read_only=True)
+        try:
+            assert list(book["数据"].values) == [("amount",), (15,), (25,)]
+        finally:
+            book.close()
+
+
+@pytest.mark.parametrize("decision", ["original", "remove", "omit", "conflicting_keep"])
+def test_current_file_decisions_with_failed_xlsx(app, monkeypatch, decision):
+    web, session, source, run, path, query = three_format_answer(app, monkeypatch, "xlsx", decision)
+    calls = list_model_calls(app.store, session)
+    assert [c["purpose"] for c in calls].count("review") == 1
+    if decision == "conflicting_keep":
+        saved = read_attempt(app.store, run["attempt_id"])["facts"]["delivery_items"]
+        item = next(item for item in saved if item["id"] == "json")
+        assert item["state"] == "missing" and "ref" not in item
+        assert item["missing"] == "JSON 未按要求筛选"
+        archive = f"/api/sessions/{session}/answers/{run['answer_id']}/reproduction"
+        status, raw, _ = web.handle("GET", archive, {"files": ["1"]}, b"")
+        assert status == 200
+        with ZipFile(io.BytesIO(raw)) as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            [delivered] = manifest["files"]
+            assert delivered["format"] == "csv"
+            assert_amounts(bundle.read(delivered["path"]), "csv")
+            assert any(gap.get("format") == "json" and gap["reason"] == "not_delivered"
+                       for gap in manifest["missing"])
+    cold = Web(create_app(app.store.root, app.config_dir))
+    observed = {}
+    for phase, reader in (("current", web), ("reopened", cold)):
+        answer = read_answer(reader.app, session, run["answer_id"])
+        assert answer["delivery"] == "partial"
+        if decision != "original":
+            assert answer["body"].count("JSON 未按要求筛选") == 1
+        states = {item["id"]: item["state"] for item in answer["items"]}
+        json_state = states.pop("json")
+        assert states == {"text": "delivered", "csv": "delivered", "xlsx": "missing"}
+        ok, data, _ = reader.handle("GET", path + "csv", query, b"")
+        assert ok == 200
+        assert_amounts(data, "csv")
+        assert reader.handle("GET", path + "csv", {}, b"")[:2] == (200, data)
+        status, data, _ = reader.handle("GET", path + "json", query, b"")
+        legacy, raw, headers = reader.handle("GET", path + "json", {}, b"")
+        if decision == "original":
+            assert status == legacy == 200
+            assert_amounts(data, "json")
+            assert raw == data
+        else:
+            assert "Content-Disposition" not in headers
+        listed = [f["format"] for f in answer["product_views"][0]["files"]]
+        assert "csv" in listed and "xlsx" not in listed
+        observed[phase] = (json_state, "json" in listed, status, legacy)
+        assert reader.handle("GET", path + "xlsx", query, b"")[0] == 404
+        assert reader.handle("GET", path + "xlsx", {}, b"")[0] == 404
+    revoke_source(cold.app, session, source["ref"])
+    for fmt in FORMATS:
+        expected_status = 200 if fmt in listed else 404
+        assert cold.handle("GET", path + fmt, query, b"")[0] == expected_status
+        assert cold.handle("GET", path + fmt, {}, b"")[0] == expected_status
+    assert list_model_calls(cold.app.store, session) == calls
+    # 明确指向同一 JSON 的未满足筛选条件，不能因同时给出 keep 就交付未筛选的原表。
+    expected = ("delivered", True, 200, 200) if decision == "original" else ("missing", False, 404, 404)
+    assert observed == {"current": expected, "reopened": expected}
+
+
+def test_file_gap_identifies_only_one_of_two_same_label_json_exports(app):
+    web, session = Web(app), open_session(app)
+    a = upload(web, session, "a.csv", b"amount\n15\n25\n")
+    b = upload(web, session, "b.csv", b"amount\n92\n")
+
+    def audit(packet):
+        basis = json.loads(packet["messages"][-1]["content"])
+        ids = {s["file"]["id"]: s["id"] for s in basis["candidate"]}
+        assert ids.keys() == {"original", "filtered"}
+        return final(json.dumps({"keep": list(ids.values()),
+                                 "missing": [f"[{ids['filtered']}] A 的金额条件未生效"]}))
+
+    app.transport.steps[:] = [
+        lambda _: tool("preview", "inspect", kind="source", ref=a["ref"], limit=2),
+        lambda _: tool("first", "run_analysis", mode="export", formats=["json"],
+                       inputs=[{"name": "a", "ref": a["ref"]}]),
+        lambda _: tool("second", "run_analysis", mode="export", formats=["json"],
+                       inputs=[{"name": "b", "ref": b["ref"]}]),
+        lambda _: final(handoff("", {"id": "original", "kind": "file", "ref": "p2", "format": "json"},
+                                {"id": "filtered", "kind": "file", "ref": "p1", "format": "json"})),
+        audit]
+    run = submit_request(app, session, "分别给我 B 的原表和 A 中金额大于 20 的记录，均用 JSON，正文留空。")
+    cold = Web(create_app(app.store.root, app.config_dir))
+    answer = read_answer(cold.app, session, run["answer_id"])
+    assert answer["delivery"] == "partial" and answer["review"]["state"] == "passed"
+    assert {item["id"]: item["state"] for item in answer["items"]} == {"original": "delivered", "filtered": "missing"}
+    assert answer["body"].count("A 的金额条件未生效") == 1
+    [first] = last_packet(app.transport.sent, "first")["results"]
+    [second] = last_packet(app.transport.sent, "second")["results"]
+    assert answer["products"] == [second["ref"]]
+    query = {"answer_id": [run["answer_id"]]}
+    path = f"/api/sessions/{session}/results/"
+    assert cold.handle("GET", path + first["ref"] + "/files/json", query, b"")[0] == 404
+    status, data, _ = cold.handle("GET", path + second["ref"] + "/files/json", query, b"")
+    assert status == 200 and json.loads(data)["rows"] == [[92]]
+
+
+@pytest.mark.parametrize("semantic_gap", [False, True])
+def test_legacy_review_preserves_two_successful_formats_when_the_other_format_failed(app, monkeypatch, semantic_gap):
+    failed_format = "xlsx" if semantic_gap else "json"
+    web, session, source, run, path, query = three_format_answer(
+        app, monkeypatch, failed_format, "conflicting_keep" if semantic_gap else "original")
+    # 旧记录只依赖当时生成的文件。当前下载资格由上面的逐格式用例核对。
+    product, = last_packet(app.transport.sent, "export_three")["results"]
+    generated = read_result(app.store, product["ref"])["meta"]["formats"]
+    originals = {}
+    for fmt in set(FORMATS) - {failed_format}:
+        originals[fmt] = get_artifact(app.store, generated[fmt]["sha256"])
+        assert_amounts(originals[fmt], fmt)
 
     # Simulate the legacy record: export qualification was only stored at result/block level.
     with sqlite3.connect(app.store.root / "kratos.db") as db:
         review = json.loads(db.execute("SELECT review FROM answers WHERE answer_id=?", (run["answer_id"],)).fetchone()[0])
         review.pop("file_scoped_refs")
         db.execute("UPDATE answers SET review=? WHERE answer_id=?", (json.dumps(review), run["answer_id"]))
+        if semantic_gap:
+            # 旧写入曾把两份成功生成的文件都标为已交付。不能让新写入的缺项替旧读面拒绝 JSON。
+            attempt = run["attempt_id"]
+            facts = json.loads(db.execute("SELECT facts FROM attempts WHERE attempt_id=?", (attempt,)).fetchone()[0])
+            item = next(item for item in facts["delivery_items"] if item["id"] == "json")
+            item.pop("missing")
+            item.update(ref=product["ref"], state="delivered")
+            db.execute("UPDATE attempts SET facts=? WHERE attempt_id=?", (json.dumps(facts), attempt))
     before = list_model_calls(app.store, session)
     cold = Web(create_app(app.store.root, app.config_dir))
     answer = read_answer(cold.app, session, run["answer_id"])
     assert answer["answer_id"] == run["answer_id"] and answer["delivery"] == "partial"
     if semantic_gap:
         assert cold.handle("GET", path + "json", query, b"")[0] == 404
+        assert cold.handle("GET", path + "json", {}, b"")[0] == 404
     else:
         for fmt, original in originals.items():
             status, data, _ = cold.handle("GET", path + fmt, query, b"")
-            assert status == 200 and data == original[1]
+            assert status == 200 and data == original
+            assert cold.handle("GET", path + fmt, {}, b"")[:2] == (200, original)
         failure, detail, _ = cold.handle("GET", path + "json", query, b"")
         assert (failure, detail["error"]) == (500, "ExportFailed")
         assert {item["id"]: item["state"] for item in answer["items"]} == {
             "text": "delivered", "csv": "delivered", "xlsx": "delivered", "json": "missing"}
     assert list_model_calls(cold.app.store, session) == before
+    previous = [cold.handle("GET", path + fmt, query, b"")[:2] for fmt in FORMATS]
     revoke_source(cold.app, session, source["ref"])
-    assert cold.handle("GET", path + "csv", query, b"")[0] == 403
-    assert cold.handle("GET", path + "xlsx", query, b"")[0] == 403
+    assert [cold.handle("GET", path + fmt, query, b"")[:2] for fmt in FORMATS] == previous
 
 
 @pytest.mark.parametrize("case", ["direct", "correct", "wrong", "format_failed", "refused_sibling", "unavailable", "repair"])
@@ -581,7 +732,8 @@ def test_empty_prose_file_handoff_uses_actual_data_read_for_one_audit(app, monke
 
     def repair(body):
         assert not body.get("tools")
-        assert "该块没有 p1 的正式引用" in body["messages"][-1]["content"]
+        notice = body["messages"][-1]["content"]
+        assert all(word in notice for word in ("b1", "p1", "引用"))
         return final(handoff("", *manifest, claim="none"))
 
     app.transport.steps[:] = [
@@ -593,6 +745,7 @@ def test_empty_prose_file_handoff_uses_actual_data_read_for_one_audit(app, monke
         *([repair] if case == "repair" else []),
         *([] if case == "direct" else [audited])]
     request = submit_request(app, session, "给我 A 的两行原数据文件。")
+    assert request["executions"] == 0 and last_packet(app.transport.sent, "export")["execution_id"]
     cold = Web(create_app(app.store.root, app.config_dir))
     answer = read_answer(cold.app, session, request["answer_id"])
     assert sum(not step["body"].get("tools") for step in app.transport.sent) == {"direct": 0, "repair": 2}.get(case, 1)
@@ -614,7 +767,7 @@ def test_empty_prose_file_handoff_uses_actual_data_read_for_one_audit(app, monke
             assert "文件不符合所求" in answer["body"]
             assert cold.handle("GET", endpoint.removesuffix("csv") + "json", query, b"")[0] == 404
         revoke_source(app, session, a["ref"])
-        assert cold.handle("GET", endpoint, query, b"")[0] == 403
+        assert cold.handle("GET", endpoint, query, b"")[:2] == (200, data)
 
 
 def test_only_export_without_named_format_uses_existing_csv_default(app, tmp_path):
@@ -627,3 +780,25 @@ def test_only_export_without_named_format_uses_existing_csv_default(app, tmp_pat
     assert list(paths) == ["csv"]
     assert paths["csv"]["sha256"] == parent["meta"]["formats"]["csv"]["sha256"]
     write_receipt(tmp_path / "receipt.json", {"export": delivered, "downloads": paths})
+
+
+def test_old_link_cannot_borrow_a_later_delivery_of_the_same_file(app, monkeypatch):
+    web, session, source, first, path, original = three_format_answer(app, monkeypatch, "xlsx", "remove")
+    [ref] = read_answer(app, session, first["answer_id"])["products"]
+    app.transport.steps[:] = [
+        lambda _: tool("preview_again", "inspect", kind="source", ref=source["ref"], limit=2),
+        lambda _: final(handoff("", {"kind": "file", "format": "json", "ref": ref})),
+        lambda _: verdict("b1")]
+    later = submit_request(app, session, "现在给我完整原表的 JSON，不用筛选。")
+    assert later["delivery"] == "full" and later["executions"] == 0
+    calls = list_model_calls(app.store, session)
+    cold = Web(create_app(app.store.root, app.config_dir))
+    for reader in (web, cold):
+        ok, data, _ = reader.handle("GET", path + "json", {"answer_id": [later["answer_id"]]}, b"")
+        assert ok == 200
+        assert_amounts(data, "json")
+        for query in (original, {}):
+            assert reader.handle("GET", path + "json", query, b"")[0] == 404
+        assert reader.handle("GET", path + "csv", {"answer_id": ["ans_missing"]}, b"")[0] == 404
+        assert reader.handle("GET", path + "csv", {}, b"")[0] == 200
+    assert list_model_calls(cold.app.store, session) == calls

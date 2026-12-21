@@ -39,7 +39,8 @@ def session_files(app, session_id: str, pattern: str = "*", limit: int | None = 
         raise Invalid("limit 须为正整数", ["limit"])
     captured_at, records = snapshot_session_files(app.store, session_id)
     candidates = [(item["kind"], item["identity"], item["display_name"]) for item in records]
-    candidates.extend(("method", identity, identity) for identity in app.static_files)
+    methods = app.method_files()
+    candidates.extend(("method", identity, identity) for identity in methods)
     matched, omitted = [], False
     for kind, identity, name in candidates:
         key = identity.removeprefix("result:") if kind == "result" else identity
@@ -54,7 +55,7 @@ def session_files(app, session_id: str, pattern: str = "*", limit: int | None = 
     limited = False
     for _, ref in sorted(matched):
         try:
-            info, _ = _resolve(app, session_id, ref)
+            info, _ = _resolve(app, session_id, ref, methods=methods)
         except KratosError:
             omitted = True
             continue
@@ -65,7 +66,7 @@ def session_files(app, session_id: str, pattern: str = "*", limit: int | None = 
     return {"snapshot_at": captured_at, "files": files, "limited": limited, "omitted": omitted}
 
 
-def _resolve(app, session_id: str, ref: str) -> tuple[dict, str]:
+def _resolve(app, session_id: str, ref: str, *, methods=None) -> tuple[dict, str]:
     kind, identity = split_file_ref(ref)
     if kind == "upload":
         kind, identity = "source", upload_source_id(app.store, session_id, identity)
@@ -80,7 +81,7 @@ def _resolve(app, session_id: str, ref: str) -> tuple[dict, str]:
         record, (content, size) = read_result_file(app.store, session_id, f"result:{identity}", text=True)
         name, digest = record["name"], record["artifact_sha"]
     else:
-        raw = app.static_files.get(identity)
+        raw = (app.method_files() if methods is None else methods).get(identity)
         if raw is None:
             raise Unavailable("版本化方法资料不存在")
         name, digest = identity, sha256(raw).hexdigest()

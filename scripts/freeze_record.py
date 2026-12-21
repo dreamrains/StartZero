@@ -60,6 +60,19 @@ def tree_digest(files: dict[str, str]) -> str:
     return text_digest("\n".join(f"{path}:{value}" for path, value in sorted(files.items())))
 
 
+def chart_data(html: str) -> dict:
+    """Read all series in the exported figure. A single-series check cannot pass on a subset."""
+    marker = re.search(r'Plotly\.newPlot\(\s*"kratos-chart",\s*', html)
+    if not marker:
+        raise ValueError("图表缺少数据")
+    traces, _ = json.JSONDecoder().raw_decode(html, marker.end())
+    series = [{k: t[k] for k in ("name", "type", "x", "y", "labels", "values") if k in t} for t in traces]
+    points = None
+    if len(series) == 1 and "x" in series[0] and "y" in series[0]:
+        points = [series[0]["x"], series[0]["y"]]
+    return {"series": series, "points": points}
+
+
 def work_version() -> dict:
     source, tests = files_under(ROOT / "src"), files_under(ROOT / "tests")
     head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT)
@@ -151,7 +164,7 @@ def chain(receipt: dict) -> dict:
         "dispatches": [call["purpose"] for call in calls],
         "review_dispatches": sum(1 for call in calls if call["purpose"] == "review"),
         "executions": [[entry["receipt"].get("status"), entry["packet"].get("status")] for entry in receipt["executions"]],
-        "files": [{key: value for key, value in file.items() if key in ("kind", "rows", "points", "bytes", "sha256")}
+        "files": [{key: value for key, value in file.items() if key in ("kind", "rows", "points", "series", "bytes", "sha256")}
                   for file in receipt["files"]],
         "review_basis": None if basis is None else {
             "blocks": len(basis["candidate"]), "evidence": len(evidence),
@@ -262,7 +275,7 @@ def browser_chain(receipt: dict) -> dict:
              | {"review_basis": basis_shape(item),
                 "products": [{key: product[key] for key in ("ref", "kind", "meta")}
                              | ({"rows": product["rows"]} if product["kind"] == "table" else {})
-                             | ({"points": product["points"]} if product["kind"] == "chart" else {})
+                             | ({k: product[k] for k in ("points", "series") if k in product} if product["kind"] == "chart" else {})
                              for product in item["products"]]}
             for item in receipt["requests"]]
     first, cold = receipt["requests"][0], receipt["requests"][2]

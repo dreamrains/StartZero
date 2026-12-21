@@ -11,7 +11,7 @@ from data_kratos.contracts.errors import Conflict, Denied, Invalid, KratosError,
 from data_kratos.contracts.file_refs import file_ref
 from data_kratos.contracts.ids import new_id
 from data_kratos.sources import _sqlite, _table
-from data_kratos.sources.read_api import check_read_access, inspect_version, resolve_source
+from data_kratos.sources.read_api import check_read_access, inspect_version, resolve_source, table_overview
 from data_kratos.storage.api import (begin_sqlite_query, bind_source, bound_source, finish_sqlite_query,
                                      finish_source_import, get_artifact, mark_sqlite_query, migrate_source_files, put_artifact,
                                      read_file_version, remove_binding, revoke_file_version,
@@ -49,18 +49,19 @@ def _register(store, session_id: str, name: str, filename: str, data: bytes, exp
     """保留旧调用入口的入库及换版行为。"""
     digest = put_artifact(store, data)
     fmt = _table.file_format(filename)
-    record = _record(session_id, filename, get_artifact(store, digest), digest, fmt, [], _table.import_parser(fmt))
+    record = _record(session_id, filename, get_artifact(store, digest, reuse=True), digest, fmt, [], _table.import_parser(fmt))
     record.update(name=name, version=(expected_current or 0) + 1)
     return write_source_version(store, record, expected_current), record
 
 
-def _brief(record: dict) -> dict:
+def _brief(record: dict, *, readable: bool = True) -> dict:
     return {"ref": f"source:{record['name']}:v{record['version']}", "name": record["name"],
             "version": record["version"], "filename": record["filename"], "row_count": record["row_count"],
             "columns": [column["name"] for column in record["columns"]], "sha256": record["sha256"],
             "file_id": record["file_id"], "file_version_id": record["file_version_id"],
             **({"file_ref": file_ref("source", record["source_id"])} if record["format"] not in ("sqlite", "xlsx") else {}),
-            "format": record["format"], "worksheet": record["worksheet"], "table_info": record["table_info"]}
+            "format": record["format"], "worksheet": record["worksheet"], "table_info": record["table_info"],
+            **(table_overview(record) if readable else {})}
 
 
 def query_snapshot(store, session_id: str, ref, sql, parameters, name, command_id, *,
@@ -141,8 +142,8 @@ def start_import(store, session_id: str, filename: str, data: bytes, command_id:
         if parser_changed or any(prior[key] != value for key, value in signature.items()):
             raise Conflict("导入命令已用不同内容登记", "command_id", reason="import_command_conflict")
         return _import_result(store, session_id, prior)
-    digest = put_artifact(store, data)
-    sheets = _table.worksheets(get_artifact(store, digest), filename)
+    put_artifact(store, data)
+    sheets = _table.worksheets(data, filename)
     payload = {**signature, "name": name, "format": fmt, "worksheets": sheets, "parser": parser}
     write_source_import(store, session_id, ticket_id, payload)
     return _import_result(store, session_id, read_source_import(store, session_id, ticket_id))
@@ -150,7 +151,8 @@ def start_import(store, session_id: str, filename: str, data: bytes, command_id:
 
 def _import_result(store, session_id, ticket):
     if ticket["result_source_id"] is not None:
-        return _brief(read_source(store, ticket["result_source_id"]))
+        source_id = ticket["result_source_id"]
+        return _brief(read_source(store, source_id), readable=read_source_authorization(store, source_id) is None)
     sheets = ticket["worksheets"]
     if len(sheets) > 1:
         return {"status": "needs_sheet", "ticket_id": ticket["ticket_id"], "filename": ticket["filename"],
@@ -167,8 +169,8 @@ def select_sheet(store, session_id: str, ticket_id: str, worksheet: str | None) 
         existing = read_source(store, ticket["result_source_id"])
         if existing["worksheet"] != worksheet:
             raise Conflict("此导入票据已选定其他工作表", reason="import_sheet_selected")
-        return _brief(existing)
-    data = get_artifact(store, ticket["sha256"])
+        return _brief(existing, readable=read_source_authorization(store, existing["source_id"]) is None)
+    data = get_artifact(store, ticket["sha256"], reuse=True)
     fmt = ticket["format"]
     parser = ticket.get("parser") or ("delimited@2" if fmt in _table.DEFAULT_DELIMITER else _table.PARSERS[fmt])
     record = _record(session_id, ticket["filename"], data, ticket["sha256"], fmt, sheets, parser, worksheet)
@@ -242,8 +244,8 @@ def introduce(store, session_id, file_id, file_version_id, worksheet, command_id
                          sheets, version["parser"], worksheet)
         record.update(name=Path(version["filename"]).stem, version=1, file_id=file_id, file_version_id=file_version_id)
         record = bind_source(store, command_id, inputs, record)
-    return {**_brief(record), "source_id": record["source_id"],
-            "readable": read_source_authorization(store, record["source_id"]) is None}
+    readable = read_source_authorization(store, record["source_id"]) is None
+    return {**_brief(record, readable=readable), "source_id": record["source_id"], "readable": readable}
 
 
 def remove(store, session_id, source_id, command_id) -> dict:
@@ -252,9 +254,9 @@ def remove(store, session_id, source_id, command_id) -> dict:
     return remove_binding(store, command_id, session_id, source_id)
 
 
-def revoke_version(store, file_id, file_version_id, command_id) -> dict:
+def revoke_version(store, file_id, file_version_id, command_id, *, delete=False) -> dict:
     _require_identity(command_id, "command_id")
-    return revoke_file_version(store, command_id, file_id, file_version_id)
+    return revoke_file_version(store, command_id, file_id, file_version_id, delete=delete)
 
 
 def confirm_description(store, session_id: str, ref: str, expected_revision: int, form: dict) -> dict:

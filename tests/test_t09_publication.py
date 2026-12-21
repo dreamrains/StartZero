@@ -1,12 +1,13 @@
 """T09、T10：直答与一次审核的分流、局部坏引用、整体失败交付、唯一提交与授权读回。"""
 
+from contextlib import closing
 import json
 import sqlite3
 import threading
 import time
 
 import pytest
-from conftest import admitted_client, ORDERS, final, handoff, last_packet, packet, tool, verdict
+from conftest import admitted_client, final, orders, handoff, last_packet, packet, tool, verdict
 from data_kratos.app import create_app
 from data_kratos.clients.web import Web
 from data_kratos.contracts.errors import Conflict, Denied
@@ -16,7 +17,7 @@ from data_kratos.llm.api import sse
 from data_kratos.read.api import read_answer, read_run, request_answer, session_answers
 from data_kratos.runtime import _publish
 from data_kratos.runtime.api import (Budget, cancel_attempt, open_session, request_state, revoke_source,
-                                     submit_request, upload_source)
+                                     submit_request)
 from data_kratos.storage.api import list_model_calls, read_attempt, read_events, read_history, read_request_answer, read_result
 
 QUESTION = "请按项目标准分析这份订单的金额分布，说明有效数、缺失数以及 P25、P50、P75。"
@@ -25,12 +26,6 @@ DISTRIBUTE = {"mode": "method", "inputs": [{"name": "orders", "ref": "source:ord
 GOOD_BODY = "金额有效 5 个，缺失 1 个；P25/P50/P75 为 10/20/30。[[p1]]"
 GOOD = handoff(GOOD_BODY, {"kind": "summary", "block": "b1", "ref": "p1"})
 AUDITED = ["analysis", "analysis", "review"]  # 取证一次、成文一次、审核一次
-
-
-def orders(app):
-    session = open_session(app)
-    upload_source(app, session, "orders.csv", ORDERS.read_bytes())
-    return session
 
 
 def test_handoff_only_repair_keeps_body_and_evidence_for_an_independent_summary(app):
@@ -44,6 +39,35 @@ def test_handoff_only_repair_keeps_body_and_evidence_for_an_independent_summary(
     assert [row["purpose"] for row in list_model_calls(app.store, session)] == ["analysis", "analysis", "analysis", "review"]
 
 
+def assert_missing_handoff(body):
+    assert not body.get("tools")
+    notice = body["messages"][-1]["content"]
+    assert any(key in notice for key in ("交接", "handoff"))
+    assert any(key in notice for key in ("缺", "未提供", "未给", "遗漏"))
+    assert any(key in notice for key in ("结果", "引用", "关联"))
+
+
+@pytest.mark.parametrize("attachment", [True, False])
+def test_table_display_alone_gets_existing_handoff_repair_without_implying_attachment(app, attachment):
+    sid = orders(app)
+
+    def repair(body):
+        assert_missing_handoff(body)
+        item = dict(kind="table", ref="p1") if attachment else dict(kind="text", block="b1")
+        return final(handoff("", item))
+
+    app.transport.steps[:] = [
+        lambda _: tool("total", "run_analysis", mode="method", inputs=DISTRIBUTE["inputs"],
+                       method="aggregate.groups@1", args=dict(input="orders", group_by=[],
+                       aggregations=[dict(op="SIZE", name="笔数")])),
+        lambda _: final('[[p1:table]] ["笔数"]'), repair, lambda _: verdict("b1")]
+    turn = submit_request(app, sid, "给笔数表，需下载" if attachment else "只在正文展示笔数")
+    answer = request_answer(app, sid, turn["request_id"])
+    assert turn["executions"] == 1 and answer["delivery"] == "full"
+    assert bool(answer["products"]) == attachment
+    assert [c["purpose"] for c in list_model_calls(app.store, sid)] == [*AUDITED[:2], "analysis", "review"]
+
+
 def test_current_exact_result_reference_keeps_body_through_handoff_repair(app):
     session = orders(app)
     reference = None
@@ -55,7 +79,7 @@ def test_current_exact_result_reference_keeps_body_through_handoff_repair(app):
         return final(GOOD_BODY.replace("[[p1]]", f"[{reference}]"))
 
     def repair(packet):
-        assert "尚缺末行交接" in packet["messages"][-1]["content"]
+        assert_missing_handoff(packet)
         return final(handoff("", {"kind": "summary", "ref": reference}).strip())
 
     def audit(packet):
@@ -199,7 +223,7 @@ def purposes(app, session_id):
 
 
 def answer_rows(app):
-    with sqlite3.connect(app.store.root / "kratos.db") as conn:
+    with closing(sqlite3.connect(app.store.root / "kratos.db")) as conn:
         return conn.execute("SELECT COUNT(*) FROM answers").fetchone()[0]
 
 
@@ -294,7 +318,7 @@ def test_review_rulings_rewrite_or_withhold_blocks(app):
     assert view["body"] == "答复正文经核对未保留。" and len(view["products"]) == 1, "错值不成事实，原件仍可核"
 
     other = orders(app)
-    app.transport.steps[:] = [distribute("d1"), lambda body: final(handoff("P75 是 30。[[p1]]",
+    app.transport.steps[:] = [distribute("d1"), lambda body: final(handoff("不受限制。本表 5 个有效金额的 P75 为 30 [[p1]]，不外推到其他期间。",
                                                                           {"kind": "summary", "block": "b1", "ref": "p1"})),
                               lambda body: verdict("b1", action="limit",
                                                    text="本表 5 个有效金额的 P75 为 30 [E1]，不外推到其他期间。")]
@@ -346,9 +370,9 @@ def test_hard_stop_before_review_delivers_eligible_products_through_the_same_ent
     app.transport.steps[:] = [distribute("c1"), distribute("c2"), lambda body: final(GOOD), lambda body: final("不应发出")]
     result = submit_request(app, session, QUESTION)
     assert (result["state"], result["stop_reason"], result["calls"], result["executions"]) == (
-        "committed", "budget_exhausted", 3, 2)
+        "committed", "budget_exhausted", 3, 1)
     view = request_answer(app, session, result["request_id"])
-    assert (view["status"], view["delivery"], view["blocks"], len(view["products"])) == ("stopped", "partial", [], 2)
+    assert (view["status"], view["delivery"], view["blocks"], len(view["products"])) == ("stopped", "partial", [], 1)
     assert "运行已停止（budget_exhausted）" in view["body"] and "10/20/30" not in view["body"]
     assert len(app.transport.sent) == 3, "停止生效后新增派发为零"
     assert read_run(app, result["attempt_id"])["stage"] == "committed"
@@ -440,7 +464,7 @@ def test_commit_storage_failure_keeps_the_candidate_internal(app, monkeypatch):
     assert read_events(app.store, session)[-1]["payload"]["state"] == "failed"
 
 
-def test_revocation_narrows_on_the_same_review_and_redacts_on_read(app):
+def test_revocation_narrows_before_commit_and_preserves_after_commit(app):
     session = orders(app)
     app.hooks["before_commit"] = lambda attempt: revoke_source(app, session, "source:orders:v1")
     app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
@@ -460,8 +484,8 @@ def test_revocation_narrows_on_the_same_review_and_redacts_on_read(app):
     assert len(before["blocks"]) == 2 and before["redacted"] is False
     revoke_source(app, other, "source:orders:v1")
     after = request_answer(app, other, done["request_id"])
-    assert (after["answer_id"], after["redacted"], after["blocks"], after["products"]) == (before["answer_id"], True, [], [])
-    assert "有效 5 个" not in after["body"] and "同比是与上年同期" not in after["body"], "没有引用的块无法证明与失效产物无关，一并扣留"
+    assert not after["redacted"] and after["products"] == before["products"]
+    assert after["blocks"] == before["blocks"] and after["body"] == before["body"]
     assert read_run(app, done["attempt_id"])["answer_id"] == before["answer_id"]
 
 
@@ -516,6 +540,29 @@ def test_verbatim_read_back_has_zero_audit_and_keeps_the_original_products(app, 
     assert "[[" not in text and f"[{original['products'][0]}]" in text, "进入历史的是实际结果引用"
 
 
+def test_exact_readback_keeps_local_alias_when_an_older_answer_used_it_for_another_result(app):
+    session = orders(app)
+    app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
+    first = submit_request(app, session, QUESTION)
+    older = request_answer(app, session, first["request_id"])
+    prior = older["citations"]["p1"]
+    # The new result owns p1. The older result is cited under a different local alias.
+    app.transport.steps[:] = [distribute("r2"), lambda _: final(handoff(
+        f"本次有效 5 个。[[p1]]\n\n上次同为 5 个。[{prior}]",
+        {"kind": "summary", "ref": "p1"}, {"kind": "summary", "ref": prior})), lambda _: verdict("b1", "b2")]
+    second = submit_request(app, session, "重新计算并和上一轮比较。")
+    original = request_answer(app, session, second["request_id"])
+    assert len(original["products"]) == 2 and original["citations"]["p1"] != prior
+    app.transport.steps[:] = [
+        lambda _: tool("view", "inspect", kind="answer", ref="answer:" + original["answer_id"]),
+        lambda _: final(handoff(original["body"], *({"kind": "summary", "ref": ref}
+                             for ref in original["products"]), claim="none"))]
+    replay = submit_request(app, session, "原样复述上轮。")
+    assert replay["review"] == "none" and replay["executions"] == 0
+    actual = request_answer(app, session, replay["request_id"])
+    assert actual["body"] == original["body"] and actual["citations"] == original["citations"]
+
+
 def test_read_back_with_new_claims_is_audited_against_the_carried_products(app):
     session = orders(app)
     app.transport.steps[:] = [distribute(), lambda body: final(GOOD), lambda body: verdict("b1")]
@@ -542,7 +589,7 @@ def test_omitted_handoff_after_exact_old_result_read_is_repaired_before_review(a
     [ref] = original["products"]
 
     def repair(body):
-        assert not body.get("tools") and "尚缺末行交接" in body["messages"][-1]["content"]
+        assert_missing_handoff(body)
         return final(handoff(f"El percentil 75 es 30. [{ref}]", {"kind": "summary", "ref": ref, "block": "b1"}))
 
     def audit(body):
@@ -560,7 +607,8 @@ def test_omitted_handoff_after_exact_old_result_read_is_repaired_before_review(a
     calls = list_model_calls(app.store, session, follow["request_id"])
     assert [call["purpose"] for call in calls] == ["analysis", "analysis", "analysis", "review"]
     assert (follow["state"], follow["executions"], follow["review"]) == ("committed", 0, "passed")
-    assert request_answer(app, session, follow["request_id"])["products"] == [ref]
+    delivered = request_answer(app, session, follow["request_id"])
+    assert delivered["products"] == [ref] and "El percentil 75 es 30." in delivered["body"]
 
 
 def test_empty_exact_readback_repairs_the_text_association_without_review(app):
@@ -571,7 +619,7 @@ def test_empty_exact_readback_repairs_the_text_association_without_review(app):
     app.transport.steps[:] = [
         lambda _: tool("old", "inspect", kind="answer", ref=f"answer:{original['answer_id']}"),
         lambda _: final(handoff("", text_item, claim="none")),
-        lambda _: final(handoff(original["body"], text_item, claim="none")),
+        lambda _: final(handoff(original["body"], text_item, dict(kind="summary", ref="p1"), claim="none")),
     ]
     run = submit_request(app, session, f"原样读回答复 answer:{original['answer_id']}。")
     answer = request_answer(app, session, run["request_id"])
@@ -630,7 +678,7 @@ def test_located_history_pages_reuse_original_answer_and_respect_revocation(app)
                               lambda _: final("已失权。<!--claims:none-->")]
     result = submit_request(app, session, "再核该历史位置的状态。")
     page = last_packet(app.transport.sent, "revoked")
-    assert page["withheld"] and "10/20/30" not in json.dumps(page)
+    assert "10/20/30" in json.dumps(page) and not page.get("withheld")
     assert result["review"] == "none" and result["executions"] == 0
 
 
@@ -677,8 +725,7 @@ def test_both_handoffs_publish_the_same_typed_chart_and_file(app, compact):
     assert table == answer["items"][2]["ref"] and chart == answer["items"][1]["ref"]
 
 
-@pytest.mark.parametrize("long_body_refs", [True, False])
-def test_formal_chart_readback_aligns_precise_handoff_and_audits_english_revision(app, long_body_refs):
+def _registered_chart_and_verbatim_readback(app):
     session = orders(app)
     chart = lambda _: tool(
         "trend", "run_analysis", mode="python", inputs=[{"name": "t", "ref": "source:orders:v1"}],
@@ -702,7 +749,13 @@ def test_formal_chart_readback_aligns_precise_handoff_and_audits_english_revisio
     recovered = request_answer(app, session, verbatim["request_id"])
     assert (verbatim["review"], verbatim["executions"], recovered["delivery"]) == ("none", 0, "full")
     assert recovered["body"] == saved["body"] and recovered["products"] == saved["products"]
+    return session, saved, candidate
 
+
+@pytest.mark.parametrize("long_body_refs", [True, False])
+def test_formal_chart_readback_aligns_precise_handoff_and_audits_english_revision(app, long_body_refs):
+    session, saved, candidate = _registered_chart_and_verbatim_readback(app)
+    table_ref, chart_ref = saved["products"]
     table_cite, chart_cite = (f"[{table_ref}]", f"[{chart_ref}]") if long_body_refs else ("[[p1]]", "[[p2]]")
     app.transport.steps[:] = [lambda _: final(candidate(
         f"See the original table {table_cite}.\n\nSee the unchanged line chart {chart_cite}.")), lambda _: verdict("b1", "b2")]
@@ -749,3 +802,26 @@ def test_web_submits_reads_progress_and_reads_back_the_formal_answer(app):
         client.close()
         server.shutdown()
         server.server_close()
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_previous_local_number_requires_exact_identity_before_single_review(app, mixed):
+    sid = orders(app)
+    app.transport.steps[:] = [distribute(), lambda _: final(GOOD), lambda _: verdict("b1")]
+    prior = submit_request(app, sid, QUESTION)
+    [ref] = request_answer(app, sid, prior["request_id"])["products"]
+
+    def draft(identity, marker):
+        return final("上次的 P75 是 30。" + marker + '\n<!--handoff:' + json.dumps({
+            "version": 2, "claim": "new", "items": [{"label": "P75", "ref": identity}]}) + '-->')
+
+    def correct(body):
+        assert "本轮没有登记或读回这个短号" in body["messages"][-1]["content"]
+        return draft(ref, f"[{ref}]")
+
+    marker = f"[{ref}] [[p3]]" if mixed else "[[p1]]"
+    app.transport.steps[:] = [lambda _: draft("p3" if mixed else "p1", marker), correct, lambda _: verdict("b1")]
+    result = submit_request(app, sid, "上轮金额的第 75 百分位是多少？")
+    assert (result["review"], result["executions"], result["delivery"]) == ("passed", 0, "full")
+    assert request_answer(app, sid, result["request_id"])["products"] == [ref]
+    assert [c["purpose"] for c in list_model_calls(app.store, sid, request_id=result["request_id"])] == [
+        "analysis", "analysis", "review"]

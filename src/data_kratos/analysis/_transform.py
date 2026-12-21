@@ -29,8 +29,15 @@ def validate(args, frames):
         if op == "filter" and set(step) == {"op", "where"}:
             _validate_condition(step["where"], frame, origins, path + ["where"])
             filtered = True
-        elif op == "sort" and set(step) == {"op", "keys"}:
-            step = {"op": op, "keys": order_rules(step["keys"], origins, path + ["keys"])}
+        elif op == "distinct_rows" and set(step) == {"op"}:
+            if len(origins) != len(frame.columns):
+                raise Invalid("整行去重须在删除任何输入列之前执行", path)
+        elif op == "sort" and "keys" in step and not set(step) - {"op", "keys", "limit", "ties"}:
+            if "limit" in step and (type(step["limit"]) is not int or step["limit"] < 1):
+                raise Invalid("前 N 行须给正整数 limit", path + ["limit"])
+            if "ties" in step and ("limit" not in step or type(step["ties"]) is not bool):
+                raise Invalid("ties 须与 limit 同用且为布尔值", path + ["ties"])
+            step = {**step, "keys": order_rules(step["keys"], origins, path + ["keys"])}
             if not filtered:
                 for rule in step["keys"]:
                     check_sort(frame[origins[rule["column"]]], path + ["keys", rule["column"]])
@@ -40,7 +47,7 @@ def validate(args, frames):
         elif op == "rename" and set(step) == {"op", "columns"}:
             origins = _renamed(origins, step["columns"], path + ["columns"])
         else:
-            raise Invalid("步骤须为 filter、sort、select 或 rename，并声明各自参数", path)
+            raise Invalid("步骤须为 filter、sort、distinct_rows、select 或 rename，并声明各自参数", path)
         rules.append(step)
     return {"input": name, "steps": rules}
 
@@ -179,15 +186,86 @@ def sort_table(frame, keys):
 
 def units_for(frame, adopted):
     if "column_units" in frame.attrs:
-        return dict(frame.attrs["column_units"])
-    description = adopted.get("description") or {}
-    return {col: info["unit"] for col, info in description.get("columns", {}).items() if info.get("unit")}
+        units = dict(frame.attrs["column_units"])
+    else:
+        description = adopted.get("description") or {}
+        units = {col: info["unit"] for col, info in description.get("columns", {}).items() if info.get("unit")}
+    units.update(adopted.get("unit_basis", {}).get("units", {}))
+    for name, scale in frame.attrs.get("rate_scales", {}).items():
+        if scale == 1 and name not in frame.attrs.get("rate_exclusions", {}):
+            units[name] = "比例小数"
+    return units
+
+
+def project_units(result, frame, units, origins):
+    """按真实列映射传递单位与数值尺度，不能从新列名推断。"""
+    for key, known in (("column_units", units), ("rate_scales", frame.attrs.get("rate_scales", {}))):
+        result.attrs[key] = {col: known[origin] for col, origin in origins.items() if origin in known}
 
 
 def _condition_columns(node):
     if "column" in node:
         return {node["column"]}
     return {col for children in node.values() for child in children for col in _condition_columns(child)}
+
+
+def _distinct_rows(result):
+    """Only exact whole rows. Keep type tags so True and 1 are not collapsed."""
+    first, kept, duplicates = {}, [], []
+    columns = [_types.normalized_values(result[col]) for col in result.columns]
+    for pos, row in enumerate(zip(*columns, strict=True)):
+        key = tuple(_types.scalar_key(value) for value in row)
+        if any(kind is None and value is not None for kind, value in key):
+            raise Invalid("整行去重须先处理结构值和非有限值", ["args", "steps"])
+        original = int(result.index[pos]) + 1
+        if key in first:
+            duplicates.append({"input_row": original, "kept_input_row": first[key]})
+        else:
+            first[key] = original
+            kept.append(pos)
+    return result.iloc[kept], duplicates
+
+
+def measure_sources(adopted):
+    """Only known measure dependencies. Keys and membership are separate evidence."""
+    basis = (adopted.get("table") or {}).get("metric_basis", {})
+    if "group_by" in basis:
+        return {m["name"]: [basis["source"]] for m in basis["measures"]}
+    return basis.get("column_sources", {})
+
+
+def inherit_measure_sources(adopted, result, dependencies):
+    """Carry grouped input references only when all measure operands are traceable."""
+    sources = measure_sources(adopted)
+    if not sources:
+        return
+    output = sources.copy()
+    for name, operands in dependencies:
+        if operands and all(sources.get(col) for col in operands):
+            output[name] = list(dict.fromkeys(ref for col in operands for ref in sources[col]))
+    result.attrs["metric_basis"]["column_sources"] = output
+
+
+def inherit_groups(adopted, result, *, origins=None, derived=()):
+    """Keep group identity through row-wise derivations and explicit column maps only."""
+    table = adopted.get("table") or {}
+    basis = table.get("row_basis") or table.get("metric_basis", {})
+    keys = basis.get("group_by")
+    if not keys:
+        return
+    mapping = {original: current for current, original in origins.items()} if origins is not None else {
+        name: name for name in table["columns"]}
+    # Never promote a month x store group to one row per month after dropping store.
+    if not all(k in mapping for k in keys):
+        return
+    measures = [{**m, "name": mapping[m["name"]]} for m in basis["measures"] if m["name"] in mapping]
+    measures.extend({"name": f["name"], "formula": f["formula"]} for f in derived)
+    child = {"group_by": [mapping[k] for k in keys], "measures": measures,
+             "origin": basis.get("origin", adopted["ref"]), "coverage": basis.get("coverage", {}),
+             "subset": bool(basis.get("subset") or len(result) != len(table["rows"]))}
+    if window := basis.get("calendar"):
+        child["calendar"] = {**window, "column": mapping[window["column"]]}
+    result.attrs["row_basis"] = child
 
 
 def transform(args, frame, adopted):
@@ -211,8 +289,18 @@ def transform(args, frame, adopted):
                    _values_kind(columns[col]) & {"datetime", "datetime_tz"} for col in available):
                 datetime_filters.append({"input_ref": adopted["ref"], "where": step["where"],
                                          "columns": {col: origins[col] for col in available}})
+        elif op == "distinct_rows":
+            result, details["duplicates"] = _distinct_rows(result)
         elif op == "sort":
             result = sort_table(result, step["keys"])
+            if (limit := step.get("limit")) and limit < len(result):
+                key = step["keys"][0]["column"]
+                values = _types.normalized_values(result[key])
+                end = limit
+                while end < len(result) and values[end] == values[limit - 1]:
+                    end += 1
+                details["boundary_ties_after_limit"] = end - limit
+                result = result.iloc[:end if step.get("ties") else limit]
         elif op == "select":
             result = result.loc[:, step["columns"]]
             origins = {col: origins[col] for col in result.columns}
@@ -223,9 +311,17 @@ def transform(args, frame, adopted):
                       "input_columns": before_columns, "output_columns": list(result.columns), **details})
     result = result.copy()
     result.attrs["column_types"] = {col: declared[origin] for col, origin in origins.items() if origin in declared}
-    result.attrs["column_units"] = {col: units[origin] for col, origin in origins.items() if origin in units}
+    project_units(result, frame, units, origins)
+    _types.project_cell_rows(result, frame, origins)
     result.attrs["window"] = datetime_filters or None
+    inherit_groups(adopted, result, origins=origins)
+    sources = measure_sources(adopted)
+    if kept := {col: sources[origin] for col, origin in origins.items() if origin in sources}:
+        result.attrs["metric_basis"] = {"column_sources": kept}
     stats = {"input_rows": len(frame), "output_rows": len(result), "excluded_rows": len(frame) - len(result),
              "input_columns": list(frame.columns), "output_columns": list(result.columns), "limits": []}
+    for step in steps:
+        if step["op"] == "distinct_rows":
+            stats["limits"].append(f"按全部输入列去重，保留遇到的首行，排除 {step['excluded_rows']} 条完整重复行。")
     return result, stats, {"steps": steps, "column_lineage": origins,
                            "output_input_rows": [int(pos) + 1 for pos in result.index], "window": datetime_filters or None}
